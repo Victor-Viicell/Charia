@@ -1,0 +1,33 @@
+{
+  "skills": {
+    "solidjs-v2": {
+      "commit": "b9f6d3e8644ee240665ce3180027d46afaa29dbd",
+      "computedHash": "7c59b25945200e99d6caa94fb6e8df943f9a0a166c7f6d4277c39dba81877249",
+      "skillPath": "skills/solidjs-v2/SKILL.md",
+      "source": "khmm12/solidjs-v2-skills",
+      "sourceType": "github"
+    },
+    "solidjs-v2-migration": {
+      "commit": "b9f6d3e8644ee240665ce3180027d46afaa29dbd",
+      "computedHash": "07e464b6407ac8cdbdba8ad44acf2b43a1bd71c5e1da0c6732648e6d662de83f",
+      "skillPath": "skills/solidjs-v2-migration/SKILL.md",
+      "source": "khmm12/solidjs-v2-skills",
+      "sourceType": "github"
+    },
+    "solidjs-v2-reviewer": {
+      "commit": "b9f6d3e8644ee240665ce3180027d46afaa29dbd",
+      "computedHash": "70be0ad370769c741b5069fcd5d49976d3b57bcbe5d6cc82d4ca4fda2573ec38",
+      "skillPath": "skills/solidjs-v2-reviewer/SKILL.md",
+      "source": "khmm12/solidjs-v2-skills",
+      "sourceType": "github"
+    },
+    "ui-skills-root": {
+      "commit": "d6b14c379c5b5450d2a2584e27ee722a799d30fb",
+      "computedHash": "1eb4241459d13315bb10930554de1ad20bf74568bd5d0f10f4cc0edee1b72439",
+      "skillPath": "skills/ui-skills-root/SKILL.md",
+      "source": "ibelick/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
