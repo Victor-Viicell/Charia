@@ -1,6 +1,6 @@
-# Tauri + Solid + Typescript
+# Charia
 
-This template should help get you started developing with Tauri, Solid and Typescript in Vite.
+Tauri + Solid + TypeScript app built with Vite.
 
 ## Recommended IDE Setup
 

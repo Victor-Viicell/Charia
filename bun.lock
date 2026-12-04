@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "luaplot",
+      "name": "charia",
       "dependencies": {
         "@fontsource-variable/geist": "^5.3.0",
         "@solidjs/web": "^2.0.4",
