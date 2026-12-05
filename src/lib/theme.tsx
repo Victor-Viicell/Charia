@@ -19,15 +19,17 @@ export interface ThemeDefinition {
   label: string;
   /** Whether the flavor is a dark palette. */
   isDark: boolean;
+  /** Flavor Base color, used as the preview chip background. */
+  base: string;
   /** Representative accent (Mauve) used for previews/swatches. */
   accent: string;
 }
 
 export const THEMES: readonly ThemeDefinition[] = [
-  { name: "latte", label: "Latte", isDark: false, accent: "#8839ef" },
-  { name: "frappe", label: "Frappé", isDark: true, accent: "#ca9ee6" },
-  { name: "macchiato", label: "Macchiato", isDark: true, accent: "#c6a0f6" },
-  { name: "mocha", label: "Mocha", isDark: true, accent: "#cba6f7" },
+  { name: "latte", label: "Latte", isDark: false, base: "#eff1f5", accent: "#8839ef" },
+  { name: "frappe", label: "Frappé", isDark: true, base: "#303446", accent: "#ca9ee6" },
+  { name: "macchiato", label: "Macchiato", isDark: true, base: "#24273a", accent: "#c6a0f6" },
+  { name: "mocha", label: "Mocha", isDark: true, base: "#1e1e2e", accent: "#cba6f7" },
 ];
 
 export const DEFAULT_THEME: ThemeName = "mocha";

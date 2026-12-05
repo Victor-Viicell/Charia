@@ -29,9 +29,14 @@ export function ThemeSwitcher(props: ThemeSwitcherProps) {
           >
             <span
               aria-hidden="true"
-              class="size-3 rounded-full ring-1 ring-black/10"
-              style={{ "background-color": flavor.accent }}
-            />
+              class="grid size-3 shrink-0 place-items-center rounded-full ring-1 ring-foreground/30 ring-inset"
+              style={{ "background-color": flavor.base }}
+            >
+              <span
+                class="size-1.5 rounded-full"
+                style={{ "background-color": flavor.accent }}
+              />
+            </span>
             {flavor.label}
           </Button>
         )}
