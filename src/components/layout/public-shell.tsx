@@ -1,4 +1,4 @@
-import { For, type ParentComponent } from "solid-js";
+import { For, Show, type ParentComponent } from "solid-js";
 
 import { Brand } from "~/components/layout/brand";
 import { ThemeSwitcher } from "~/components/theme-switcher";
@@ -15,11 +15,18 @@ const PUBLIC_LINKS = [
 export interface PublicShellProps {
   /** Render children edge-to-edge (the landing page supplies its own container). */
   bleed?: boolean;
+  /**
+   * Draw the chrome without the header. The landing page is a poster: its hero already carries the
+   * two ways in (Get started, Browse characters), so a nav above it competes with the one screen that
+   * has to land before anything else. The footer stays — it is not navigation.
+   */
+  noHeader?: boolean;
 }
 
 /** Chrome for signed-out visitors: marketing header plus footer. */
 export const PublicShell: ParentComponent<PublicShellProps> = (props) => (
   <div class="bg-background flex min-h-screen flex-col">
+    <Show when={!props.noHeader}>
     <header class="bg-background/80 sticky top-0 z-20 border-b backdrop-blur">
       <div class="mx-auto flex h-14 w-full max-w-6xl items-center gap-4 px-4">
         <Brand />
@@ -72,6 +79,7 @@ export const PublicShell: ParentComponent<PublicShellProps> = (props) => (
         </div>
       </nav>
     </header>
+    </Show>
 
     <main class={cn("flex-1", !props.bleed && "px-4 py-6 md:px-6 lg:px-8")}>
       <div class={cn(!props.bleed && "mx-auto w-full max-w-6xl")}>

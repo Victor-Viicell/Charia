@@ -1,10 +1,8 @@
 import { For } from "solid-js";
 
-import { CatalogCard } from "~/components/catalog-card";
 import {
   BookIcon,
   BotIcon,
-  CompassIcon,
   LayersIcon,
   SlidersIcon,
   SparklesIcon,
@@ -12,7 +10,6 @@ import {
 import { Badge } from "~/components/ui/badge";
 import { buttonVariants } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
-import { CATALOG } from "~/lib/catalog";
 import { cn } from "~/lib/utils";
 
 const FEATURES = [
@@ -96,11 +93,11 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section class="mx-auto max-w-6xl px-4 py-12">
-        <div class="mb-8 flex items-end justify-between gap-4">
+      <section class="mx-auto max-w-6xl px-4 py-16 pb-28">
+        <div class="mb-10">
           <div>
-            <h2 class="text-xl font-semibold tracking-tight">Built for storytellers</h2>
-            <p class="text-muted-foreground mt-1 text-sm">
+            <h2 class="text-3xl font-semibold tracking-tight text-balance md:text-4xl">Built for storytellers</h2>
+            <p class="text-muted-foreground mt-3 max-w-xl text-base text-pretty md:text-lg">
               Everything you need to start a scene and keep it going.
             </p>
           </div>
@@ -115,8 +112,8 @@ export function LandingPage() {
                     <span class="bg-primary/10 text-primary grid size-9 place-items-center rounded-lg">
                       <Icon class="size-4" />
                     </span>
-                    <h3 class="font-medium">{feature.title}</h3>
-                    <p class="text-muted-foreground text-sm">{feature.body}</p>
+                    <h3 class="text-lg font-semibold">{feature.title}</h3>
+                    <p class="text-muted-foreground text-[15px] leading-relaxed">{feature.body}</p>
                   </CardContent>
                 </Card>
               );
@@ -125,50 +122,6 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section class="mx-auto max-w-6xl px-4 py-12">
-        <div class="mb-6 flex items-end justify-between gap-4">
-          <div>
-            <h2 class="text-xl font-semibold tracking-tight">Popular characters</h2>
-            <p class="text-muted-foreground mt-1 text-sm">
-              A few favorites the community keeps coming back to.
-            </p>
-          </div>
-          <a
-            href="/bots"
-            class={cn(
-              buttonVariants({ variant: "ghost", size: "sm" }),
-              "text-muted-foreground",
-            )}
-          >
-            View all
-          </a>
-        </div>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <For each={CATALOG.bots.slice(0, 3)}>
-            {(item) => <CatalogCard item={item} kind="bots" />}
-          </For>
-        </div>
-      </section>
-
-      <section class="mx-auto max-w-6xl px-4 pb-20">
-        <Card class="bg-primary/5 ring-primary/20">
-          <CardContent class="flex flex-col items-center gap-4 py-10 text-center">
-            <span class="bg-primary/10 text-primary grid size-10 place-items-center rounded-full">
-              <CompassIcon class="size-5" />
-            </span>
-            <h2 class="text-xl font-semibold tracking-tight">
-              Your next world is one prompt away
-            </h2>
-            <p class="text-muted-foreground max-w-md text-sm">
-              Create a character, hook up a lorebook, and start a session in
-              minutes.
-            </p>
-            <a href="/login" class={cn(buttonVariants(), "mt-1")}>
-              Create your account
-            </a>
-          </CardContent>
-        </Card>
-      </section>
     </div>
   );
 }

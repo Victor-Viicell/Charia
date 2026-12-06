@@ -77,7 +77,14 @@ export const AppLayout: ParentComponent = (props) => {
         fallback={
           <Show
             when={auth.isAuthenticated()}
-            fallback={<PublicShell bleed={location.pathname === "/"}>{props.children}</PublicShell>}
+            fallback={
+              <PublicShell
+                bleed={location.pathname === "/"}
+                noHeader={location.pathname === "/"}
+              >
+                {props.children}
+              </PublicShell>
+            }
           >
             <AppShell>{props.children}</AppShell>
           </Show>
