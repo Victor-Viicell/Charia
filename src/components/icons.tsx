@@ -214,3 +214,48 @@ export const XIcon = (props: IconProps) => (
     <path d="m6 6 12 12" />
   </Svg>
 );
+
+/* ---- One glyph per Catppuccin flavour, for the theme button. ---- */
+
+export const SunIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2" />
+    <path d="M12 20v2" />
+    <path d="M4.9 4.9l1.4 1.4" />
+    <path d="M17.7 17.7l1.4 1.4" />
+    <path d="M2 12h2" />
+    <path d="M20 12h2" />
+    <path d="M4.9 19.1l1.4-1.4" />
+    <path d="M17.7 6.3l1.4-1.4" />
+  </Svg>
+);
+
+export const CloudSunIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="M12 4V2" />
+    <path d="M16.5 6.5L18 5" />
+    <path d="M6 12H4" />
+    <path d="M9 6.5L7.5 5" />
+    <circle cx="8.5" cy="12" r="3" />
+    <path d="M14 20H7a3.5 3.5 0 1 1 .9-6.9A4.5 4.5 0 0 1 16.6 15" />
+    <path d="M14 20h3a3 3 0 0 0 0-6" />
+  </Svg>
+);
+
+export const SunsetIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="M12 3v5" />
+    <path d="M5.6 8.6l1.4 1.4" />
+    <path d="M18.4 8.6L17 10" />
+    <path d="M3 16h18" />
+    <path d="M7 16a5 5 0 0 1 10 0" />
+    <path d="M3 20h18" />
+  </Svg>
+);
+
+export const MoonIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8z" />
+  </Svg>
+);

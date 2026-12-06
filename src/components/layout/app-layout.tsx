@@ -80,7 +80,7 @@ export const AppLayout: ParentComponent = (props) => {
             fallback={
               <PublicShell
                 bleed={location.pathname === "/"}
-                noHeader={location.pathname === "/"}
+                noNav={location.pathname === "/"}
               >
                 {props.children}
               </PublicShell>
