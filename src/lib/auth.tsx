@@ -7,21 +7,20 @@ import {
   type ParentComponent,
 } from "solid-js";
 
-export type Plan = "free" | "plus" | "pro";
+import { authUserSchema, type AuthUser } from "~/lib/schemas";
 
-export interface AuthUser {
-  username: string;
-  displayName: string;
-  email: string;
-  plan: Plan;
-  joinedAt: string;
-}
+export type { AuthUser, Plan } from "~/lib/schemas";
+
+/** Social providers offered on the sign-in screen. */
+export type AuthProvider = "google" | "discord" | "github";
 
 export interface AuthContextValue {
   user: Accessor<AuthUser | null>;
   isAuthenticated: Accessor<boolean>;
   /** Mock sign-in used until a real backend exists. */
   login: (username: string) => AuthUser;
+  /** Mock provider sign-in used until a real backend exists. */
+  loginWithProvider: (provider: AuthProvider) => AuthUser;
   logout: () => void;
   /** Merge a profile patch into the signed-in user and persist it. */
   updateProfile: (patch: Partial<Omit<AuthUser, "username">>) => void;
@@ -40,26 +39,12 @@ function storage(): Storage | undefined {
   }
 }
 
-function isAuthUser(value: unknown): value is AuthUser {
-  if (typeof value !== "object" || value === null) return false;
-  const candidate = value as Partial<AuthUser>;
-  return (
-    typeof candidate.username === "string" &&
-    typeof candidate.displayName === "string" &&
-    typeof candidate.email === "string" &&
-    typeof candidate.joinedAt === "string" &&
-    (candidate.plan === "free" ||
-      candidate.plan === "plus" ||
-      candidate.plan === "pro")
-  );
-}
-
 function readStoredUser(): AuthUser | null {
   try {
     const raw = storage()?.getItem(AUTH_STORAGE_KEY);
     if (!raw) return null;
-    const parsed: unknown = JSON.parse(raw);
-    return isAuthUser(parsed) ? parsed : null;
+    const parsed = authUserSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
@@ -91,6 +76,26 @@ export function createUserFromUsername(username: string): AuthUser {
   };
 }
 
+const PROVIDER_PROFILES: Record<
+  AuthProvider,
+  { username: string; displayName: string }
+> = {
+  google: { username: "google-user", displayName: "Google User" },
+  discord: { username: "discord-user", displayName: "Discord User" },
+  github: { username: "github-user", displayName: "GitHub User" },
+};
+
+export function createUserFromProvider(provider: AuthProvider): AuthUser {
+  const profile = PROVIDER_PROFILES[provider];
+  return {
+    username: profile.username,
+    displayName: profile.displayName,
+    email: `${profile.username}@charia.com`,
+    plan: "free",
+    joinedAt: new Date().toISOString(),
+  };
+}
+
 export const AuthProvider: ParentComponent = (props) => {
   const [user, setUser] = createSignal<AuthUser | null>(readStoredUser());
 
@@ -99,6 +104,12 @@ export const AuthProvider: ParentComponent = (props) => {
     isAuthenticated: createMemo(() => user() !== null),
     login: (username) => {
       const next = createUserFromUsername(username);
+      setUser(next);
+      persistUser(next);
+      return next;
+    },
+    loginWithProvider: (provider) => {
+      const next = createUserFromProvider(provider);
       setUser(next);
       persistUser(next);
       return next;

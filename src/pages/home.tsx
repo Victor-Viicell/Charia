@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js";
 
 import { CatalogCard } from "~/components/catalog-card";
+import { SupabaseTodos } from "~/components/supabase-todos";
 import {
   ArrowRightIcon,
   BellIcon,
@@ -248,6 +249,8 @@ export function HomeContent() {
           </For>
         </div>
       </section>
+
+      <SupabaseTodos />
     </div>
   );
 }

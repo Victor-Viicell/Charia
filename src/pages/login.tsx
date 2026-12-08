@@ -1,7 +1,12 @@
 import { useNavigate } from "@solidjs/router";
-import { Show, createSignal } from "solid-js";
+import { For } from "solid-js";
 
-import { SparklesIcon } from "~/components/icons";
+import {
+  DiscordIcon,
+  GitHubIcon,
+  GoogleIcon,
+  SparklesIcon,
+} from "~/components/icons";
 import { Button } from "~/components/ui/button";
 import {
   Card,
@@ -11,25 +16,21 @@ import {
   CardHeader,
   CardTitle,
 } from "~/components/ui/card";
-import { Input } from "~/components/ui/input";
-import { useAuth } from "~/lib/auth";
+import { useAuth, type AuthProvider } from "~/lib/auth";
 
-/** Mock authentication form. Any username signs you in. */
+const PROVIDERS = [
+  { id: "google", label: "Google", Icon: GoogleIcon },
+  { id: "discord", label: "Discord", Icon: DiscordIcon },
+  { id: "github", label: "GitHub", Icon: GitHubIcon },
+] as const;
+
+/** Provider-only sign-in. Demo build — no real OAuth is performed yet. */
 export function LoginPage() {
   const auth = useAuth();
   const navigate = useNavigate();
 
-  const [username, setUsername] = createSignal("");
-  const [password, setPassword] = createSignal("");
-  const [error, setError] = createSignal<string | null>(null);
-
-  const submit = (event: SubmitEvent) => {
-    event.preventDefault();
-    if (!username().trim()) {
-      setError("Enter a username to continue.");
-      return;
-    }
-    auth.login(username());
+  const signIn = (provider: AuthProvider) => {
+    auth.loginWithProvider(provider);
     navigate("/home", { replace: true });
   };
 
@@ -41,57 +42,33 @@ export function LoginPage() {
         </span>
         <CardTitle class="text-xl">Welcome back</CardTitle>
         <CardDescription>
-          Sign in to pick up your bots, lorebooks, and sessions.
+          Sign in with a provider to pick up your bots, lorebooks, and sessions.
         </CardDescription>
       </CardHeader>
 
       <CardContent>
-        <form class="flex flex-col gap-4" onSubmit={submit}>
-          <div class="space-y-1.5">
-            <label for="login-username" class="text-sm font-medium">
-              Username
-            </label>
-            <Input
-              id="login-username"
-              value={username()}
-              onValueChange={(value) => {
-                setUsername(value);
-                setError(null);
-              }}
-              placeholder="your-handle"
-              autocomplete="username"
-            />
-          </div>
-
-          <div class="space-y-1.5">
-            <label for="login-password" class="text-sm font-medium">
-              Password
-            </label>
-            <Input
-              id="login-password"
-              type="password"
-              value={password()}
-              onValueChange={(value) => setPassword(value)}
-              placeholder="••••••••"
-              autocomplete="current-password"
-            />
-          </div>
-
-          <Show when={error()}>
-            {(message) => (
-              <p class="text-destructive text-sm" role="alert">
-                {message()}
-              </p>
-            )}
-          </Show>
-
-          <Button type="submit" class="w-full">
-            Sign in
-          </Button>
-        </form>
+        <div class="flex flex-col gap-2.5">
+          <For each={PROVIDERS}>
+            {(provider) => {
+              const Icon = provider.Icon;
+              return (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  class="w-full justify-start gap-3"
+                  onClick={() => signIn(provider.id)}
+                >
+                  <Icon class="size-5" />
+                  Continue with {provider.label}
+                </Button>
+              );
+            }}
+          </For>
+        </div>
 
         <p class="text-muted-foreground mt-4 text-center text-xs">
-          Demo build — any username and password will sign you in.
+          Demo build — choosing a provider signs you in instantly.
         </p>
       </CardContent>
 
