@@ -5,7 +5,6 @@ import {
   BookIcon,
   BotIcon,
   ChevronRightIcon,
-  SlidersIcon,
   TagIcon,
   UserIcon,
   type IconProps,
@@ -26,7 +25,6 @@ import type { CatalogItem, CatalogKind } from "~/lib/catalog";
 const DETAIL_BASE: Record<CatalogKind, string> = {
   bots: "/bots",
   lorebooks: "/lorebooks",
-  presets: "/presets",
   users: "/users",
   tags: "/tags",
 };
@@ -34,7 +32,6 @@ const DETAIL_BASE: Record<CatalogKind, string> = {
 const KIND_ICON: Record<CatalogKind, (props: IconProps) => JSX.Element> = {
   bots: BotIcon,
   lorebooks: BookIcon,
-  presets: SlidersIcon,
   users: UserIcon,
   tags: TagIcon,
 };

@@ -4,7 +4,6 @@ import {
   BookIcon,
   BotIcon,
   LayersIcon,
-  SlidersIcon,
   SparklesIcon,
 } from "~/components/icons";
 import { Badge } from "~/components/ui/badge";
@@ -22,11 +21,6 @@ const FEATURES = [
     icon: BookIcon,
     title: "Worlds that stay consistent",
     body: "Lorebooks keep settings, factions, and continuity at your fingertips.",
-  },
-  {
-    icon: SlidersIcon,
-    title: "Tune the writing",
-    body: "Presets shape tone, pacing, and length so every reply sounds like you want.",
   },
   {
     icon: LayersIcon,
@@ -60,8 +54,8 @@ export function LandingPage() {
             <span class="text-primary">talking to.</span>
           </h1>
           <p class="text-muted-foreground mt-5 max-w-xl text-base text-pretty md:text-lg">
-            Charia brings characters, lorebooks, and writing presets together so
-            you can build a world and step inside it.
+            Charia brings characters and lorebooks together so you can build a
+            world and step inside it.
           </p>
           <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
             <a href="/login" class={cn(buttonVariants({ size: "lg" }), "h-10 px-5")}>
@@ -102,7 +96,7 @@ export function LandingPage() {
             </p>
           </div>
         </div>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <For each={FEATURES}>
             {(feature) => {
               const Icon = feature.icon;

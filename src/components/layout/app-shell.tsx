@@ -20,14 +20,11 @@ import {
   MenuIcon,
   MessageIcon,
   PlusIcon,
-  SearchIcon,
   SettingsIcon,
-  SlidersIcon,
   TagIcon,
   TrophyIcon,
   UserIcon,
   UsersIcon,
-  XIcon,
   type IconProps,
 } from "~/components/icons";
 import { Avatar, AvatarFallback } from "~/components/ui/avatar";
@@ -40,7 +37,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
-import { Input } from "~/components/ui/input";
+import { SearchField } from "~/components/search-field";
 import { useAuth } from "~/lib/auth";
 import {
   CATALOG_KINDS,
@@ -78,7 +75,6 @@ const NAV_GROUPS: NavGroupDef[] = [
     items: [
       { href: "/my_bots", label: "My bots", icon: BotIcon },
       { href: "/my_lorebooks", label: "My lorebooks", icon: BookIcon },
-      { href: "/my_presets", label: "My presets", icon: SlidersIcon },
       { href: "/my_favorites", label: "Favorites", icon: HeartIcon },
       { href: "/my_sessions", label: "Sessions", icon: MessageIcon },
     ],
@@ -183,7 +179,6 @@ function SidebarContent(props: { onNavigate?: () => void }) {
 const KIND_ICON: Record<CatalogKind, IconComponent> = {
   bots: BotIcon,
   lorebooks: BookIcon,
-  presets: SlidersIcon,
   users: UsersIcon,
   tags: TagIcon,
 };
@@ -191,7 +186,6 @@ const KIND_ICON: Record<CatalogKind, IconComponent> = {
 const KIND_ROUTE: Record<CatalogKind, string> = {
   bots: "/bots",
   lorebooks: "/lorebooks",
-  presets: "/presets",
   users: "/users",
   tags: "/tags",
 };
@@ -323,8 +317,8 @@ function GlobalSearch() {
       }}
     >
       <form onSubmit={submit} role="search">
-        <SearchIcon class="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
-        <Input
+        <SearchField
+          id="global-search"
           value={query()}
           onValueChange={(value) => {
             setQuery(value);
@@ -333,25 +327,17 @@ function GlobalSearch() {
           }}
           onFocus={() => setOpen(true)}
           onKeyDown={onKeyDown}
-          placeholder="Search Charia..."
-          aria-label="Search Charia"
-          aria-autocomplete="list"
-          aria-expanded={open() ? "true" : "false"}
-          class="pr-9 pl-9"
+          label="Search"
+          placeholder="Bots, lorebooks, creators…"
+          shortcut="⌘K"
+          ariaLabel="Search Charia"
+          inputProps={{
+            "aria-autocomplete": "list",
+            get "aria-expanded"() {
+              return open() ? "true" : "false";
+            },
+          }}
         />
-        <Show when={query()}>
-          <button
-            type="button"
-            aria-label="Clear search"
-            class="bg-muted text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 absolute top-1/2 right-2 grid size-5 -translate-y-1/2 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-none"
-            onClick={() => {
-              setQuery("");
-              setActive(-1);
-            }}
-          >
-            <XIcon class="size-3" />
-          </button>
-        </Show>
       </form>
 
       <Show when={open() && isEmptyState()}>
@@ -457,13 +443,13 @@ function CreateMenu() {
       >
         <PlusIcon class="size-6" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" class="w-56 p-1.5">
-        <DropdownMenuItem value="bot" class="gap-3 px-2.5 py-2.5 text-base">
-          <BotIcon class="size-5" />
+      <DropdownMenuContent align="end" class="w-56">
+        <DropdownMenuItem value="bot">
+          <BotIcon />
           Create bot
         </DropdownMenuItem>
-        <DropdownMenuItem value="lorebook" class="gap-3 px-2.5 py-2.5 text-base">
-          <BookIcon class="size-5" />
+        <DropdownMenuItem value="lorebook">
+          <BookIcon />
           Create lorebook
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -499,6 +485,18 @@ export const AppShell: ParentComponent = (props) => {
   };
 
   const toggleMenu = () => (menuOpen() ? closeMenu() : openMenu());
+
+  // ⌘K / Ctrl+K focuses the global search field.
+  const focusSearch = (event: KeyboardEvent) => {
+    if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      document.getElementById("global-search")?.focus();
+    }
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("keydown", focusSearch);
+    onCleanup(() => window.removeEventListener("keydown", focusSearch));
+  }
 
   onCleanup(() => {
     if (closeTimer) clearTimeout(closeTimer);

@@ -70,16 +70,6 @@ export const MyLorebooksPage = () => (
   />
 );
 
-export const MyPresetsPage = () => (
-  <LibraryPage
-    kind="presets"
-    title="My presets"
-    description="Generation settings you've saved."
-    createHref="/presets"
-    createLabel="Find presets"
-  />
-);
-
 export const MyFavoritesPage = () => (
   <LibraryPage
     kind="bots"

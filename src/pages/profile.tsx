@@ -1,4 +1,4 @@
-import { Show, createSignal } from "solid-js";
+import { Show, createEffect, createSignal } from "solid-js";
 
 import { getInitials } from "~/components/layout/app-shell";
 import {
@@ -7,7 +7,6 @@ import {
   CrownIcon,
   HeartIcon,
   MessageIcon,
-  SlidersIcon,
 } from "~/components/icons";
 import { PageHeader } from "~/components/page-header";
 import { Avatar, AvatarFallback } from "~/components/ui/avatar";
@@ -26,7 +25,6 @@ import { useAuth } from "~/lib/auth";
 const PROFILE_STATS = [
   { label: "Bots", value: "12", href: "/my_bots", icon: BotIcon },
   { label: "Lorebooks", value: "4", href: "/my_lorebooks", icon: BookIcon },
-  { label: "Presets", value: "6", href: "/my_presets", icon: SlidersIcon },
   { label: "Favorites", value: "27", href: "/my_favorites", icon: HeartIcon },
 ];
 
@@ -39,8 +37,13 @@ const PLAN_LABEL = {
 export function ProfilePage() {
   const auth = useAuth();
 
-  const [displayName, setDisplayName] = createSignal(
-    auth.user()?.displayName ?? "",
+  const [displayName, setDisplayName] = createSignal("");
+  // Seed (and re-sync) from the auth store inside a tracking scope.
+  createEffect(
+    () => auth.user()?.displayName,
+    (name) => {
+      if (name) setDisplayName(name);
+    },
   );
   const [bio, setBio] = createSignal(
     "Worldbuilder, occasional villain, chronic rewriter of prologues.",
@@ -152,7 +155,7 @@ export function ProfilePage() {
         </Card>
       </div>
 
-      <div class="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div class="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-3">
         {PROFILE_STATS.map((stat) => {
           const Icon = stat.icon;
           return (

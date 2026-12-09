@@ -8,7 +8,6 @@ import { cn } from "~/lib/utils";
 const PUBLIC_LINKS = [
   { href: "/bots", label: "Bots" },
   { href: "/lorebooks", label: "Lorebooks" },
-  { href: "/presets", label: "Presets" },
   { href: "/leaderboard", label: "Leaderboard" },
 ];
 

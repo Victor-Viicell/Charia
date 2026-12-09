@@ -10,7 +10,6 @@ import {
   BotIcon,
   ChevronRightIcon,
   HeartIcon,
-  SlidersIcon,
   TagIcon,
   UserIcon,
   type IconProps,
@@ -38,7 +37,6 @@ import { cn } from "~/lib/utils";
 const DETAIL_BASE: Record<CatalogKind, string> = {
   bots: "/bots",
   lorebooks: "/lorebooks",
-  presets: "/presets",
   users: "/users",
   tags: "/tags",
 };
@@ -46,7 +44,6 @@ const DETAIL_BASE: Record<CatalogKind, string> = {
 const KIND_ICON: Record<CatalogKind, (props: IconProps) => JSX.Element> = {
   bots: BotIcon,
   lorebooks: BookIcon,
-  presets: SlidersIcon,
   users: UserIcon,
   tags: TagIcon,
 };
@@ -54,7 +51,6 @@ const KIND_ICON: Record<CatalogKind, (props: IconProps) => JSX.Element> = {
 const ACTION_LABEL: Record<CatalogKind, string> = {
   bots: "Start chat",
   lorebooks: "Use in a session",
-  presets: "Use preset",
   users: "Follow creator",
   tags: "Explore tag",
 };
@@ -62,7 +58,6 @@ const ACTION_LABEL: Record<CatalogKind, string> = {
 const ACTION_HREF: Record<CatalogKind, string> = {
   bots: "/my_sessions",
   lorebooks: "/my_sessions",
-  presets: "/my_sessions",
   users: "/users",
   tags: "/bots",
 };
@@ -317,11 +312,6 @@ export function BotDetailPage() {
 export function LorebookDetailPage() {
   const params = useParams();
   return <EntityDetail kind="lorebooks" id={params.lorebook_id ?? ""} />;
-}
-
-export function PresetDetailPage() {
-  const params = useParams();
-  return <EntityDetail kind="presets" id={params.preset_id ?? ""} />;
 }
 
 export function UserDetailPage() {

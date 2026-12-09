@@ -3,7 +3,6 @@ import { createRouter, defineRoutes } from "@solidjs/router";
 import {
   BotsPage,
   LorebooksPage,
-  PresetsPage,
   TagsPage,
   UsersPage,
 } from "~/pages/catalog";
@@ -11,7 +10,6 @@ import { CreateBotPage, CreateLorebookPage } from "~/pages/create";
 import {
   BotDetailPage,
   LorebookDetailPage,
-  PresetDetailPage,
   TagDetailPage,
   UserDetailPage,
 } from "~/pages/detail";
@@ -21,7 +19,6 @@ import {
   MyBotsPage,
   MyFavoritesPage,
   MyLorebooksPage,
-  MyPresetsPage,
   MySessionsPage,
 } from "~/pages/library";
 import { LoginPage } from "~/pages/login";
@@ -44,7 +41,6 @@ export const routes = defineRoutes([
   { path: "/search", component: SearchPage },
   { path: "/bots", component: BotsPage },
   { path: "/lorebooks", component: LorebooksPage },
-  { path: "/presets", component: PresetsPage },
   { path: "/users", component: UsersPage },
   { path: "/tags", component: TagsPage },
 
@@ -55,7 +51,6 @@ export const routes = defineRoutes([
   // Detail pages
   { path: "/bots/:bot_id", component: BotDetailPage },
   { path: "/lorebooks/:lorebook_id", component: LorebookDetailPage },
-  { path: "/presets/:preset_id", component: PresetDetailPage },
   { path: "/users/:user_username", component: UserDetailPage },
   { path: "/tags/:tag_name", component: TagDetailPage },
 
@@ -63,7 +58,6 @@ export const routes = defineRoutes([
   { path: "/profile", component: ProfilePage },
   { path: "/my_bots", component: MyBotsPage },
   { path: "/my_lorebooks", component: MyLorebooksPage },
-  { path: "/my_presets", component: MyPresetsPage },
   { path: "/my_favorites", component: MyFavoritesPage },
   { path: "/my_sessions", component: MySessionsPage },
 

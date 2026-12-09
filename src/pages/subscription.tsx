@@ -44,7 +44,6 @@ const PLANS: PlanDef[] = [
     features: [
       "Unlimited public bots",
       "3 lorebooks",
-      "Community presets",
       "Standard generation speed",
     ],
   },
@@ -61,7 +60,6 @@ const PLANS: PlanDef[] = [
       "Unlimited lorebooks",
       "Priority generation",
       "Private sessions",
-      "Custom presets",
     ],
   },
   {

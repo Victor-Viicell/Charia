@@ -46,7 +46,7 @@ const ComboboxInput = (props: ComboboxInputProps) => {
         {...rest}
         data-ui="input-group-control"
         class={cn(
-          "h-8 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base transition-colors file:h-6 file:text-sm file:font-medium focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:bg-input/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-input/80 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 rounded-none border-0 bg-transparent shadow-none ring-0 focus-visible:ring-0 disabled:bg-transparent aria-invalid:ring-0 dark:bg-transparent dark:disabled:bg-transparent w-full min-w-0 flex-1 outline-none placeholder:text-muted-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
+          "h-10 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base transition-colors file:h-6 file:text-sm file:font-medium focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:bg-input/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-input/80 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 rounded-none border-0 bg-transparent shadow-none ring-0 focus-visible:ring-0 disabled:bg-transparent aria-invalid:ring-0 dark:bg-transparent dark:disabled:bg-transparent w-full min-w-0 flex-1 outline-none placeholder:text-muted-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
         )}
       />
       <InputGroupAddon align="inline-end">
@@ -144,7 +144,7 @@ const ComboboxContent = (
     align="start"
     {...props}
     class={cn(
-      "max-h-72 min-w-36 overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-ending-style:animate-out data-ending-style:fade-out-0 data-ending-style:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 *:data-[slot=input-group]:m-1 *:data-[slot=input-group]:mb-0 *:data-[slot=input-group]:h-8 *:data-[slot=input-group]:border-input/30 *:data-[slot=input-group]:bg-input/30 *:data-[slot=input-group]:shadow-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 group/combobox-content relative z-50 max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) min-w-[calc(var(--anchor-width)+--spacing(7))] origin-(--transform-origin) [[data-slot=combobox-chips]~&]:min-w-(--anchor-width)",
+      "max-h-72 min-w-44 overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-ending-style:animate-out data-ending-style:fade-out-0 data-ending-style:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 *:data-[slot=input-group]:m-1 *:data-[slot=input-group]:mb-0 *:data-[slot=input-group]:h-10 *:data-[slot=input-group]:border-input/30 *:data-[slot=input-group]:bg-input/30 *:data-[slot=input-group]:shadow-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 group/combobox-content relative z-50 max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) min-w-[calc(var(--anchor-width)+--spacing(7))] origin-(--transform-origin) [[data-slot=combobox-chips]~&]:min-w-(--anchor-width)",
       props.class
     )}
   />
@@ -158,7 +158,7 @@ const ComboboxList = (
   <SdkComboboxList
     {...props}
     class={cn(
-      "no-scrollbar max-h-[min(calc(--spacing(72)---spacing(9)),calc(var(--available-height)---spacing(9)))] scroll-py-1 overflow-y-auto p-1 group-has-[[data-slot=combobox-empty][data-empty]]/combobox-content:p-0 overflow-y-auto overscroll-contain",
+      "no-scrollbar max-h-72 scroll-py-1 overflow-y-auto p-1.5 group-has-[[data-slot=combobox-empty][data-empty]]/combobox-content:p-0 overflow-y-auto overscroll-contain",
       props.class
     )}
   />
@@ -172,12 +172,12 @@ const ComboboxItem = (
   <SdkComboboxItem
     {...props}
     class={cn(
-      "gap-2 rounded-md py-1 pr-8 pl-1.5 text-sm data-highlighted:bg-accent data-highlighted:text-accent-foreground not-data-[variant=destructive]:data-highlighted:**:text-accent-foreground [&_svg:not([class*='size-'])]:size-4 relative flex w-full cursor-default items-center outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+      "gap-2 rounded-md px-2.5 py-2 pr-9 text-base data-highlighted:bg-accent data-highlighted:text-accent-foreground not-data-[variant=destructive]:data-highlighted:**:text-accent-foreground [&_svg:not([class*='size-'])]:size-5 relative flex w-full cursor-default items-center outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
       props.class
     )}
   >
     {props.children}
-    <SdkComboboxItemIndicator class="pointer-events-none absolute right-2 flex size-4 items-center justify-center">
+    <SdkComboboxItemIndicator class="pointer-events-none absolute right-2.5 flex size-5 items-center justify-center">
       <svg
         width="24"
         height="24"
@@ -215,7 +215,7 @@ const ComboboxLabel = (
 ) => (
   <SdkComboboxGroupLabel
     {...props}
-    class={cn("px-2 py-1.5 text-xs text-muted-foreground", props.class)}
+    class={cn("px-2.5 py-1.5 text-xs text-muted-foreground", props.class)}
   />
 )
 const ComboboxEmpty = (
@@ -224,7 +224,7 @@ const ComboboxEmpty = (
     children?: JSX.Element
   }
 ) => (
-  <SdkComboboxEmpty {...props} class={cn("hidden w-full justify-center py-2 text-center text-sm text-muted-foreground data-empty:flex", props.class)} />
+  <SdkComboboxEmpty {...props} class={cn("hidden w-full justify-center py-2.5 text-center text-sm text-muted-foreground data-empty:flex", props.class)} />
 )
 const ComboboxSeparator = (
   props: Omit<
@@ -249,7 +249,7 @@ const ComboboxChips = (
   <SdkComboboxChips
     render={InputGroup}
     {...props}
-    class={cn("flex min-h-8 flex-wrap items-center gap-1 rounded-lg border border-input bg-transparent bg-clip-padding px-2.5 py-1 text-sm transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 has-aria-invalid:border-destructive has-aria-invalid:ring-3 has-aria-invalid:ring-destructive/20 has-data-[slot=combobox-chip]:px-1 dark:bg-input/30 dark:has-aria-invalid:border-destructive/50 dark:has-aria-invalid:ring-destructive/40 flex-wrap", props.class)}
+    class={cn("flex min-h-10 flex-wrap items-center gap-2 rounded-lg border border-input bg-transparent bg-clip-padding px-3 py-2 text-base transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 has-aria-invalid:border-destructive has-aria-invalid:ring-3 has-aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:has-aria-invalid:border-destructive/50 dark:has-aria-invalid:ring-destructive/40 flex-wrap", props.class)}
   />
 )
 const ComboboxChip = (
@@ -257,7 +257,9 @@ const ComboboxChip = (
     class?: string
     children?: JSX.Element
   }
-) => <SdkComboboxChip {...props} class={cn("flex h-[calc(--spacing(5.25))] w-fit items-center justify-center gap-1 rounded-sm bg-muted px-1.5 text-xs font-medium whitespace-nowrap text-foreground has-data-[slot=combobox-chip-remove]:pr-0", props.class)} />
+) => (
+  <SdkComboboxChip {...props} class={cn("flex h-6 w-fit items-center justify-center gap-1 rounded-sm bg-muted px-2 text-xs font-medium whitespace-nowrap text-foreground has-data-[slot=combobox-chip-remove]:pr-0.5", props.class)} />
+)
 const ComboboxChipRemove = (
   props: Omit<
     ComponentProps<typeof SdkComboboxChipRemove>,
@@ -301,7 +303,7 @@ const ComboboxChipInput = (
     data-ui="input-group-control"
     {...props}
     class={cn(
-      "min-w-24 flex-1 outline-none placeholder:text-muted-foreground",
+      "min-w-24 flex-1 text-sm outline-none placeholder:text-muted-foreground",
       props.class
     )}
   />

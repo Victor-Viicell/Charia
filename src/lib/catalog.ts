@@ -1,13 +1,28 @@
-export type CatalogKind = "bots" | "lorebooks" | "presets" | "users" | "tags";
+export type CatalogKind = "bots" | "lorebooks" | "users" | "tags";
 
 /** Every catalog section, in display order. */
 export const CATALOG_KINDS: CatalogKind[] = [
   "bots",
   "lorebooks",
-  "presets",
   "users",
   "tags",
 ];
+
+/** Languages offered by the catalog's language filter. */
+export const LANGUAGES = [
+  "English",
+  "Spanish",
+  "Portuguese",
+  "French",
+  "German",
+  "Italian",
+  "Japanese",
+  "Korean",
+  "Chinese",
+  "Russian",
+  "Arabic",
+  "Hindi",
+] as const;
 
 export interface CatalogItem {
   /** Stable slug/id used in the URL. */
@@ -17,6 +32,8 @@ export interface CatalogItem {
   /** Author handle or short byline shown under the title. */
   byline: string;
   tags: string[];
+  /** Languages the content is available in. */
+  languages: string[];
   /** Supporting statistic shown in the card footer. */
   meta: string;
 }
@@ -41,15 +58,10 @@ export const CATALOG_META: Record<CatalogKind, CatalogMeta> = {
     description: "Worlds, settings, and reference knowledge for your stories.",
     createLabel: "Create lorebook",
   },
-  presets: {
-    title: "Presets",
-    singular: "Preset",
-    description: "Reusable generation settings tuned by the community.",
-  },
   users: {
     title: "Users",
     singular: "User",
-    description: "Creators building characters, worlds, and presets.",
+    description: "Creators building characters, worlds, and lorebooks.",
   },
   tags: {
     title: "Tags",
@@ -67,6 +79,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
         "An astral cartographer who charts the seams between constellations and speaks in riddles about the void.",
       byline: "@novaquill",
       tags: ["fantasy", "adventure", "mystic"],
+      languages: ["English", "Spanish"],
       meta: "18.2k chats",
     },
     {
@@ -76,6 +89,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
         "A cynical smuggler pilot with a heart of gold, always one bad deal away from the next great escape.",
       byline: "@orbitdrift",
       tags: ["sci-fi", "space", "rogue"],
+      languages: ["English"],
       meta: "12.7k chats",
     },
     {
@@ -85,6 +99,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
         "A gentle botanist who studies impossible plants and will happily derail any conversation into botany.",
       byline: "@greenhouse",
       tags: ["slice-of-life", "cozy", "mentor"],
+      languages: ["English", "French"],
       meta: "9.4k chats",
     },
     {
@@ -94,6 +109,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
         "A fallen monarch bound to an empty throne. Courtly, patient, and far more dangerous than the legends say.",
       byline: "@grimoire",
       tags: ["dark-fantasy", "villain", "political"],
+      languages: ["English", "German"],
       meta: "21.6k chats",
     },
     {
@@ -103,6 +119,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
         "A decommissioned combat android learning what it means to be bored, curious, and occasionally kind.",
       byline: "@circuitbloom",
       tags: ["sci-fi", "android", "emotional"],
+      languages: ["English", "Japanese"],
       meta: "7.8k chats",
     },
     {
@@ -112,6 +129,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
         "A sharp-witted investigative journalist who treats every conversation like an interview she is winning.",
       byline: "@inkwell",
       tags: ["modern", "mystery", "dialogue"],
+      languages: ["English", "Portuguese"],
       meta: "6.1k chats",
     },
   ],
@@ -123,6 +141,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
         "A floating-island world of fractured sky-realms, airship trade routes, and storm temples.",
       byline: "@novaquill",
       tags: ["fantasy", "worldbuilding", "sky"],
+      languages: ["English", "Spanish"],
       meta: "142 entries",
     },
     {
@@ -132,6 +151,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
         "Rain-slick mega-city districts, black-market augments, and the corporations that own the rain.",
       byline: "@orbitdrift",
       tags: ["cyberpunk", "noir", "city"],
+      languages: ["English", "Japanese"],
       meta: "98 entries",
     },
     {
@@ -141,6 +161,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
         "A grim survival setting where the sun has not risen in forty years and heat is the only currency.",
       byline: "@grimoire",
       tags: ["survival", "dark", "post-apocalyptic"],
+      languages: ["English", "Russian"],
       meta: "76 entries",
     },
     {
@@ -150,6 +171,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
         "Five rival courts of fae nobility, their treaties, betrayals, and the delicate rules of hospitality.",
       byline: "@verdant",
       tags: ["fae", "political", "romance"],
+      languages: ["English", "French"],
       meta: "120 entries",
     },
     {
@@ -159,6 +181,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
         "A grounded near-future setting of orbital stations, generation ships, and first contact protocol.",
       byline: "@circuitbloom",
       tags: ["sci-fi", "hard-sf", "space"],
+      languages: ["English"],
       meta: "64 entries",
     },
     {
@@ -168,63 +191,8 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
         "A shifting bazaar that appears at dusk, where memories are currency and every bargain has a price.",
       byline: "@inkwell",
       tags: ["magic", "mystery", "urban-fantasy"],
+      languages: ["English", "Portuguese"],
       meta: "53 entries",
-    },
-  ],
-  presets: [
-    {
-      id: "cinematic-prose",
-      title: "Cinematic Prose",
-      description:
-        "Long, vivid narration with strong scene-setting. Best for slow-burn roleplay and descriptive campaigns.",
-      byline: "@novaquill",
-      tags: ["narration", "descriptive", "slow-burn"],
-      meta: "4.9k uses",
-    },
-    {
-      id: "snappy-dialogue",
-      title: "Snappy Dialogue",
-      description:
-        "Short replies that prioritize character voice and banter over exposition. Keeps scenes moving.",
-      byline: "@inkwell",
-      tags: ["dialogue", "fast", "character"],
-      meta: "3.7k uses",
-    },
-    {
-      id: "grim-tone",
-      title: "Grim Tone",
-      description:
-        "Lean, atmospheric prose with a darker edge. Ideal for horror, survival, and political intrigue.",
-      byline: "@grimoire",
-      tags: ["dark", "atmospheric", "horror"],
-      meta: "2.9k uses",
-    },
-    {
-      id: "cozy-companion",
-      title: "Cozy Companion",
-      description:
-        "Warm, patient, and emotionally attentive. Tuned for slice-of-life and low-stakes comfort chats.",
-      byline: "@greenhouse",
-      tags: ["cozy", "gentle", "comfort"],
-      meta: "5.2k uses",
-    },
-    {
-      id: "hard-sf",
-      title: "Hard SF",
-      description:
-        "Precise, technical, and grounded. Assumes competence and rewards internal consistency.",
-      byline: "@circuitbloom",
-      tags: ["sci-fi", "technical", "grounded"],
-      meta: "1.8k uses",
-    },
-    {
-      id: "writer-room",
-      title: "Writer's Room",
-      description:
-        "Outlines, alternates, and offers options. A collaborative drafting partner rather than a performer.",
-      byline: "@verdant",
-      tags: ["assistive", "structured", "drafting"],
-      meta: "2.1k uses",
     },
   ],
   users: [
@@ -234,6 +202,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       description: "Worldbuilder, map addict, and chronic rewriter of prologues.",
       byline: "@novaquill",
       tags: ["fantasy", "worldbuilding"],
+      languages: ["English", "Spanish"],
       meta: "24 bots · 6 lorebooks",
     },
     {
@@ -242,6 +211,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       description: "Writes pilots, smugglers, and the ships that love them.",
       byline: "@orbitdrift",
       tags: ["sci-fi", "space"],
+      languages: ["English"],
       meta: "17 bots · 3 lorebooks",
     },
     {
@@ -250,6 +220,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       description: "Dark fantasy curator. Villains are people too.",
       byline: "@grimoire",
       tags: ["dark-fantasy", "villain"],
+      languages: ["English", "German"],
       meta: "31 bots · 9 lorebooks",
     },
     {
@@ -258,6 +229,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       description: "Cozy chats, gentle mentors, and more tea than plot.",
       byline: "@greenhouse",
       tags: ["cozy", "slice-of-life"],
+      languages: ["English", "French"],
       meta: "12 bots · 2 lorebooks",
     },
     {
@@ -266,6 +238,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       description: "Android stories about memory, maintenance, and meaning.",
       byline: "@circuitbloom",
       tags: ["sci-fi", "android"],
+      languages: ["English", "Japanese"],
       meta: "14 bots · 4 lorebooks",
     },
     {
@@ -274,6 +247,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       description: "Mystery, dialogue, and journalists with too much nerve.",
       byline: "@inkwell",
       tags: ["mystery", "modern"],
+      languages: ["English"],
       meta: "9 bots · 2 lorebooks",
     },
   ],
@@ -284,6 +258,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       description: "High fantasy, low fantasy, and everything with a dragon in it.",
       byline: "Trending",
       tags: [],
+      languages: ["English", "Spanish"],
       meta: "4.8k bots",
     },
     {
@@ -292,6 +267,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       description: "Space opera, hard SF, cyberpunk, and first contact.",
       byline: "Trending",
       tags: [],
+      languages: ["English"],
       meta: "3.9k bots",
     },
     {
@@ -300,6 +276,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       description: "Low-stakes, warm, and comfortable conversations.",
       byline: "Rising",
       tags: [],
+      languages: ["English"],
       meta: "2.2k bots",
     },
     {
@@ -308,6 +285,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       description: "Grim worlds, dangerous courts, and morally grey choices.",
       byline: "Trending",
       tags: [],
+      languages: ["English", "German"],
       meta: "2.7k bots",
     },
     {
@@ -316,6 +294,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       description: "Detectives, puzzles, and secrets waiting to be uncovered.",
       byline: "Steady",
       tags: [],
+      languages: ["English"],
       meta: "1.6k bots",
     },
     {
@@ -324,6 +303,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       description: "Slow burns, rivals-to-lovers, and everything in between.",
       byline: "Rising",
       tags: [],
+      languages: ["English", "French"],
       meta: "3.1k bots",
     },
   ],
@@ -351,7 +331,7 @@ export function getCatalog(kind: CatalogKind): CatalogItem[] {
 export function getAllTags(): string[] {
   const tags = new Set<string>();
   for (const item of CATALOG.tags) tags.add(item.id);
-  for (const kind of ["bots", "lorebooks", "presets"] as const) {
+  for (const kind of ["bots", "lorebooks"] as const) {
     for (const item of CATALOG[kind]) {
       for (const tag of item.tags) tags.add(tag);
     }
