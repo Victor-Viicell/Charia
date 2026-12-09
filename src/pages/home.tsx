@@ -1,22 +1,18 @@
-import { For, Show } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
 
 import { CatalogCard } from "~/components/catalog-card";
-import { SupabaseTodos } from "~/components/supabase-todos";
 import {
   ArrowRightIcon,
-  BellIcon,
   BookIcon,
   BotIcon,
-  HeartIcon,
+  ChevronRightIcon,
   MessageIcon,
   PlusIcon,
   SparklesIcon,
 } from "~/components/icons";
-import { Badge } from "~/components/ui/badge";
-import { buttonVariants } from "~/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
+import { Button, buttonVariants } from "~/components/ui/button";
 import { useAuth } from "~/lib/auth";
-import { CATALOG } from "~/lib/catalog";
+import { CATALOG, type CatalogItem } from "~/lib/catalog";
 import { cn } from "~/lib/utils";
 import { LandingPage } from "~/pages/landing";
 
@@ -41,17 +37,51 @@ const SESSIONS = [
   },
 ];
 
-const QUICK_STATS = [
-  { label: "Bots created", value: "12", icon: BotIcon, href: "/my_bots" },
-  { label: "Lorebooks", value: "4", icon: BookIcon, href: "/my_lorebooks" },
-  { label: "Favorites", value: "27", icon: HeartIcon, href: "/my_favorites" },
-  { label: "Sessions", value: "8", icon: MessageIcon, href: "/my_sessions" },
-];
+const FEED_OPTIONS = [
+  { id: "trending", label: "Trending" },
+  { id: "timeline", label: "Timeline" },
+  { id: "latest", label: "Latest" },
+] as const;
+
+type FeedOption = (typeof FEED_OPTIONS)[number]["id"];
+
+const PAGE_SIZE = 3;
+
+/** Strip the unit so "18.2k chats" sorts as 18.2. */
+function popularity(item: CatalogItem): number {
+  const match = item.meta.match(/[\d.]+/);
+  return match ? Number.parseFloat(match[0]) : 0;
+}
 
 /** The signed-in feed. Shared by `/` (when authenticated) and `/home`. */
 export function HomeContent() {
   const auth = useAuth();
   const firstName = () => auth.user()?.displayName.split(" ")[0] ?? "there";
+  const [feed, setFeed] = createSignal<FeedOption>("trending");
+  const [page, setPage] = createSignal(1);
+
+  const selectFeed = (option: FeedOption) => {
+    setFeed(option);
+    setPage(1);
+  };
+
+  const bots = createMemo(() => {
+    const items = [...CATALOG.bots];
+    switch (feed()) {
+      case "trending":
+        return items.sort((a, b) => popularity(b) - popularity(a));
+      case "latest":
+        return items.reverse();
+      case "timeline":
+        return items;
+      default:
+        return items;
+    }
+  });
+
+  const pageCount = () => Math.max(1, Math.ceil(bots().length / PAGE_SIZE));
+  const pageBots = () =>
+    bots().slice((page() - 1) * PAGE_SIZE, page() * PAGE_SIZE);
 
   return (
     <div class="space-y-8">
@@ -83,174 +113,158 @@ export function HomeContent() {
         </div>
       </header>
 
-      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <For each={QUICK_STATS}>
-          {(stat) => {
-            const Icon = stat.icon;
-            return (
-              <a href={stat.href} class="group block">
-                <Card class="transition-colors group-hover:bg-muted/40">
-                  <CardContent class="flex items-center gap-3 py-1">
-                    <span class="bg-primary/10 text-primary grid size-9 place-items-center rounded-lg">
-                      <Icon class="size-4" />
-                    </span>
-                    <div>
-                      <p class="text-xl leading-tight font-semibold">{stat.value}</p>
-                      <p class="text-muted-foreground text-xs">{stat.label}</p>
-                    </div>
-                    <ArrowRightIcon class="text-muted-foreground ml-auto size-4 opacity-0 transition-opacity group-hover:opacity-100" />
-                  </CardContent>
-                </Card>
-              </a>
-            );
-          }}
-        </For>
-      </div>
-
-      <section class="space-y-4">
+      <section class="space-y-3">
         <div class="flex items-end justify-between gap-4">
           <div>
-            <h2 class="font-semibold tracking-tight">Recommended for you</h2>
+            <h2 class="font-semibold tracking-tight">Continue</h2>
             <p class="text-muted-foreground text-sm">
-              Based on the stories you keep coming back to.
+              Jump back into your latest conversations.
             </p>
           </div>
           <a
-            href="/bots"
+            href="/my_sessions"
             class={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-muted-foreground")}
           >
-            View all
+            All sessions
           </a>
         </div>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <For each={CATALOG.bots.slice(0, 3)}>
-            {(item) => <CatalogCard item={item} kind="bots" />}
+        <div class="space-y-2">
+          <For each={SESSIONS.slice(0, 3)}>
+            {(session) => (
+              <a
+                href="/my_sessions"
+                class="hover:bg-muted/50 group flex items-center gap-3 rounded-lg border p-3 transition-colors"
+              >
+                <span class="bg-muted text-muted-foreground grid size-9 shrink-0 place-items-center rounded-lg">
+                  <MessageIcon class="size-4" />
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2">
+                    <p class="truncate text-sm font-medium">{session.bot}</p>
+                    <span class="text-muted-foreground text-xs whitespace-nowrap">
+                      {session.time}
+                    </span>
+                  </div>
+                  <p class="text-muted-foreground truncate text-sm">
+                    {session.preview}
+                  </p>
+                </div>
+                <ArrowRightIcon class="text-muted-foreground size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+              </a>
+            )}
           </For>
         </div>
       </section>
 
-      <div class="grid gap-6 lg:grid-cols-3">
-        <section class="space-y-3 lg:col-span-2">
-          <div class="flex items-end justify-between gap-4">
-            <h2 class="font-semibold tracking-tight">Continue a session</h2>
-            <a
-              href="/my_sessions"
-              class={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-muted-foreground")}
-            >
-              All sessions
-            </a>
+      <section class="space-y-4">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 class="font-semibold tracking-tight">Discover bots</h2>
+            <p class="text-muted-foreground text-sm">
+              Characters the community can't stop talking to.
+            </p>
           </div>
-          <div class="space-y-2">
-            <For each={SESSIONS}>
-              {(session) => (
-                <a
-                  href="/my_sessions"
-                  class="hover:bg-muted/50 group flex items-center gap-3 rounded-lg border p-3 transition-colors"
+          <div class="flex w-fit max-w-full flex-wrap gap-1 rounded-lg bg-muted p-0.75">
+            <For each={FEED_OPTIONS}>
+              {(option) => (
+                <button
+                  type="button"
+                  onClick={() => selectFeed(option.id)}
+                  class={cn(
+                    "rounded-md px-3 py-1 text-sm font-medium transition-colors",
+                    feed() === option.id
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
                 >
-                  <span class="bg-muted text-muted-foreground grid size-9 shrink-0 place-items-center rounded-lg">
-                    <MessageIcon class="size-4" />
-                  </span>
-                  <div class="min-w-0 flex-1">
-                    <div class="flex items-center gap-2">
-                      <p class="truncate text-sm font-medium">{session.bot}</p>
-                      <span class="text-muted-foreground text-xs whitespace-nowrap">
-                        {session.time}
-                      </span>
-                    </div>
-                    <p class="text-muted-foreground truncate text-sm">
-                      {session.preview}
-                    </p>
-                  </div>
-                  <ArrowRightIcon class="text-muted-foreground size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
-                </a>
+                  {option.label}
+                </button>
               )}
             </For>
           </div>
-        </section>
-
-        <section class="space-y-3">
-          <div class="flex items-end justify-between gap-4">
-            <h2 class="font-semibold tracking-tight">Trending</h2>
-            <a
-              href="/leaderboard"
-              class={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-muted-foreground")}
-            >
-              Leaderboard
-            </a>
-          </div>
-          <Card>
-            <CardContent class="space-y-3">
-              <For each={CATALOG.bots.slice(0, 4)}>
-                {(item, index) => (
-                  <a
-                    href={`/bots/${item.id}`}
-                    class="hover:text-primary flex items-center gap-3 text-sm transition-colors"
-                  >
-                    <span class="text-muted-foreground w-4 text-right tabular-nums">
-                      {index() + 1}
-                    </span>
-                    <span class="truncate">{item.title}</span>
-                    <span class="text-muted-foreground ml-auto shrink-0 text-xs">
-                      {item.meta}
-                    </span>
-                  </a>
-                )}
-              </For>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader class="pb-0">
-              <CardTitle class="flex items-center gap-2 text-sm">
-                <BellIcon class="size-4" />
-                Notifications
-                <Badge variant="secondary" class="ml-auto">
-                  3 new
-                </Badge>
-              </CardTitle>
-            </CardHeader>
-            <CardContent class="space-y-2 text-sm">
-              <p class="text-muted-foreground">
-                <span class="text-foreground font-medium">@grimoire</span> published
-                The Hollow King update.
-              </p>
-              <p class="text-muted-foreground">
-                Your lorebook{" "}
-                <span class="text-foreground font-medium">Aetheria Atlas</span> was
-                featured.
-              </p>
-              <a href="/notifications" class="text-primary inline-flex items-center gap-1 text-sm hover:underline">
-                See all
-                <ArrowRightIcon class="size-3" />
-              </a>
-            </CardContent>
-          </Card>
-        </section>
-      </div>
-
-      <section class="space-y-4">
-        <div class="flex items-end justify-between gap-4">
-          <div>
-            <h2 class="font-semibold tracking-tight">Explore lorebooks</h2>
-            <p class="text-muted-foreground text-sm">
-              Worlds you can drop any character into.
-            </p>
-          </div>
-          <a
-            href="/lorebooks"
-            class={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-muted-foreground")}
-          >
-            Browse all
-          </a>
         </div>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <For each={CATALOG.lorebooks.slice(0, 3)}>
-            {(item) => <CatalogCard item={item} kind="lorebooks" />}
-          </For>
+
+        <Show
+          when={feed() === "timeline"}
+          fallback={
+            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <For each={pageBots()}>
+                {(item) => <CatalogCard item={item} kind="bots" />}
+              </For>
+            </div>
+          }
+        >
+          <ol class="space-y-3">
+            <For each={pageBots()}>
+              {(item, index) => {
+                const last = () => index() === pageBots().length - 1;
+                return (
+                  <li class="flex gap-4">
+                    <div class="relative flex w-3 shrink-0 justify-center">
+                      <Show when={pageBots().length > 1}>
+                        <span
+                          class={cn(
+                            "bg-border absolute left-1/2 w-px -translate-x-1/2",
+                            index() === 0 ? "top-6" : "-top-3",
+                            last() ? "bottom-[calc(100%-36px)]" : "-bottom-3",
+                          )}
+                        />
+                      </Show>
+                      <span class="bg-primary ring-background relative mt-6 size-3 rounded-full ring-4" />
+                    </div>
+                    <a
+                      href={`/bots/${item.id}`}
+                      class="hover:bg-muted/50 group flex flex-1 items-center gap-3 rounded-lg border p-3 transition-colors"
+                    >
+                      <span class="bg-muted text-muted-foreground grid size-9 shrink-0 place-items-center rounded-lg">
+                        <BotIcon class="size-4" />
+                      </span>
+                      <div class="min-w-0 flex-1">
+                        <p class="truncate text-sm font-medium transition-colors group-hover:text-primary">
+                          {item.title}
+                        </p>
+                        <p class="text-muted-foreground truncate text-sm">
+                          {item.byline}
+                        </p>
+                      </div>
+                      <span class="text-muted-foreground shrink-0 text-xs whitespace-nowrap">
+                        {item.meta}
+                      </span>
+                    </a>
+                  </li>
+                );
+              }}
+            </For>
+          </ol>
+        </Show>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+          <p class="text-muted-foreground text-sm">
+            Page <span class="text-foreground font-medium">{page()}</span> of{" "}
+            {pageCount()}
+          </p>
+          <div class="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page() === 1}
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+            >
+              <ChevronRightIcon class="size-4 rotate-180" />
+              Previous
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page() === pageCount()}
+              onClick={() => setPage((current) => Math.min(pageCount(), current + 1))}
+            >
+              Next
+              <ChevronRightIcon class="size-4" />
+            </Button>
+          </div>
         </div>
       </section>
-
-      <SupabaseTodos />
     </div>
   );
 }
