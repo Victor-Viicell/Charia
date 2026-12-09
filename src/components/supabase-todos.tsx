@@ -1,8 +1,8 @@
-import { Errored, For, Loading, createMemo } from "solid-js";
+import { Errored, For, Loading, Show, createMemo } from "solid-js";
 
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
-import { fetchTodos, formatTodoDate } from "~/lib/todos";
+import { fetchTodos, formatTodoDate, supabaseProblem } from "~/lib/todos";
 
 /**
  * Small read-through demo of the Supabase client.
@@ -19,6 +19,16 @@ export function SupabaseTodos() {
         </CardTitle>
       </CardHeader>
       <CardContent>
+        {/* A build without the two variables can never load this, so it says so instead of offering
+            a Try again that would fail forever. */}
+        <Show
+          when={supabaseProblem === null}
+          fallback={
+            <p class="text-muted-foreground text-sm">
+              Supabase is not configured for this build.
+            </p>
+          }
+        >
         <Errored
           fallback={(_error, reset) => (
             <div class="flex flex-col items-start gap-2 text-sm">
@@ -53,6 +63,7 @@ export function SupabaseTodos() {
             </ul>
           </Loading>
         </Errored>
+        </Show>
       </CardContent>
     </Card>
   );

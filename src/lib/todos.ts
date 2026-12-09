@@ -1,12 +1,12 @@
 import { todoSchema, type Todo } from "~/lib/schemas";
-import { supabase } from "~/lib/supabase";
+import { requireSupabase, supabaseProblem } from "~/lib/supabase";
 
 /**
  * Fetch the `todos` table and validate every row with zod.
  * Rows that do not match the schema are dropped instead of poisoning the UI.
  */
 export async function fetchTodos(): Promise<Todo[]> {
-  const { data, error } = await supabase.from("todos").select();
+  const { data, error } = await requireSupabase().from("todos").select();
 
   if (error) throw error;
 
@@ -17,6 +17,9 @@ export async function fetchTodos(): Promise<Todo[]> {
 
   return parsed.data;
 }
+
+/** Whether this build can reach Supabase at all, and why not when it cannot. */
+export { supabaseProblem };
 
 /** Format a todo's timestamp as a short, human-readable date. */
 export function formatTodoDate(value: Todo["inserted_at"]): string {
