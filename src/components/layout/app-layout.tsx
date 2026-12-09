@@ -9,15 +9,20 @@ import {
 import { AppShell } from "~/components/layout/app-shell";
 import { AuthLayout } from "~/components/layout/auth-layout";
 import { PublicShell } from "~/components/layout/public-shell";
+import { LoginRequiredDialog } from "~/components/login-required-dialog";
 import { Spinner } from "~/components/ui/spinner";
 import { useAuth } from "~/lib/auth";
 
-/** Routes that require a signed-in user. */
+/**
+ * Routes that require a signed-in user. Anything not listed here is public and
+ * renders inside {@link PublicShell} for signed-out visitors.
+ */
 const PROTECTED_ROUTES = [
   "/home",
   "/create_bot",
   "/create_lorebook",
   "/profile",
+  "/settings",
   "/my_bots",
   "/my_lorebooks",
   "/my_presets",
@@ -34,34 +39,29 @@ function isProtectedPath(pathname: string): boolean {
 }
 
 /**
- * Root route wrapper. Chooses public vs. application chrome and enforces the
- * authentication guard before a protected page renders.
+ * Root route wrapper. Chooses public vs. application chrome and asks a
+ * signed-out visitor to sign in before a members-only page renders.
  */
 export const AppLayout: ParentComponent = (props) => {
   const auth = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
-  createEffect(
-    () => ({ authenticated: auth.isAuthenticated(), pathname: location.pathname }),
-    (state) => {
-      if (!state.authenticated && isProtectedPath(state.pathname)) {
-        navigate("/login", { replace: true });
-      } else if (state.authenticated && state.pathname === "/login") {
-        navigate("/home", { replace: true });
-      }
-    },
+  const isLogin = () => location.pathname === "/login";
+
+  /** Signed-out visitor trying to open a members-only page. */
+  const requiresAuth = createMemo(
+    () => !auth.isAuthenticated() && isProtectedPath(location.pathname),
   );
 
-  const redirecting = createMemo(() => {
-    const authenticated = auth.isAuthenticated();
-    const pathname = location.pathname;
-    if (!authenticated && isProtectedPath(pathname)) return true;
-    if (authenticated && pathname === "/login") return true;
-    return false;
-  });
+  /** Signed-in user who landed on the sign-in screen. */
+  const redirecting = createMemo(
+    () => auth.isAuthenticated() && isLogin(),
+  );
 
-  const isLogin = () => location.pathname === "/login";
+  createEffect(redirecting, (redirect) => {
+    if (redirect) navigate("/home", { replace: true });
+  });
 
   return (
     <Show
@@ -76,17 +76,33 @@ export const AppLayout: ParentComponent = (props) => {
         when={isLogin()}
         fallback={
           <Show
-            when={auth.isAuthenticated()}
+            when={requiresAuth()}
             fallback={
-              <PublicShell
-                bleed={location.pathname === "/"}
-                noNav={location.pathname === "/"}
+              <Show
+                when={auth.isAuthenticated()}
+                fallback={
+                  <PublicShell
+                    bleed={location.pathname === "/"}
+                    noNav={location.pathname === "/"}
+                  >
+                    {props.children}
+                  </PublicShell>
+                }
               >
-                {props.children}
-              </PublicShell>
+                <AppShell>{props.children}</AppShell>
+              </Show>
             }
           >
-            <AppShell>{props.children}</AppShell>
+            <PublicShell>
+              <div class="grid place-items-center py-24 text-center">
+                <p class="text-muted-foreground text-sm">
+                  Sign in to view this page.
+                </p>
+              </div>
+            </PublicShell>
+            <LoginRequiredDialog
+              onDismiss={() => navigate("/", { replace: true })}
+            />
           </Show>
         }
       >

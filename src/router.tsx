@@ -29,6 +29,7 @@ import { NotFoundPage } from "~/pages/not-found";
 import { NotificationsPage } from "~/pages/notifications";
 import { ProfilePage } from "~/pages/profile";
 import { SearchPage } from "~/pages/search";
+import { SettingsPage } from "~/pages/settings";
 import { SubscriptionPage } from "~/pages/subscription";
 
 export const routes = defineRoutes([
@@ -67,6 +68,7 @@ export const routes = defineRoutes([
   { path: "/my_sessions", component: MySessionsPage },
 
   // Account & community
+  { path: "/settings", component: SettingsPage },
   { path: "/subscription", component: SubscriptionPage },
   { path: "/leaderboard", component: LeaderboardPage },
   { path: "/notifications", component: NotificationsPage },

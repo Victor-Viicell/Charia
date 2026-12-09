@@ -8,12 +8,10 @@ import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
 import { Input } from "~/components/ui/input";
 import {
+  CATALOG_KINDS,
   CATALOG_META,
   searchCatalog,
-  type CatalogKind,
 } from "~/lib/catalog";
-
-const KINDS: CatalogKind[] = ["bots", "lorebooks", "presets", "users", "tags"];
 
 function firstParam(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -34,7 +32,7 @@ export function SearchPage() {
   const query = () => firstParam(searchParams.search) ?? "";
 
   const groups = createMemo(() =>
-    KINDS.map((kind) => ({
+    CATALOG_KINDS.map((kind) => ({
       kind,
       items: searchCatalog(kind, query()),
     })).filter((group) => group.items.length > 0),

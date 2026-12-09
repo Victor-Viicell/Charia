@@ -1,5 +1,14 @@
 export type CatalogKind = "bots" | "lorebooks" | "presets" | "users" | "tags";
 
+/** Every catalog section, in display order. */
+export const CATALOG_KINDS: CatalogKind[] = [
+  "bots",
+  "lorebooks",
+  "presets",
+  "users",
+  "tags",
+];
+
 export interface CatalogItem {
   /** Stable slug/id used in the URL. */
   id: string;

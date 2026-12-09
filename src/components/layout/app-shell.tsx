@@ -1,6 +1,7 @@
 import {
   For,
   Show,
+  createMemo,
   createSignal,
   type ParentComponent,
 } from "solid-js";
@@ -10,6 +11,7 @@ import {
   BellIcon,
   BookIcon,
   BotIcon,
+  ChevronRightIcon,
   CrownIcon,
   HeartIcon,
   HomeIcon,
@@ -18,6 +20,7 @@ import {
   MessageIcon,
   PlusIcon,
   SearchIcon,
+  SettingsIcon,
   SlidersIcon,
   TagIcon,
   TrophyIcon,
@@ -26,13 +29,23 @@ import {
   XIcon,
   type IconProps,
 } from "~/components/icons";
-import { Brand } from "~/components/layout/brand";
-import { ThemeSwitcher } from "~/components/theme-switcher";
 import { Avatar, AvatarFallback } from "~/components/ui/avatar";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "~/components/ui/dropdown-menu";
 import { Input } from "~/components/ui/input";
 import { useAuth } from "~/lib/auth";
+import {
+  CATALOG_KINDS,
+  CATALOG_META,
+  searchCatalog,
+  type CatalogKind,
+} from "~/lib/catalog";
 import { cn } from "~/lib/utils";
 import { useNavigate } from "@solidjs/router";
 
@@ -55,25 +68,7 @@ const NAV_GROUPS: NavGroupDef[] = [
     label: "Discover",
     items: [
       { href: "/home", label: "Home", icon: HomeIcon },
-      { href: "/search", label: "Search", icon: SearchIcon },
       { href: "/leaderboard", label: "Leaderboard", icon: TrophyIcon },
-    ],
-  },
-  {
-    label: "Browse",
-    items: [
-      { href: "/bots", label: "Bots", icon: BotIcon },
-      { href: "/lorebooks", label: "Lorebooks", icon: BookIcon },
-      { href: "/presets", label: "Presets", icon: SlidersIcon },
-      { href: "/users", label: "Users", icon: UsersIcon },
-      { href: "/tags", label: "Tags", icon: TagIcon },
-    ],
-  },
-  {
-    label: "Create",
-    items: [
-      { href: "/create_bot", label: "Create bot", icon: PlusIcon },
-      { href: "/create_lorebook", label: "Create lorebook", icon: PlusIcon },
     ],
   },
   {
@@ -92,6 +87,7 @@ const NAV_GROUPS: NavGroupDef[] = [
       { href: "/notifications", label: "Notifications", icon: BellIcon, badge: "3" },
       { href: "/subscription", label: "Subscription", icon: CrownIcon },
       { href: "/profile", label: "Profile", icon: UserIcon },
+      { href: "/settings", label: "Settings", icon: SettingsIcon },
     ],
   },
 ];
@@ -138,11 +134,7 @@ function SidebarContent(props: { onNavigate?: () => void }) {
 
   return (
     <div class="flex h-full flex-col">
-      <div class="flex h-14 items-center px-4" onClick={props.onNavigate}>
-        <Brand />
-      </div>
-
-      <nav class="flex-1 space-y-5 overflow-y-auto px-3 pb-4">
+      <nav class="flex-1 space-y-5 overflow-y-auto px-3 pt-4 pb-4">
         <For each={NAV_GROUPS}>
           {(group) => (
             <div class="space-y-1">
@@ -158,11 +150,10 @@ function SidebarContent(props: { onNavigate?: () => void }) {
       </nav>
 
       <div class="space-y-3 border-t p-3">
-        <ThemeSwitcher />
         <Show when={user()}>
           {(current) => (
-            <div class="flex items-center gap-2">
-              <Avatar size="sm">
+            <div class="flex items-center gap-3">
+              <Avatar size="lg">
                 <AvatarFallback>{getInitials(current().displayName)}</AvatarFallback>
               </Avatar>
               <div class="min-w-0 flex-1">
@@ -173,7 +164,7 @@ function SidebarContent(props: { onNavigate?: () => void }) {
               </div>
               <Button
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 aria-label="Sign out"
                 onClick={() => auth.logout()}
               >
@@ -187,27 +178,283 @@ function SidebarContent(props: { onNavigate?: () => void }) {
   );
 }
 
+const KIND_ICON: Record<CatalogKind, IconComponent> = {
+  bots: BotIcon,
+  lorebooks: BookIcon,
+  presets: SlidersIcon,
+  users: UsersIcon,
+  tags: TagIcon,
+};
+
+const KIND_ROUTE: Record<CatalogKind, string> = {
+  bots: "/bots",
+  lorebooks: "/lorebooks",
+  presets: "/presets",
+  users: "/users",
+  tags: "/tags",
+};
+
+const SUGGESTIONS_PER_KIND = 3;
+
+interface SearchSuggestion {
+  kind: CatalogKind;
+  href: string;
+  title: string;
+  /** True for a real item match; false for a "search this section" row. */
+  isItem: boolean;
+}
+
+interface SectionShortcut {
+  kind: CatalogKind;
+  href: string;
+  title: string;
+}
+
+const SECTION_SHORTCUTS: SectionShortcut[] = CATALOG_KINDS.map((kind) => ({
+  kind,
+  href: KIND_ROUTE[kind],
+  title: CATALOG_META[kind].title,
+}));
+
+/** Roblox-style search with per-section suggestions. */
 function GlobalSearch() {
   const navigate = useNavigate();
   const [query, setQuery] = createSignal("");
+  const [open, setOpen] = createSignal(false);
+  const [active, setActive] = createSignal(-1);
+  let container: HTMLDivElement | undefined;
+
+  const suggestions = createMemo<SearchSuggestion[]>(() => {
+    const value = query().trim();
+    if (!value) return [];
+    const encoded = encodeURIComponent(value);
+    return CATALOG_KINDS.flatMap((kind) => {
+      const rows: SearchSuggestion[] = [
+        // Always let the user search the raw query within this section.
+        {
+          kind,
+          href: `${KIND_ROUTE[kind]}?search=${encoded}`,
+          title: value,
+          isItem: false,
+        },
+      ];
+      const matches = searchCatalog(kind, value).slice(0, SUGGESTIONS_PER_KIND);
+      rows.push(
+        ...matches.map<SearchSuggestion>((item) => ({
+          kind,
+          href: `${KIND_ROUTE[kind]}/${item.id}`,
+          title: item.title,
+          isItem: true,
+        })),
+      );
+      return rows;
+    });
+  });
+
+  const isEmptyState = () => query().trim().length === 0;
+
+  /** Rows currently rendered and keyboard-navigable. */
+  const rows = createMemo(() =>
+    isEmptyState()
+      ? SECTION_SHORTCUTS.map((shortcut) => shortcut.href)
+      : suggestions().map((suggestion) => suggestion.href),
+  );
+
+  const close = () => {
+    setOpen(false);
+    setActive(-1);
+  };
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
     const value = query().trim();
-    navigate(value ? `/search?search=${encodeURIComponent(value)}` : "/search");
+    if (!value) {
+      close();
+      return;
+    }
+    close();
+    navigate(`/search?search=${encodeURIComponent(value)}`);
+  };
+
+  const go = (href: string) => {
+    close();
+    navigate(href);
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    const list = rows();
+    if (event.key === "Escape") {
+      close();
+      return;
+    }
+    if (list.length === 0) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setOpen(true);
+      setActive((index) => (index + 1) % list.length);
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setOpen(true);
+      setActive((index) => (index - 1 + list.length) % list.length);
+      return;
+    }
+    if (event.key === "Enter" && active() >= 0) {
+      const target = list[active()];
+      if (target) {
+        event.preventDefault();
+        go(target);
+      }
+    }
   };
 
   return (
-    <form onSubmit={submit} class="relative w-full max-w-md" role="search">
-      <SearchIcon class="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
-      <Input
-        value={query()}
-        onValueChange={(value) => setQuery(value)}
-        placeholder="Search Charia..."
-        aria-label="Search Charia"
-        class="pl-9"
-      />
-    </form>
+    <div
+      ref={container}
+      class="relative w-full"
+      onFocusOut={(event) => {
+        if (!container?.contains(event.relatedTarget as Node | null)) close();
+      }}
+    >
+      <form onSubmit={submit} role="search">
+        <SearchIcon class="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+        <Input
+          value={query()}
+          onValueChange={(value) => {
+            setQuery(value);
+            setActive(-1);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onKeyDown={onKeyDown}
+          placeholder="Search Charia..."
+          aria-label="Search Charia"
+          aria-autocomplete="list"
+          aria-expanded={open() ? "true" : "false"}
+          class="pr-9 pl-9"
+        />
+        <Show when={query()}>
+          <button
+            type="button"
+            aria-label="Clear search"
+            class="bg-muted text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 absolute top-1/2 right-2 grid size-5 -translate-y-1/2 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-none"
+            onClick={() => {
+              setQuery("");
+              setActive(-1);
+            }}
+          >
+            <XIcon class="size-3" />
+          </button>
+        </Show>
+      </form>
+
+      <Show when={open() && isEmptyState()}>
+        <div
+          class="bg-popover text-popover-foreground absolute inset-x-0 top-full z-50 mt-2 overflow-hidden rounded-xl border py-1 shadow-lg"
+          role="listbox"
+          aria-label="Browse sections"
+        >
+          <p class="text-muted-foreground px-3 py-1.5 text-xs font-semibold tracking-wide uppercase">
+            Browse
+          </p>
+          <For each={SECTION_SHORTCUTS}>
+            {(shortcut, index) => {
+              const Icon = KIND_ICON[shortcut.kind];
+              return (
+                <a
+                  href={shortcut.href}
+                  role="option"
+                  aria-selected={index() === active() ? "true" : "false"}
+                  class={cn(
+                    "flex items-center gap-3 px-3 py-2.5 text-sm font-medium transition-colors",
+                    index() === active() ? "bg-muted" : "hover:bg-muted",
+                  )}
+                  onMouseEnter={() => setActive(index())}
+                  onClick={() => close()}
+                >
+                  <Icon class="text-muted-foreground size-4 shrink-0" />
+                  <span class="truncate">{shortcut.title}</span>
+                  <ChevronRightIcon class="text-muted-foreground ml-auto size-4 shrink-0" />
+                </a>
+              );
+            }}
+          </For>
+        </div>
+      </Show>
+
+      <Show when={open() && !isEmptyState() && suggestions().length > 0}>
+        <div
+          class="bg-popover text-popover-foreground absolute inset-x-0 top-full z-50 mt-2 max-h-[min(70vh,26rem)] overflow-y-auto rounded-xl border shadow-lg"
+          role="listbox"
+          aria-label="Search suggestions"
+        >
+          <For each={suggestions()}>
+            {(suggestion, index) => {
+              const Icon = KIND_ICON[suggestion.kind];
+              return (
+                <a
+                  href={suggestion.href}
+                  role="option"
+                  aria-selected={index() === active() ? "true" : "false"}
+                  class={cn(
+                    "flex items-center gap-3 px-3 py-2.5 text-sm transition-colors",
+                    index() === active() ? "bg-muted" : "hover:bg-muted",
+                  )}
+                  onMouseEnter={() => setActive(index())}
+                  onClick={() => close()}
+                >
+                  <Icon class="text-muted-foreground size-4 shrink-0" />
+                  <span
+                    class={cn(
+                      "truncate",
+                      suggestion.isItem ? "font-medium" : "text-muted-foreground",
+                    )}
+                  >
+                    {suggestion.title}
+                  </span>
+                  <span class="text-muted-foreground ml-auto shrink-0 text-xs">
+                    in {CATALOG_META[suggestion.kind].title}
+                  </span>
+                </a>
+              );
+            }}
+          </For>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
+/** Header "+" menu for creating new content. */
+function CreateMenu() {
+  const navigate = useNavigate();
+
+  return (
+    <DropdownMenu
+      onAction={(value) => {
+        if (value === "bot") navigate("/create_bot");
+        else if (value === "lorebook") navigate("/create_lorebook");
+      }}
+    >
+      <DropdownMenuTrigger
+        render={(partProps) => (
+          <Button {...partProps} variant="ghost" size="icon-lg" aria-label="Create" />
+        )}
+      >
+        <PlusIcon class="size-5" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" class="w-48">
+        <DropdownMenuItem value="bot">
+          <BotIcon class="size-4" />
+          Create bot
+        </DropdownMenuItem>
+        <DropdownMenuItem value="lorebook">
+          <BookIcon class="size-4" />
+          Create lorebook
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -219,33 +466,37 @@ export const AppShell: ParentComponent = (props) => {
   const closeMenu = () => setMenuOpen(false);
 
   return (
-    <div class="bg-background flex min-h-screen">
-      <aside class="bg-sidebar hidden w-64 shrink-0 border-r md:flex md:flex-col">
-        <SidebarContent />
-      </aside>
-
-      <div class="flex min-w-0 flex-1 flex-col">
-        <header class="bg-background/80 sticky top-0 z-20 flex h-14 items-center gap-2 border-b px-3 backdrop-blur sm:gap-3 sm:px-4">
+    <div class="bg-background flex h-screen flex-col overflow-hidden">
+      <header class="bg-background/80 z-30 shrink-0 border-b backdrop-blur">
+        <div class="flex h-12 items-center gap-2 px-3 sm:px-4">
           <Button
             variant="ghost"
-            size="icon-sm"
-            class="md:hidden"
-            aria-label="Open navigation"
-            onClick={() => setMenuOpen(true)}
+            size="icon-lg"
+            aria-label={menuOpen() ? "Close navigation" : "Open navigation"}
+            aria-expanded={menuOpen() ? "true" : "false"}
+            onClick={() => setMenuOpen((open) => !open)}
           >
             <MenuIcon class="size-5" />
           </Button>
 
-          <div class="min-w-0 flex-1">
-            <GlobalSearch />
-          </div>
+          <div class="flex-1" />
+
+          <CreateMenu />
+
+          <a
+            href="/settings"
+            aria-label="Settings"
+            class="hover:bg-muted text-muted-foreground hover:text-foreground grid size-9 place-items-center rounded-lg transition-colors"
+          >
+            <SettingsIcon class="size-5" />
+          </a>
 
           <a
             href="/notifications"
             aria-label="Notifications"
-            class="hover:bg-muted text-muted-foreground hover:text-foreground relative grid size-8 place-items-center rounded-lg transition-colors"
+            class="hover:bg-muted text-muted-foreground hover:text-foreground relative grid size-9 place-items-center rounded-lg transition-colors"
           >
-            <BellIcon class="size-4" />
+            <BellIcon class="size-5" />
             <span class="bg-destructive absolute top-1.5 right-1.5 size-1.5 rounded-full" />
           </a>
 
@@ -256,40 +507,36 @@ export const AppShell: ParentComponent = (props) => {
                 aria-label="Your profile"
                 class="hover:bg-muted flex items-center gap-2 rounded-lg p-1 transition-colors"
               >
-                <Avatar size="sm">
+                <Avatar class="size-9">
                   <AvatarFallback>{getInitials(current().displayName)}</AvatarFallback>
                 </Avatar>
               </a>
             )}
           </Show>
-        </header>
+        </div>
 
-        <main class="flex-1 px-4 py-6 md:px-6 lg:px-8">
+        <div class="px-3 pb-2 sm:px-4">
+          <GlobalSearch />
+        </div>
+      </header>
+
+      <div class="relative flex min-h-0 flex-1">
+        <main class="min-w-0 flex-1 overflow-y-auto px-4 py-6 md:px-6 lg:px-8">
           <div class="mx-auto w-full max-w-6xl">{props.children}</div>
         </main>
-      </div>
 
-      <Show when={menuOpen()}>
-        <div class="fixed inset-0 z-40 md:hidden">
-          <div
-            class="bg-background/60 absolute inset-0 backdrop-blur-sm"
-            onClick={closeMenu}
-          />
-          <aside class="bg-sidebar absolute inset-y-0 left-0 w-72 border-r shadow-xl">
-            <div class="flex justify-end p-2">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Close navigation"
-                onClick={closeMenu}
-              >
-                <XIcon class="size-5" />
-              </Button>
-            </div>
-            <SidebarContent onNavigate={closeMenu} />
-          </aside>
-        </div>
-      </Show>
+        <Show when={menuOpen()}>
+          <div class="absolute inset-0 z-40">
+            <div
+              class="bg-background/60 animate-in fade-in-0 absolute inset-0 backdrop-blur-sm duration-200"
+              onClick={closeMenu}
+            />
+            <aside class="bg-sidebar animate-in slide-in-from-left absolute inset-y-0 left-0 flex w-72 max-w-[calc(100%-3rem)] flex-col border-r shadow-xl duration-200">
+              <SidebarContent onNavigate={closeMenu} />
+            </aside>
+          </div>
+        </Show>
+      </div>
     </div>
   );
 };

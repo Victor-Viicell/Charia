@@ -136,22 +136,25 @@ export function NotificationsPage() {
         <Card>
           <CardContent class="p-0">
             <div class="divide-y">
-              <For each={notifications()}>
+              <For
+                each={notifications()}
+                keyed={(notification) => notification.id}
+              >
                 {(notification) => {
-                  const Icon = notification.icon;
+                  const Icon = notification().icon;
                   return (
                     <a
-                      href={notification.href}
-                      onClick={() => markRead(notification.id)}
+                      href={notification().href}
+                      onClick={() => markRead(notification().id)}
                       class={cn(
                         "hover:bg-muted/50 flex items-start gap-3 px-4 py-3 transition-colors",
-                        notification.unread && "bg-primary/5",
+                        notification().unread && "bg-primary/5",
                       )}
                     >
                       <span
                         class={cn(
                           "mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg",
-                          notification.unread
+                          notification().unread
                             ? "bg-primary/10 text-primary"
                             : "bg-muted text-muted-foreground",
                         )}
@@ -161,17 +164,17 @@ export function NotificationsPage() {
                       <div class="min-w-0 flex-1">
                         <div class="flex items-center gap-2">
                           <p class="truncate text-sm font-medium">
-                            {notification.title}
+                            {notification().title}
                           </p>
-                          <Show when={notification.unread}>
+                          <Show when={notification().unread}>
                             <span class="bg-primary size-1.5 shrink-0 rounded-full" />
                           </Show>
                         </div>
                         <p class="text-muted-foreground text-sm">
-                          {notification.body}
+                          {notification().body}
                         </p>
                         <p class="text-muted-foreground mt-1 text-xs">
-                          {notification.time}
+                          {notification().time}
                         </p>
                       </div>
                     </a>
