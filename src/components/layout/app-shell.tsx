@@ -3,6 +3,7 @@ import {
   Show,
   createMemo,
   createSignal,
+  onCleanup,
   type ParentComponent,
 } from "solid-js";
 import { type JSX } from "@solidjs/web";
@@ -31,6 +32,7 @@ import {
 } from "~/components/icons";
 import { Avatar, AvatarFallback } from "~/components/ui/avatar";
 import { Badge } from "~/components/ui/badge";
+import { Brand } from "~/components/layout/brand";
 import { Button } from "~/components/ui/button";
 import {
   DropdownMenu,
@@ -439,10 +441,16 @@ function CreateMenu() {
     >
       <DropdownMenuTrigger
         render={(partProps) => (
-          <Button {...partProps} variant="ghost" size="icon-lg" aria-label="Create" />
+          <Button
+            {...partProps}
+            variant="ghost"
+            size="icon-lg"
+            class="size-10"
+            aria-label="Create"
+          />
         )}
       >
-        <PlusIcon class="size-5" />
+        <PlusIcon class="size-6" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" class="w-48">
         <DropdownMenuItem value="bot">
@@ -460,24 +468,53 @@ function CreateMenu() {
 
 /** Persistent application shell with sidebar, search, and account controls. */
 export const AppShell: ParentComponent = (props) => {
+  const SIDEBAR_ANIMATION_MS = 200;
   const [menuOpen, setMenuOpen] = createSignal(false);
+  // Kept mounted through the exit animation, then removed.
+  const [renderSidebar, setRenderSidebar] = createSignal(false);
+  let closeTimer: ReturnType<typeof setTimeout> | undefined;
   const auth = useAuth();
   const user = () => auth.user();
-  const closeMenu = () => setMenuOpen(false);
+
+  const openMenu = () => {
+    if (closeTimer) {
+      clearTimeout(closeTimer);
+      closeTimer = undefined;
+    }
+    setRenderSidebar(true);
+    setMenuOpen(true);
+  };
+
+  const closeMenu = () => {
+    setMenuOpen(false);
+    closeTimer = setTimeout(() => {
+      setRenderSidebar(false);
+      closeTimer = undefined;
+    }, SIDEBAR_ANIMATION_MS);
+  };
+
+  const toggleMenu = () => (menuOpen() ? closeMenu() : openMenu());
+
+  onCleanup(() => {
+    if (closeTimer) clearTimeout(closeTimer);
+  });
 
   return (
     <div class="bg-background flex h-dvh flex-col overflow-hidden">
       <header class="bg-background/80 z-30 shrink-0 border-b backdrop-blur">
-        <div class="flex h-12 items-center gap-2 px-3 sm:px-4">
+        <div class="flex h-14 items-center gap-1.5 px-3 sm:px-4">
           <Button
             variant="ghost"
             size="icon-lg"
+            class="size-10"
             aria-label={menuOpen() ? "Close navigation" : "Open navigation"}
             aria-expanded={menuOpen() ? "true" : "false"}
-            onClick={() => setMenuOpen((open) => !open)}
+            onClick={toggleMenu}
           >
-            <MenuIcon class="size-5" />
+            <MenuIcon class="size-6" />
           </Button>
+
+          <Brand showName={false} />
 
           <div class="flex-1" />
 
@@ -486,17 +523,17 @@ export const AppShell: ParentComponent = (props) => {
           <a
             href="/settings"
             aria-label="Settings"
-            class="hover:bg-muted text-muted-foreground hover:text-foreground grid size-9 place-items-center rounded-lg transition-colors"
+            class="hover:bg-muted text-muted-foreground hover:text-foreground grid size-10 place-items-center rounded-lg transition-colors"
           >
-            <SettingsIcon class="size-5" />
+            <SettingsIcon class="size-6" />
           </a>
 
           <a
             href="/notifications"
             aria-label="Notifications"
-            class="hover:bg-muted text-muted-foreground hover:text-foreground relative grid size-9 place-items-center rounded-lg transition-colors"
+            class="hover:bg-muted text-muted-foreground hover:text-foreground relative grid size-10 place-items-center rounded-lg transition-colors"
           >
-            <BellIcon class="size-5" />
+            <BellIcon class="size-6" />
             <span class="bg-destructive absolute top-1.5 right-1.5 size-1.5 rounded-full" />
           </a>
 
@@ -507,7 +544,7 @@ export const AppShell: ParentComponent = (props) => {
                 aria-label="Your profile"
                 class="hover:bg-muted flex items-center gap-2 rounded-lg p-1 transition-colors"
               >
-                <Avatar class="size-9">
+                <Avatar class="size-10">
                   <AvatarFallback>{getInitials(current().displayName)}</AvatarFallback>
                 </Avatar>
               </a>
@@ -525,16 +562,26 @@ export const AppShell: ParentComponent = (props) => {
           <div class="mx-auto w-full max-w-6xl">{props.children}</div>
         </main>
 
-        <Show when={menuOpen()}>
-          <div class="absolute inset-0 z-40">
-            <div
-              class="bg-background/60 animate-in fade-in-0 absolute inset-0 backdrop-blur-sm duration-200"
-              onClick={closeMenu}
-            />
-            <aside class="bg-sidebar animate-in slide-in-from-left absolute inset-y-0 left-0 flex w-72 max-w-[calc(100%-3rem)] flex-col overflow-hidden border-r shadow-xl duration-200">
-              <SidebarContent onNavigate={closeMenu} />
-            </aside>
-          </div>
+        <Show when={renderSidebar()}>
+          <div
+            class={cn(
+              "bg-background/60 absolute inset-0 z-40 backdrop-blur-sm duration-200",
+              menuOpen()
+                ? "animate-in fade-in-0"
+                : "animate-out fade-out-0 fill-mode-forwards",
+            )}
+            onClick={closeMenu}
+          />
+          <aside
+            class={cn(
+              "bg-sidebar absolute inset-y-0 left-0 z-50 flex w-72 max-w-[calc(100%-3rem)] flex-col overflow-hidden border-r shadow-xl duration-200",
+              menuOpen()
+                ? "animate-in slide-in-from-left"
+                : "animate-out slide-out-to-left fill-mode-forwards",
+            )}
+          >
+            <SidebarContent onNavigate={closeMenu} />
+          </aside>
         </Show>
       </div>
     </div>
