@@ -452,13 +452,13 @@ function CreateMenu() {
       >
         <PlusIcon class="size-6" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" class="w-48">
-        <DropdownMenuItem value="bot">
-          <BotIcon class="size-4" />
+      <DropdownMenuContent align="end" class="w-56 p-1.5">
+        <DropdownMenuItem value="bot" class="gap-3 px-2.5 py-2.5 text-base">
+          <BotIcon class="size-5" />
           Create bot
         </DropdownMenuItem>
-        <DropdownMenuItem value="lorebook">
-          <BookIcon class="size-4" />
+        <DropdownMenuItem value="lorebook" class="gap-3 px-2.5 py-2.5 text-base">
+          <BookIcon class="size-5" />
           Create lorebook
         </DropdownMenuItem>
       </DropdownMenuContent>
