@@ -133,8 +133,8 @@ function SidebarContent(props: { onNavigate?: () => void }) {
   const user = () => auth.user();
 
   return (
-    <div class="flex h-full flex-col">
-      <nav class="flex-1 space-y-5 overflow-y-auto px-3 pt-4 pb-4">
+    <div class="flex h-full min-h-0 flex-col">
+      <nav class="min-h-0 flex-1 space-y-5 overflow-y-auto px-3 pt-4 pb-4">
         <For each={NAV_GROUPS}>
           {(group) => (
             <div class="space-y-1">
@@ -149,7 +149,7 @@ function SidebarContent(props: { onNavigate?: () => void }) {
         </For>
       </nav>
 
-      <div class="space-y-3 border-t p-3">
+      <div class="shrink-0 space-y-3 border-t p-3">
         <Show when={user()}>
           {(current) => (
             <div class="flex items-center gap-3">
@@ -466,7 +466,7 @@ export const AppShell: ParentComponent = (props) => {
   const closeMenu = () => setMenuOpen(false);
 
   return (
-    <div class="bg-background flex h-screen flex-col overflow-hidden">
+    <div class="bg-background flex h-dvh flex-col overflow-hidden">
       <header class="bg-background/80 z-30 shrink-0 border-b backdrop-blur">
         <div class="flex h-12 items-center gap-2 px-3 sm:px-4">
           <Button
@@ -531,7 +531,7 @@ export const AppShell: ParentComponent = (props) => {
               class="bg-background/60 animate-in fade-in-0 absolute inset-0 backdrop-blur-sm duration-200"
               onClick={closeMenu}
             />
-            <aside class="bg-sidebar animate-in slide-in-from-left absolute inset-y-0 left-0 flex w-72 max-w-[calc(100%-3rem)] flex-col border-r shadow-xl duration-200">
+            <aside class="bg-sidebar animate-in slide-in-from-left absolute inset-y-0 left-0 flex w-72 max-w-[calc(100%-3rem)] flex-col overflow-hidden border-r shadow-xl duration-200">
               <SidebarContent onNavigate={closeMenu} />
             </aside>
           </div>
