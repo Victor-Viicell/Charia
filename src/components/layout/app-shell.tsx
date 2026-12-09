@@ -240,7 +240,10 @@ function GlobalSearch() {
           isItem: false,
         },
       ];
-      const matches = searchCatalog(kind, value).slice(0, SUGGESTIONS_PER_KIND);
+      const matches =
+        kind === "bots"
+          ? searchCatalog(kind, value).slice(0, SUGGESTIONS_PER_KIND)
+          : [];
       rows.push(
         ...matches.map<SearchSuggestion>((item) => ({
           kind,
@@ -357,7 +360,7 @@ function GlobalSearch() {
           role="listbox"
           aria-label="Browse sections"
         >
-          <p class="text-muted-foreground px-3 py-1.5 text-xs font-semibold tracking-wide uppercase">
+          <p class="text-muted-foreground px-3 py-2 text-xs font-semibold tracking-wide uppercase">
             Browse
           </p>
           <For each={SECTION_SHORTCUTS}>
@@ -369,15 +372,15 @@ function GlobalSearch() {
                   role="option"
                   aria-selected={index() === active() ? "true" : "false"}
                   class={cn(
-                    "flex items-center gap-3 px-3 py-2.5 text-sm font-medium transition-colors",
+                    "flex items-center gap-3 px-3 py-3 text-base font-medium transition-colors",
                     index() === active() ? "bg-muted" : "hover:bg-muted",
                   )}
                   onMouseEnter={() => setActive(index())}
                   onClick={() => close()}
                 >
-                  <Icon class="text-muted-foreground size-4 shrink-0" />
+                  <Icon class="text-muted-foreground size-5 shrink-0" />
                   <span class="truncate">{shortcut.title}</span>
-                  <ChevronRightIcon class="text-muted-foreground ml-auto size-4 shrink-0" />
+                  <ChevronRightIcon class="text-muted-foreground ml-auto size-5 shrink-0" />
                 </a>
               );
             }}
@@ -400,23 +403,25 @@ function GlobalSearch() {
                   role="option"
                   aria-selected={index() === active() ? "true" : "false"}
                   class={cn(
-                    "flex items-center gap-3 px-3 py-2.5 text-sm transition-colors",
+                    "flex items-center gap-3 px-3 py-3 text-base transition-colors",
                     index() === active() ? "bg-muted" : "hover:bg-muted",
                   )}
                   onMouseEnter={() => setActive(index())}
                   onClick={() => close()}
                 >
-                  <Icon class="text-muted-foreground size-4 shrink-0" />
-                  <span
-                    class={cn(
-                      "truncate",
-                      suggestion.isItem ? "font-medium" : "text-muted-foreground",
-                    )}
-                  >
-                    {suggestion.title}
-                  </span>
-                  <span class="text-muted-foreground ml-auto shrink-0 text-xs">
-                    in {CATALOG_META[suggestion.kind].title}
+                  <Icon class="text-muted-foreground size-5 shrink-0" />
+                  <span class="flex min-w-0 items-center gap-1">
+                    <span
+                      class={cn(
+                        "truncate",
+                        suggestion.isItem ? "font-medium" : "font-semibold",
+                      )}
+                    >
+                      {suggestion.title}
+                    </span>
+                    <span class="text-muted-foreground shrink-0 text-sm">
+                      in {CATALOG_META[suggestion.kind].title}
+                    </span>
                   </span>
                 </a>
               );
