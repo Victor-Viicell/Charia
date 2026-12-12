@@ -389,7 +389,7 @@ function botToItem(bot: BotRecord): CatalogItem {
     description: bot.description,
     byline: bot.byline,
     tags: bot.tags,
-    languages: ["English"],
+    languages: bot.languages?.length ? bot.languages : ["English"],
     meta: bot.nsfw ? "NSFW" : "New",
   };
 }

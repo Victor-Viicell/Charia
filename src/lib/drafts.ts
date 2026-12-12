@@ -23,8 +23,12 @@ export interface BotDraftFields {
   description: string;
   templateId: string;
   scenario: string;
-  greetings: { id: string; text: string; label: string }[];
-  defaultGreetingId: string;
+  languages: string[];
+  /** Greeting drafts per language, keyed by language. */
+  greetings: Record<string, { id: string; text: string; label: string }[]>;
+  /** Default greeting id per language. */
+  defaultGreetingIds: Record<string, string>;
+  activeLanguage: string;
   behavior: Record<string, string>;
   customInstruction: string;
 }

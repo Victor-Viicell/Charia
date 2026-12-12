@@ -13,6 +13,15 @@ export interface GreetingRow {
   label: string;
 }
 
+/** A language's greeting variations and which one opens first. */
+export interface LanguageGreetings {
+  greetings: GreetingRow[];
+  default: number;
+}
+
+/** Greetings keyed by language, e.g. `{ English: {...}, Spanish: {...} }`. */
+export type GreetingsByLanguage = Record<string, LanguageGreetings>;
+
 /** Hidden behaviour directives preserved alongside the composed prompt. */
 export type BehaviorRow = Record<string, string>;
 
@@ -41,6 +50,11 @@ export const bots = sqliteTable(
       .$type<string[]>()
       .notNull()
       .default(sql`'[]'`),
+    /** Languages the bot is written in; each has its own greetings. */
+    languages: text("languages", { mode: "json" })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
     visibility: text("visibility").notNull().default("public"),
     anonymous: integer("anonymous", { mode: "boolean" })
       .notNull()
@@ -49,9 +63,14 @@ export const bots = sqliteTable(
     description: text("description").notNull(),
     scenario: text("scenario").notNull().default(""),
     greetings: text("greetings", { mode: "json" })
-      .$type<GreetingRow[]>()
+      .$type<GreetingsByLanguage>()
       .notNull()
       .default(sql`'[]'`),
+    /**
+     * Legacy column: per-language defaults now live inside `greetings`. Kept so
+     * the additive `languages` migration stays non-destructive; can be dropped
+     * in a later migration.
+     */
     defaultGreeting: integer("default_greeting").notNull().default(0),
     behavior: text("behavior", { mode: "json" })
       .$type<BehaviorRow>()

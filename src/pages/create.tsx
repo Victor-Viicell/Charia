@@ -12,6 +12,7 @@ import {
   BookIcon,
   BotIcon,
   EyeIcon,
+  LanguagesIcon,
   PlusIcon,
   SettingsIcon,
   SlidersIcon,
@@ -44,7 +45,8 @@ import {
   buildSystemPrompt,
   type BehaviorSettings,
 } from "~/lib/behavior";
-import { getAllTags } from "~/lib/catalog";
+import { loadTags } from "~/lib/tags";
+import { LANGUAGES } from "~/lib/catalog";
 import {
   CHARACTER_TEMPLATES,
   DEFAULT_TEMPLATE_ID,
@@ -67,6 +69,7 @@ import {
   type Visibility,
 } from "~/lib/schemas";
 import { uploadFiles } from "~/lib/uploadthing";
+import { cn } from "~/lib/utils";
 
 export interface CreatePageProps {
   kind: "bots" | "lorebooks";
@@ -94,6 +97,9 @@ const CONFIG = {
     base: "/lorebooks",
   },
 } as const;
+
+/** Language used for a bot's greetings before the creator adds more. */
+const DEFAULT_LANGUAGE = "English";
 
 /** Shared create form for lorebooks. */
 export function CreatePage(props: CreatePageProps) {
@@ -127,6 +133,7 @@ export function CreatePage(props: CreatePageProps) {
     setSubmitting(true);
     try {
       const lorebook = await createLorebook(parsed.data);
+      void loadTags(true);
       navigate(`${config.base}/${lorebook.slug}`, { replace: true });
     } catch (error) {
       setSubmitError(
@@ -200,7 +207,6 @@ export function CreatePage(props: CreatePageProps) {
                 setTags(next);
                 clear("tags");
               }}
-              suggestions={getAllTags()}
               max={8}
               placeholder="Search or add tags…"
               description="Pick existing tags or create new ones. Up to 8."
@@ -268,6 +274,68 @@ export function CreatePage(props: CreatePageProps) {
 }
 
 
+/** Whether any greeting (in any language) has been written. */
+function greetingsHaveText(
+  greetings: BotDraftFields["greetings"],
+): boolean {
+  const raw = greetings as unknown;
+  // Tolerate legacy drafts that stored a flat array before languages existed.
+  if (Array.isArray(raw)) {
+    return raw.some((item) => Boolean((item as { text?: string })?.text?.trim()));
+  }
+  return Object.values(raw ?? {}).some(
+    (list) =>
+      Array.isArray(list) &&
+      list.some((item) => Boolean(item?.text?.trim())),
+  );
+}
+
+/** Convert a stored draft's greetings (new map or legacy array) for the form. */
+function normalizeDraftGreetings(fields: BotDraftFields): {
+  languages: string[];
+  greetings: Record<string, GreetingDraft[]>;
+  defaults: Record<string, string>;
+  active: string;
+} {
+  const raw = fields.greetings as unknown;
+
+  // Legacy drafts stored a flat, single-language array.
+  if (Array.isArray(raw)) {
+    const list = raw.length ? (raw as GreetingDraft[]) : [createGreetingDraft()];
+    const legacyDefault = (fields as { defaultGreetingId?: string })
+      .defaultGreetingId;
+    return {
+      languages: [DEFAULT_LANGUAGE],
+      greetings: { [DEFAULT_LANGUAGE]: list },
+      defaults: {
+        [DEFAULT_LANGUAGE]:
+          legacyDefault && list.some((g) => g.id === legacyDefault)
+            ? legacyDefault
+            : list[0].id,
+      },
+      active: DEFAULT_LANGUAGE,
+    };
+  }
+
+  const map = (raw as Record<string, GreetingDraft[]>) ?? {};
+  const languages = fields.languages?.length
+    ? [...fields.languages]
+    : [DEFAULT_LANGUAGE];
+  const greetings: Record<string, GreetingDraft[]> = {};
+  const defaults: Record<string, string> = { ...(fields.defaultGreetingIds ?? {}) };
+  for (const language of languages) {
+    const list = map[language]?.length ? map[language] : [createGreetingDraft()];
+    greetings[language] = list;
+    if (!defaults[language] || !list.some((g) => g.id === defaults[language])) {
+      defaults[language] = list[0].id;
+    }
+  }
+  const active = languages.includes(fields.activeLanguage)
+    ? fields.activeLanguage
+    : languages[0];
+  return { languages, greetings, defaults, active };
+}
+
 /** Consider a draft worth restoring once it has any real content. */
 function draftIsMeaningful(
   fields: BotDraftFields,
@@ -283,7 +351,7 @@ function draftIsMeaningful(
       fields.scenario.trim() ||
       fields.customInstruction.trim() ||
       fields.description.trim() !== SIMPLE_TEMPLATE.trim() ||
-      fields.greetings.some((greeting) => greeting.text.trim()),
+      greetingsHaveText(fields.greetings),
   );
 }
 
@@ -342,12 +410,53 @@ export function CreateBotPage() {
     setDescription(template.text);
     clear("description");
   };
-  const initialGreetings = [createGreetingDraft()];
-  const [greetings, setGreetings] =
-    createSignal<GreetingDraft[]>(initialGreetings);
-  const [defaultGreetingId, setDefaultGreetingId] = createSignal(
-    initialGreetings[0].id,
-  );
+  const initialGreeting = createGreetingDraft();
+  const [languages, setLanguages] = createSignal<string[]>([DEFAULT_LANGUAGE]);
+  const [activeLanguage, setActiveLanguage] = createSignal(DEFAULT_LANGUAGE);
+  const [greetingsByLang, setGreetingsByLang] = createSignal<
+    Record<string, GreetingDraft[]>
+  >({ [DEFAULT_LANGUAGE]: [initialGreeting] });
+  const [defaultsByLang, setDefaultsByLang] = createSignal<
+    Record<string, string>
+  >({ [DEFAULT_LANGUAGE]: initialGreeting.id });
+
+  const activeGreetings = () => greetingsByLang()[activeLanguage()] ?? [];
+  const activeDefaultId = () =>
+    defaultsByLang()[activeLanguage()] ?? activeGreetings()[0]?.id ?? "";
+
+  const setActiveGreetings = (next: GreetingDraft[]) =>
+    setGreetingsByLang((prev) => ({ ...prev, [activeLanguage()]: next }));
+  const setActiveDefault = (id: string) =>
+    setDefaultsByLang((prev) => ({ ...prev, [activeLanguage()]: id }));
+
+  /** Keep the greeting maps in sync when languages are added or removed. */
+  const syncLanguages = (next: string[]) => {
+    const greetings = { ...greetingsByLang() };
+    const defaults = { ...defaultsByLang() };
+
+    for (const language of next) {
+      if (!greetings[language] || greetings[language].length === 0) {
+        const draft = createGreetingDraft();
+        greetings[language] = [draft];
+        defaults[language] = draft.id;
+      } else if (!defaults[language]) {
+        defaults[language] = greetings[language][0].id;
+      }
+    }
+    for (const language of Object.keys(greetings)) {
+      if (!next.includes(language)) {
+        delete greetings[language];
+        delete defaults[language];
+      }
+    }
+
+    setGreetingsByLang(greetings);
+    setDefaultsByLang(defaults);
+    setLanguages(next);
+    setActiveLanguage((current) =>
+      next.includes(current) ? current : (next[0] ?? ""),
+    );
+  };
   const [behavior, setBehavior] = createSignal<BehaviorSettings>({
     ...DEFAULT_BEHAVIOR,
   });
@@ -416,8 +525,15 @@ export function CreateBotPage() {
       description: description(),
       templateId: templateId(),
       scenario: scenario(),
-      greetings: greetings().map(({ id, text, label }) => ({ id, text, label })),
-      defaultGreetingId: defaultGreetingId(),
+      languages: languages(),
+      greetings: Object.fromEntries(
+        Object.entries(greetingsByLang()).map(([language, list]) => [
+          language,
+          list.map(({ id, text, label }) => ({ id, text, label })),
+        ]),
+      ),
+      defaultGreetingIds: defaultsByLang(),
+      activeLanguage: activeLanguage(),
       behavior: behavior() as unknown as Record<string, string>,
       customInstruction: customInstruction(),
     } satisfies BotDraftFields,
@@ -437,8 +553,10 @@ export function CreateBotPage() {
     setTemplateId(DEFAULT_TEMPLATE_ID);
     setScenario("");
     const fresh = [createGreetingDraft()];
-    setGreetings(fresh);
-    setDefaultGreetingId(fresh[0].id);
+    setLanguages([DEFAULT_LANGUAGE]);
+    setActiveLanguage(DEFAULT_LANGUAGE);
+    setGreetingsByLang({ [DEFAULT_LANGUAGE]: fresh });
+    setDefaultsByLang({ [DEFAULT_LANGUAGE]: fresh[0].id });
     setBehavior({ ...DEFAULT_BEHAVIOR });
     setCustomInstruction("");
     clearAvatar();
@@ -452,8 +570,7 @@ export function CreateBotPage() {
         const draft = await loadBotDraft();
         if (draft && draftIsMeaningful(draft.fields, draft.avatar)) {
           const f = draft.fields;
-          const restoredGreetings =
-            f.greetings?.length > 0 ? f.greetings : [createGreetingDraft()];
+          const normalized = normalizeDraftGreetings(f);
           setName(f.name);
           setTagline(f.tagline);
           setCreatorNote(f.creatorNote);
@@ -465,12 +582,10 @@ export function CreateBotPage() {
           setDescription(f.description);
           setTemplateId(f.templateId || DEFAULT_TEMPLATE_ID);
           setScenario(f.scenario);
-          setGreetings(restoredGreetings);
-          setDefaultGreetingId(
-            restoredGreetings.some((g) => g.id === f.defaultGreetingId)
-              ? f.defaultGreetingId
-              : restoredGreetings[0].id,
-          );
+          setLanguages(normalized.languages);
+          setGreetingsByLang(normalized.greetings);
+          setDefaultsByLang(normalized.defaults);
+          setActiveLanguage(normalized.active);
           setBehavior(
             { ...DEFAULT_BEHAVIOR, ...f.behavior } as BehaviorSettings,
           );
@@ -510,24 +625,36 @@ export function CreateBotPage() {
 
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
+
+    const greetings: Record<
+      string,
+      { greetings: { text: string; label: string }[]; default: number }
+    > = {};
+    for (const language of languages()) {
+      const list = greetingsByLang()[language] ?? [];
+      const defaultId = defaultsByLang()[language] ?? list[0]?.id;
+      greetings[language] = {
+        greetings: list.map(({ text, label }) => ({ text, label })),
+        default: Math.max(
+          0,
+          list.findIndex((greeting) => greeting.id === defaultId),
+        ),
+      };
+    }
+
     const parsed = botFormSchema.safeParse({
       name: name(),
       tagline: tagline(),
       creatorNote: creatorNote(),
       inChatName: inChatName(),
       tags: tags(),
+      languages: languages(),
       visibility: visibility(),
       anonymous: anonymous(),
       nsfw: nsfw(),
       description: description(),
       scenario: scenario(),
-      greetings: greetings().map(({ text, label }) => ({ text, label })),
-      defaultGreeting: Math.max(
-        0,
-        greetings().findIndex(
-          (greeting) => greeting.id === defaultGreetingId(),
-        ),
-      ),
+      greetings,
       behavior: behavior(),
       customInstruction: customInstruction(),
     });
@@ -557,6 +684,7 @@ export function CreateBotPage() {
         avatarKey: uploadedKey,
       });
       void clearBotDraft().catch(() => undefined);
+      void loadTags(true);
       navigate(`/bots/${bot.slug}`, { replace: true });
     } catch (error) {
       // Only clean up when the server actually answered with an error (a
@@ -751,11 +879,25 @@ export function CreateBotPage() {
                 setTags(next);
                 clear("tags");
               }}
-              suggestions={getAllTags()}
               max={8}
               placeholder="Search or add tags…"
-              description="Pick existing tags or create new ones. Up to 8."
+              description="Optional — but bots need at least 3 tags to appear in catalogs. Up to 8."
               error={errors().tags}
+            />
+
+            <TagField
+              id="bot-languages"
+              name="languages"
+              label="Languages"
+              icon={LanguagesIcon}
+              value={languages()}
+              onValueChange={syncLanguages}
+              suggestions={LANGUAGES}
+              preserveCase
+              max={10}
+              placeholder="Add a language…"
+              description="Required. Each language gets its own greetings."
+              error={errors().languages}
             />
 
             <div class="space-y-3">
@@ -869,11 +1011,45 @@ export function CreateBotPage() {
               />
             </LabeledField>
 
+            <Show when={languages().length > 0}>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-muted-foreground text-xs">
+                  Editing greetings for
+                </span>
+                <div
+                  role="tablist"
+                  aria-label="Greeting language"
+                  class="bg-muted flex flex-wrap gap-1 rounded-lg p-1"
+                >
+                  <For each={languages()}>
+                    {(language) => (
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={
+                          activeLanguage() === language ? "true" : "false"
+                        }
+                        onClick={() => setActiveLanguage(language)}
+                        class={cn(
+                          "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                          activeLanguage() === language
+                            ? "bg-background text-foreground shadow-sm"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {language}
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </div>
+            </Show>
+
             <GreetingList
-              value={greetings()}
-              defaultId={defaultGreetingId()}
-              onChange={(next) => setGreetings(next)}
-              onDefaultChange={setDefaultGreetingId}
+              value={activeGreetings()}
+              defaultId={activeDefaultId()}
+              onChange={setActiveGreetings}
+              onDefaultChange={setActiveDefault}
               error={errors().greetings}
               onEdit={() => clear("greetings")}
             />

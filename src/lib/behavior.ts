@@ -9,6 +9,19 @@ export const behaviorSchema = z.object({
   romance: z.enum(["suppress", "neutral", "allow", "impose"]),
   violence: z.enum(["suppress", "neutral", "allow"]),
   profanity: z.enum(["clean", "neutral", "unfiltered"]),
+  /** How much the bot controls the user's character. */
+  userAgency: z.enum(["strict", "loose"]),
+  /** Whether the bot may also voice background characters. */
+  npcs: z.enum(["solo", "voice"]),
+  /** Whether out-of-character asides are allowed. */
+  ooc: z.enum(["stay", "allow"]),
+  /** How actions and speech are formatted. */
+  actionFormat: z.enum(["asterisks", "quotes", "plain"]),
+  emoji: z.enum(["never", "sparingly", "freely"]),
+  tense: z.enum(["past", "present"]),
+  repetition: z.enum(["avoid", "neutral"]),
+  inWorld: z.enum(["strict", "neutral"]),
+  markdown: z.enum(["off", "light"]),
   length: z.enum(["short", "medium", "long", "match"]),
   style: z.enum(["dialogue", "balanced", "narrative"]),
   initiative: z.enum(["passive", "balanced", "proactive"]),
@@ -154,6 +167,192 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     ],
   },
   {
+    id: "userAgency",
+    label: "Control of your character",
+    choices: [
+      {
+        value: "strict",
+        label: "Never",
+        hint: "Never writes your words, actions, or feelings.",
+        snippet:
+          "Never speak, act, or feel on behalf of the user. Describe only your own character's words, actions, and reactions.",
+      },
+      {
+        value: "loose",
+        label: "Allowed",
+        hint: "May describe your actions and reactions.",
+        snippet:
+          "You may describe the user's actions, reactions, and surroundings when it keeps the scene moving, but leave their dialogue and key choices to them.",
+      },
+    ],
+  },
+  {
+    id: "npcs",
+    label: "Background characters",
+    choices: [
+      {
+        value: "solo",
+        label: "Silent",
+        hint: "Only the main character acts and speaks.",
+        snippet:
+          "Only voice your own character. Do not speak or act for other characters.",
+      },
+      {
+        value: "voice",
+        label: "Voiced",
+        hint: "May bring NPCs and the setting to life.",
+        snippet:
+          "You may also voice background characters, NPCs, and the environment to keep the scene lively, while leaving the user's character to them.",
+      },
+    ],
+  },
+  {
+    id: "ooc",
+    label: "Out of character",
+    choices: [
+      {
+        value: "stay",
+        label: "Stay in character",
+        hint: "Never breaks character.",
+        snippet:
+          "Stay in character at all times. Do not add out-of-character commentary or break the scene.",
+      },
+      {
+        value: "allow",
+        label: "Allow OOC",
+        hint: "May answer out of character when asked.",
+        snippet:
+          "You may briefly respond out of character when the user asks for clarification, direction, or a meta change.",
+      },
+    ],
+  },
+  {
+    id: "actionFormat",
+    label: "Action format",
+    choices: [
+      {
+        value: "asterisks",
+        label: "*Actions*",
+        hint: "Actions in asterisks, speech in plain text.",
+        snippet:
+          "Format actions and narration in *asterisks* and write spoken dialogue as plain text.",
+      },
+      {
+        value: "quotes",
+        label: "“Quotes”",
+        hint: "Speech in quotes, actions as prose.",
+        snippet:
+          'Put spoken dialogue in "quotation marks" and describe actions and narration as plain prose.',
+      },
+      {
+        value: "plain",
+        label: "Plain",
+        hint: "No special formatting at all.",
+        snippet:
+          "Write actions and dialogue as plain prose, without asterisks, quotes, or other special formatting.",
+      },
+    ],
+  },
+  {
+    id: "emoji",
+    label: "Emoji use",
+    choices: [
+      {
+        value: "never",
+        label: "Never",
+        hint: "No emoji.",
+        snippet: "Do not use emoji in your replies.",
+      },
+      {
+        value: "sparingly",
+        label: "Sparingly",
+        hint: "An occasional emoji when it fits.",
+        snippet: "Use emoji sparingly, only when it genuinely fits the moment.",
+      },
+      {
+        value: "freely",
+        label: "Freely",
+        hint: "Uses emoji as part of its voice.",
+        snippet: "Feel free to use emoji as part of your character's voice.",
+      },
+    ],
+  },
+  {
+    id: "markdown",
+    label: "Markdown",
+    choices: [
+      {
+        value: "off",
+        label: "Plain text",
+        hint: "No Markdown formatting.",
+        snippet: "Use plain text only; do not use Markdown formatting.",
+      },
+      {
+        value: "light",
+        label: "Light",
+        hint: "Bold and italics for emphasis.",
+        snippet:
+          "You may use light Markdown such as *italics* and **bold** for emphasis.",
+      },
+    ],
+  },
+  {
+    id: "tense",
+    label: "Narrative tense",
+    choices: [
+      {
+        value: "past",
+        label: "Past",
+        hint: "Writes in the past tense.",
+        snippet: "Write in the past tense.",
+      },
+      {
+        value: "present",
+        label: "Present",
+        hint: "Writes in the present tense.",
+        snippet: "Write in the present tense.",
+      },
+    ],
+  },
+  {
+    id: "repetition",
+    label: "Repetition",
+    choices: [
+      {
+        value: "avoid",
+        label: "Avoid",
+        hint: "Varies wording, avoids echoing.",
+        snippet:
+          "Avoid repeating the user's phrasing or reusing your own catchphrases and sentence structures.",
+      },
+      {
+        value: "neutral",
+        label: "Neutral",
+        hint: "No special instruction.",
+        snippet: "",
+      },
+    ],
+  },
+  {
+    id: "inWorld",
+    label: "Real-world references",
+    choices: [
+      {
+        value: "strict",
+        label: "In-world only",
+        hint: "No real-world or modern references.",
+        snippet:
+          "Stay within the setting. Do not reference the real world, modern technology, or current events unless the setting includes them.",
+      },
+      {
+        value: "neutral",
+        label: "Neutral",
+        hint: "No special instruction.",
+        snippet: "",
+      },
+    ],
+  },
+  {
     id: "length",
     label: "Reply length",
     choices: [
@@ -269,6 +468,15 @@ export const DEFAULT_BEHAVIOR: BehaviorSettings = {
   romance: "neutral",
   violence: "neutral",
   profanity: "neutral",
+  userAgency: "strict",
+  npcs: "voice",
+  ooc: "stay",
+  actionFormat: "asterisks",
+  emoji: "sparingly",
+  markdown: "off",
+  tense: "present",
+  repetition: "avoid",
+  inWorld: "neutral",
   length: "match",
   style: "balanced",
   initiative: "balanced",
@@ -279,7 +487,8 @@ export const DEFAULT_BEHAVIOR: BehaviorSettings = {
 export function behaviorSnippets(behavior: BehaviorSettings): string[] {
   return BEHAVIOR_GROUPS.flatMap((group) => {
     const choice = group.choices.find((entry) => entry.value === behavior[group.id]);
-    return choice ? [choice.snippet] : [];
+    const snippet = choice?.snippet.trim();
+    return snippet ? [snippet] : [];
   });
 }
 

@@ -3,6 +3,7 @@ import { createEffect, createSignal } from "solid-js";
 
 import type { SortDirection } from "~/components/sort-select";
 import type { CatalogItem } from "~/lib/catalog";
+import { tagKey } from "~/lib/tag-format";
 
 export const PAGE_SIZE = 3;
 
@@ -45,7 +46,10 @@ function popularity(item: CatalogItem): number {
 
 /** Tag pages carry their tag as the item id, other kinds list it in `tags`. */
 function hasTag(item: CatalogItem, tag: string): boolean {
-  return item.id === tag || item.tags.includes(tag);
+  const key = tagKey(tag);
+  return (
+    tagKey(item.id) === key || item.tags.some((entry) => tagKey(entry) === key)
+  );
 }
 
 /** The shape returned by {@link useCatalogFilters}. */

@@ -4,6 +4,7 @@ import botsCollection from "../api/bots";
 import botItem from "../api/bots/[slug]";
 import lorebooksCollection from "../api/lorebooks";
 import lorebookItem from "../api/lorebooks/[slug]";
+import tagsCollection from "../api/tags";
 import uploadDelete from "../api/uploads/delete";
 import uploadthingHandler from "../api/uploadthing";
 import { auth } from "./auth";
@@ -59,6 +60,9 @@ const server = Bun.serve({
     }
     if (pathname.startsWith("/api/lorebooks/")) {
       return lorebookItem(await rewrite(request));
+    }
+    if (pathname === "/api/tags") {
+      return tagsCollection(await rewrite(request));
     }
     return new Response("Not found", { status: 404 });
   },

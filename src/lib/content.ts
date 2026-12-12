@@ -14,6 +14,7 @@ export interface BotSummary {
   tagline: string;
   description: string;
   tags: string[];
+  languages: string[];
   visibility: string;
   nsfw: boolean;
   avatarUrl: string | null;
@@ -26,8 +27,11 @@ export interface BotRecord extends Omit<BotSummary, "createdAt"> {
   inChatName: string;
   anonymous: boolean;
   scenario: string;
-  greetings: { text: string; label: string }[];
-  defaultGreeting: number;
+  /** Greeting variations keyed by language. */
+  greetings: Record<
+    string,
+    { greetings: { text: string; label: string }[]; default: number }
+  >;
   behavior: Record<string, string>;
   customInstruction: string;
   systemPrompt: string;
@@ -50,6 +54,12 @@ export interface LorebookRecord extends Omit<LorebookSummary, "createdAt"> {
   body: string;
   createdAt: string | number;
   updatedAt: string | number;
+}
+
+/** A tag drawn from the shared tag table, with its current usage count. */
+export interface TagSuggestion {
+  name: string;
+  count: number;
 }
 
 class ApiError extends Error {
@@ -132,6 +142,12 @@ export async function createLorebook(
     body: JSON.stringify(values),
   });
   return data.lorebook;
+}
+
+/** Every tag used across published content, most-used first. */
+export async function fetchTags(): Promise<TagSuggestion[]> {
+  const data = await request<{ tags: TagSuggestion[] }>("/api/tags");
+  return data.tags;
 }
 
 /** Best-effort delete of a just-uploaded file that never got attached. */

@@ -1,6 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 
 import { lorebookFormSchema } from "../src/lib/schemas";
+import { formatTag } from "../src/lib/tag-format";
 import { auth } from "./auth";
 import { db } from "./db/drizzle";
 import { lorebooks, user, type LorebookRow } from "./db/schema";
@@ -132,6 +133,7 @@ export async function createLorebook(request: Request): Promise<Response> {
   const slug = await uniqueSlug(slugify(data.name));
   const now = new Date();
   const id = crypto.randomUUID();
+  const tags = [...new Set(data.tags.map(formatTag).filter(Boolean))];
 
   await db.insert(lorebooks).values({
     id,
@@ -140,7 +142,7 @@ export async function createLorebook(request: Request): Promise<Response> {
     name: data.name,
     summary: data.summary,
     body: data.body,
-    tags: data.tags,
+    tags,
     visibility: data.visibility,
     createdAt: now,
     updatedAt: now,

@@ -101,9 +101,9 @@ export function GreetingList(props: GreetingListProps) {
       </div>
 
       <div class="space-y-3">
-        <For each={props.value}>
+        <For each={props.value} keyed={false}>
           {(greeting, index) => {
-            const isDefault = () => props.defaultId === greeting.id;
+            const isDefault = () => props.defaultId === greeting().id;
             return (
               <div
                 class={cn(
@@ -113,10 +113,10 @@ export function GreetingList(props: GreetingListProps) {
               >
                 <div class="flex items-center gap-2">
                   <span class="bg-muted text-muted-foreground grid size-6 shrink-0 place-items-center rounded-md text-xs font-medium tabular-nums">
-                    {index() + 1}
+                    {index + 1}
                   </span>
                   <span class="min-w-0 flex-1 truncate text-sm font-medium">
-                    {greetingTitle(greeting, index())}
+                    {greetingTitle(greeting(), index)}
                   </span>
                   <Show when={isDefault()}>
                     <span class="text-primary text-xs font-medium">Default</span>
@@ -127,8 +127,8 @@ export function GreetingList(props: GreetingListProps) {
                       variant="ghost"
                       size="icon-sm"
                       aria-label="Move greeting up"
-                      disabled={index() === 0}
-                      onClick={() => move(index(), -1)}
+                      disabled={index === 0}
+                      onClick={() => move(index, -1)}
                     >
                       <ArrowUpIcon />
                     </Button>
@@ -137,8 +137,8 @@ export function GreetingList(props: GreetingListProps) {
                       variant="ghost"
                       size="icon-sm"
                       aria-label="Move greeting down"
-                      disabled={index() === props.value.length - 1}
-                      onClick={() => move(index(), 1)}
+                      disabled={index === props.value.length - 1}
+                      onClick={() => move(index, 1)}
                     >
                       <ArrowDownIcon />
                     </Button>
@@ -148,7 +148,7 @@ export function GreetingList(props: GreetingListProps) {
                       size="icon-sm"
                       aria-label="Set as default greeting"
                       aria-pressed={isDefault() ? "true" : "false"}
-                      onClick={() => props.onDefaultChange(greeting.id)}
+                      onClick={() => props.onDefaultChange(greeting().id)}
                     >
                       <StarIcon
                         class={cn(
@@ -163,7 +163,7 @@ export function GreetingList(props: GreetingListProps) {
                       size="icon-sm"
                       aria-label="Delete greeting"
                       disabled={props.value.length <= 1}
-                      onClick={() => remove(greeting.id)}
+                      onClick={() => remove(greeting().id)}
                     >
                       <TrashIcon />
                     </Button>
@@ -171,29 +171,29 @@ export function GreetingList(props: GreetingListProps) {
                 </div>
 
                 <Textarea
-                  value={greeting.text}
+                  value={greeting().text}
                   rows={4}
                   maxlength={1000}
-                  aria-label={`Greeting ${index() + 1} text`}
+                  aria-label={`Greeting ${index + 1} text`}
                   placeholder="Write the opening line of the conversation…"
                   onInput={(event) =>
-                    update(greeting.id, { text: event.currentTarget.value })
+                    update(greeting().id, { text: event.currentTarget.value })
                   }
                 />
 
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <Input
-                    value={greeting.label}
+                    value={greeting().label}
                     maxlength={30}
                     class="max-w-xs"
-                    aria-label={`Greeting ${index() + 1} label`}
+                    aria-label={`Greeting ${index + 1} label`}
                     placeholder="Optional label, e.g. Roof at night"
                     onValueChange={(value) =>
-                      update(greeting.id, { label: value })
+                      update(greeting().id, { label: value })
                     }
                   />
                   <span class="text-muted-foreground text-xs tabular-nums">
-                    {greeting.text.length} / 1000
+                    {greeting().text.length} / 1000
                   </span>
                 </div>
               </div>

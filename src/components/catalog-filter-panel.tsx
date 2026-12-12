@@ -6,7 +6,7 @@ import { SearchField } from "~/components/search-field";
 import { SectionLabel } from "~/components/section-label";
 import { SortSelect } from "~/components/sort-select";
 import { TagField } from "~/components/tag-field";
-import { LANGUAGES, getAllTags } from "~/lib/catalog";
+import { LANGUAGES } from "~/lib/catalog";
 import {
   SORT_OPTIONS,
   type CatalogFilters,
@@ -68,7 +68,6 @@ export function CatalogFilterPanel(props: CatalogFilterPanelProps) {
         label="Tags"
         value={filters.includedTags()}
         onValueChange={(next) => filters.setListParam("tags", next)}
-        suggestions={getAllTags()}
         creatable={false}
         placeholder="Filter by tags…"
       />
@@ -79,7 +78,6 @@ export function CatalogFilterPanel(props: CatalogFilterPanelProps) {
         icon={XIcon}
         value={filters.excludedTags()}
         onValueChange={(next) => filters.setListParam("exclude", next)}
-        suggestions={getAllTags()}
         creatable={false}
         placeholder="Hide items with these tags…"
       />

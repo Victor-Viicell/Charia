@@ -327,18 +327,6 @@ export function getCatalog(kind: CatalogKind): CatalogItem[] {
   return CATALOG[kind];
 }
 
-/** Every distinct content tag in the library, sorted for suggestions. */
-export function getAllTags(): string[] {
-  const tags = new Set<string>();
-  for (const item of CATALOG.tags) tags.add(item.id);
-  for (const kind of ["bots", "lorebooks"] as const) {
-    for (const item of CATALOG[kind]) {
-      for (const tag of item.tags) tags.add(tag);
-    }
-  }
-  return [...tags].sort((a, b) => a.localeCompare(b));
-}
-
 export function searchCatalog(kind: CatalogKind, query: string): CatalogItem[] {
   return getCatalog(kind).filter(matcher(query));
 }

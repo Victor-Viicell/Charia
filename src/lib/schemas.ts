@@ -51,6 +51,21 @@ export const greetingsSchema = z
   .min(1, "Write at least one greeting.")
   .max(10, "Use up to 10 greetings.");
 
+/** A language's greeting variations and which one opens first. */
+export const languageGreetingsSchema = z.object({
+  greetings: greetingsSchema,
+  /** Index into `greetings` of the one shown first for this language. */
+  default: z.number().int().min(0),
+});
+export type LanguageGreetings = z.infer<typeof languageGreetingsSchema>;
+
+/** Greetings keyed by language, e.g. `{ English: {...}, Spanish: {...} }`. */
+export const greetingsByLanguageSchema = z.record(
+  z.string().trim().min(1),
+  languageGreetingsSchema,
+);
+export type GreetingsByLanguage = z.infer<typeof greetingsByLanguageSchema>;
+
 /** Everything the bot creation form submits. */
 export const botFormSchema = z
   .object({
@@ -69,14 +84,17 @@ export const botFormSchema = z
       .max(1000, "Keep the note under 1000 characters."),
     inChatName: z.string().trim().max(80, "Keep the name under 80 characters."),
     tags: tagListSchema,
+    /** Languages the bot is written in; each gets its own greeting set. */
+    languages: z
+      .array(z.string().trim().min(1))
+      .min(1, "Add at least one language.")
+      .max(10, "Use up to 10 languages."),
     visibility: visibilitySchema,
     anonymous: z.boolean(),
     nsfw: z.boolean(),
     description: z.string().trim().min(1, "Describe your bot."),
     scenario: z.string().trim(),
-    greetings: greetingsSchema,
-    /** Index into `greetings` of the one shown first in chat. */
-    defaultGreeting: z.number().int().min(0),
+    greetings: greetingsByLanguageSchema,
     /** Hidden behaviour directives folded into the system prompt. */
     behavior: behaviorSchema,
     /** Extra instructions appended to the end of the system prompt. */
@@ -86,12 +104,23 @@ export const botFormSchema = z
       .max(2000, "Keep the custom instruction under 2000 characters."),
   })
   .superRefine((value, ctx) => {
-    if (value.defaultGreeting >= value.greetings.length) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["defaultGreeting"],
-        message: "Choose a default greeting.",
-      });
+    for (const language of value.languages) {
+      const entry = value.greetings[language];
+      if (!entry) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["greetings"],
+          message: `Write a greeting for ${language}.`,
+        });
+        continue;
+      }
+      if (entry.default >= entry.greetings.length) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["greetings"],
+          message: `Choose a default greeting for ${language}.`,
+        });
+      }
     }
   });
 export type BotFormValues = z.infer<typeof botFormSchema>;

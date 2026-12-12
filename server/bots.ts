@@ -1,8 +1,9 @@
-import { desc, eq, and } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { buildSystemPrompt } from "../src/lib/behavior";
 import { botFormSchema } from "../src/lib/schemas";
+import { formatTag } from "../src/lib/tag-format";
 import { auth } from "./auth";
 import { db } from "./db/drizzle";
 import { bots, user, type BotRow } from "./db/schema";
@@ -16,6 +17,7 @@ type BotSummary = {
   tagline: string;
   description: string;
   tags: string[];
+  languages: string[];
   visibility: string;
   nsfw: boolean;
   avatarUrl: string | null;
@@ -58,6 +60,7 @@ function toSummary(row: BotRow, ownerName: string | null): BotSummary {
     tagline: row.tagline,
     description: row.description,
     tags: row.tags ?? [],
+    languages: row.languages ?? [],
     visibility: row.visibility,
     nsfw: row.nsfw,
     avatarUrl: row.avatarUrl,
@@ -86,7 +89,14 @@ export async function listBots(request: Request): Promise<Response> {
     .from(bots)
     .leftJoin(user, eq(bots.ownerId, user.id))
     .where(
-      mine ? eq(bots.ownerId, ownerId!) : eq(bots.visibility, "public"),
+      mine
+        ? eq(bots.ownerId, ownerId!)
+        : and(
+            eq(bots.visibility, "public"),
+            // Catalog rule: bots need at least three tags to be listed. The
+            // owner's own library (`mine`) still shows everything.
+            sql`json_array_length(${bots.tags}) >= 3`,
+          ),
     )
     .orderBy(desc(bots.createdAt))
     .limit(100);
@@ -154,6 +164,7 @@ export async function createBot(request: Request): Promise<Response> {
   const slug = await uniqueSlug(slugify(data.name));
   const now = new Date();
   const id = crypto.randomUUID();
+  const tags = [...new Set(data.tags.map(formatTag).filter(Boolean))];
 
   try {
     await db.insert(bots).values({
@@ -166,14 +177,14 @@ export async function createBot(request: Request): Promise<Response> {
       inChatName: data.inChatName,
       avatarUrl,
       avatarKey,
-      tags: data.tags,
+      tags,
+      languages: data.languages,
       visibility: data.visibility,
       anonymous: data.anonymous,
       nsfw: data.nsfw,
       description: data.description,
       scenario: data.scenario,
       greetings: data.greetings,
-      defaultGreeting: data.defaultGreeting,
       behavior: data.behavior,
       customInstruction: data.customInstruction,
       systemPrompt: buildSystemPrompt({
