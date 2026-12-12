@@ -4,11 +4,5 @@
   "installCommand": "bun install",
   "buildCommand": "bun run build",
   "outputDirectory": "dist",
-  "cleanUrls": true,
-  "functions": {
-    "api/**/*.ts": {
-      "includeFiles": "node_modules/@libsql/**"
-    }
-  },
-  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }]
+  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
 }
