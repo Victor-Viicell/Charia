@@ -21,8 +21,6 @@ export interface GreetingDraft {
   label: string;
 }
 
-export const MAX_GREETINGS = 10;
-
 let greetingSeq = 0;
 
 /** Build an empty greeting with a stable local id. */
@@ -63,7 +61,6 @@ export function GreetingList(props: GreetingListProps) {
   };
 
   const add = () => {
-    if (props.value.length >= MAX_GREETINGS) return;
     props.onChange([...props.value, createGreetingDraft()]);
     props.onEdit?.();
   };
@@ -91,7 +88,7 @@ export function GreetingList(props: GreetingListProps) {
         <div class="flex items-center justify-between gap-2">
           <span class="text-sm font-medium">Greetings</span>
           <span class="text-muted-foreground text-xs">
-            {props.value.length} / {MAX_GREETINGS}
+            {props.value.length}
           </span>
         </div>
         <p class="text-muted-foreground text-xs">
@@ -203,20 +200,10 @@ export function GreetingList(props: GreetingListProps) {
       </div>
 
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={add}
-          disabled={props.value.length >= MAX_GREETINGS}
-        >
+        <Button type="button" variant="outline" onClick={add}>
           <PlusIcon class="size-4" />
           Add greeting
         </Button>
-        <Show when={props.value.length >= MAX_GREETINGS}>
-          <span class="text-muted-foreground text-xs">
-            Reached the {MAX_GREETINGS} greeting limit.
-          </span>
-        </Show>
       </div>
 
       <FieldError message={props.error} />

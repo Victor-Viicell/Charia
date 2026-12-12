@@ -7,6 +7,7 @@
     "start": "vite",
     "dev": "vite",
     "dev:api": "bun run server/dev.ts",
+    "dev:all": "concurrently --kill-others-on-fail --names web,api --prefix-colors cyan,magenta \"bun run dev\" \"bun run dev:api\"",
     "build": "vite build",
     "serve": "vite preview",
     "db:smoke": "bun run server/db/smoke.ts",
@@ -17,6 +18,7 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@ark-ui/solid": "^5.40.3",
     "@better-auth/infra": "^0.4.35",
     "@fontsource-variable/geist": "^5.3.0",
     "@libsql/client": "^0.18.0",
@@ -46,6 +48,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2",
     "@types/bun": "^1.4.5",
+    "concurrently": "^10.1.0",
     "drizzle-kit": "^0.31.11",
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3",

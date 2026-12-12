@@ -1,4 +1,5 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { z } from "zod";
 
 import { lorebookFormSchema } from "../src/lib/schemas";
 import { formatTag } from "../src/lib/tag-format";
@@ -6,6 +7,7 @@ import { auth } from "./auth";
 import { db } from "./db/drizzle";
 import { lorebooks, user, type LorebookRow } from "./db/schema";
 import { json, readJson } from "./http";
+import { utapi } from "./uploadthing";
 
 type LorebookSummary = {
   id: string;
@@ -13,8 +15,12 @@ type LorebookSummary = {
   name: string;
   summary: string;
   tags: string[];
+  languages: string[];
   visibility: string;
+  nsfw: boolean;
+  avatarUrl: string | null;
   byline: string;
+  entryCount: number;
   createdAt: number;
 };
 
@@ -43,15 +49,22 @@ async function uniqueSlug(base: string): Promise<string> {
   }
 }
 
-function toSummary(row: LorebookRow, ownerName: string | null): LorebookSummary {
+function toSummary(
+  row: LorebookRow,
+  ownerName: string | null,
+): LorebookSummary {
   return {
     id: row.id,
     slug: row.slug,
     name: row.name,
     summary: row.summary,
     tags: row.tags ?? [],
+    languages: row.languages?.length ? row.languages : ["English"],
     visibility: row.visibility,
-    byline: `@${ownerName ?? "creator"}`,
+    nsfw: row.nsfw,
+    avatarUrl: row.avatarUrl,
+    byline: row.anonymous ? "Anonymous" : `@${ownerName ?? "creator"}`,
+    entryCount: row.entries?.length ?? 0,
     createdAt: row.createdAt.getTime(),
   };
 }
@@ -78,7 +91,11 @@ export async function listLorebooks(request: Request): Promise<Response> {
     .where(
       mine
         ? eq(lorebooks.ownerId, ownerId!)
-        : eq(lorebooks.visibility, "public"),
+        : and(
+            eq(lorebooks.visibility, "public"),
+            // Same catalog rule as bots: three tags to appear in the public feed.
+            sql`json_array_length(${lorebooks.tags}) >= 3`,
+          ),
     )
     .orderBy(desc(lorebooks.createdAt))
     .limit(100);
@@ -112,7 +129,14 @@ export async function getLorebook(
   return json({
     lorebook: {
       ...row.book,
-      byline: `@${row.ownerName ?? "creator"}`,
+      settings: {
+        scanDepth: row.book.scanDepth,
+        tokenBudget: row.book.tokenBudget,
+        recursive: row.book.recursive,
+      },
+      byline: row.book.anonymous
+        ? "Anonymous"
+        : `@${row.ownerName ?? "creator"}`,
     },
   });
 }
@@ -124,41 +148,88 @@ export async function createLorebook(request: Request): Promise<Response> {
     return json({ error: "Sign in to publish a lorebook." }, 401);
   }
 
-  const parsed = lorebookFormSchema.safeParse(await readJson(request));
+  const raw = await readJson(request);
+  const parsed = lorebookFormSchema.safeParse(raw);
   if (!parsed.success) {
-    return json({ error: "Invalid lorebook.", issues: parsed.error.issues }, 400);
+    return json(
+      { error: "Invalid lorebook.", issues: parsed.error.issues },
+      400,
+    );
   }
   const data = parsed.data;
+
+  // Avatar fields are validated separately from the form schema.
+  const avatarUrlResult = z.url().nullish().safeParse(
+    (raw as { avatarUrl?: unknown } | undefined)?.avatarUrl,
+  );
+  const avatarUrl = avatarUrlResult.success
+    ? (avatarUrlResult.data ?? null)
+    : null;
+  const avatarKeyResult = z
+    .string()
+    .min(1)
+    .max(512)
+    .nullish()
+    .safeParse((raw as { avatarKey?: unknown } | undefined)?.avatarKey);
+  const avatarKey = avatarKeyResult.success
+    ? (avatarKeyResult.data ?? null)
+    : null;
 
   const slug = await uniqueSlug(slugify(data.name));
   const now = new Date();
   const id = crypto.randomUUID();
   const tags = [...new Set(data.tags.map(formatTag).filter(Boolean))];
 
-  await db.insert(lorebooks).values({
-    id,
-    slug,
-    ownerId,
-    name: data.name,
-    summary: data.summary,
-    body: data.body,
-    tags,
-    visibility: data.visibility,
-    createdAt: now,
-    updatedAt: now,
-  });
+  try {
+    await db.insert(lorebooks).values({
+      id,
+      slug,
+      ownerId,
+      name: data.name,
+      summary: data.summary,
+      creatorNote: data.creatorNote,
+      avatarUrl,
+      avatarKey,
+      // Legacy blob kept for older readers; entries are canonical now.
+      body: data.entries[0]?.content ?? "",
+      tags,
+      languages: data.languages,
+      visibility: data.visibility,
+      anonymous: data.anonymous,
+      nsfw: data.nsfw,
+      scanDepth: data.settings.scanDepth,
+      tokenBudget: data.settings.tokenBudget,
+      recursive: data.settings.recursive,
+      entries: data.entries,
+      createdAt: now,
+      updatedAt: now,
+    });
+  } catch {
+    if (avatarKey) {
+      await utapi.deleteFiles(avatarKey).catch(() => undefined);
+    }
+    return json(
+      { error: "Could not save the lorebook. Please try again." },
+      500,
+    );
+  }
 
   const [row] = await db
     .select({ book: lorebooks, ownerName: user.name })
     .from(lorebooks)
     .leftJoin(user, eq(lorebooks.ownerId, user.id))
-    .where(eq(lorebooks.id, id))
+    .where(and(eq(lorebooks.id, id), eq(lorebooks.ownerId, ownerId)))
     .limit(1);
 
   return json(
     {
       lorebook: {
         ...row.book,
+        settings: {
+          scanDepth: row.book.scanDepth,
+          tokenBudget: row.book.tokenBudget,
+          recursive: row.book.recursive,
+        },
         byline: `@${row.ownerName ?? "creator"}`,
       },
     },

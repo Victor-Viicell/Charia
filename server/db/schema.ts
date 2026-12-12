@@ -89,6 +89,22 @@ export const bots = sqliteTable(
   ],
 );
 
+/** A single stored lorebook entry. */
+export interface LorebookEntryRow {
+  title: string;
+  keywords: string[];
+  secondaryKeywords: string[];
+  content: string;
+  enabled: boolean;
+  insertionOrder: number;
+  caseSensitive: boolean;
+  priority: number;
+  selective: boolean;
+  selectiveLogic: "and" | "not";
+  constant: boolean;
+  probability: number;
+}
+
 /** A user-authored lorebook (world / knowledge base). */
 export const lorebooks = sqliteTable(
   "lorebooks",
@@ -100,12 +116,37 @@ export const lorebooks = sqliteTable(
       .references(() => user.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     summary: text("summary").notNull().default(""),
+    creatorNote: text("creator_note").notNull().default(""),
+    avatarUrl: text("avatar_url"),
+    /** UploadThing file key, kept so the file can be cleaned up later. */
+    avatarKey: text("avatar_key"),
+    /** Legacy single-blob body; replaced by `entries` but kept non-destructive. */
     body: text("body").notNull(),
     tags: text("tags", { mode: "json" })
       .$type<string[]>()
       .notNull()
       .default(sql`'[]'`),
+    languages: text("languages", { mode: "json" })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
     visibility: text("visibility").notNull().default("public"),
+    anonymous: integer("anonymous", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    nsfw: integer("nsfw", { mode: "boolean" }).notNull().default(false),
+    /** How many recent messages are scanned for keywords. */
+    scanDepth: integer("scan_depth").notNull().default(2),
+    /** Maximum tokens the lorebook may contribute to a prompt. */
+    tokenBudget: integer("token_budget").notNull().default(512),
+    /** Whether inserted entries are themselves scanned for more keys. */
+    recursive: integer("recursive", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    entries: text("entries", { mode: "json" })
+      .$type<LorebookEntryRow[]>()
+      .notNull()
+      .default(sql`'[]'`),
     createdAt: timestamp("created_at"),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" })
       .$onUpdate(() => /* @__PURE__ */ new Date())

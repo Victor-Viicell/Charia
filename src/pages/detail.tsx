@@ -9,6 +9,7 @@ import {
   BookIcon,
   BotIcon,
   ChevronRightIcon,
+  DownloadIcon,
   HeartIcon,
   TagIcon,
   UserIcon,
@@ -39,6 +40,13 @@ import {
   type BotRecord,
   type LorebookRecord,
 } from "~/lib/content";
+import { downloadBotFile } from "~/lib/bot-file";
+import { downloadLorebookFile } from "~/lib/lorebook-file";
+import {
+  DEFAULT_LOREBOOK_SETTINGS,
+  botFormSchema,
+  lorebookFormSchema,
+} from "~/lib/schemas";
 import { cn } from "~/lib/utils";
 
 const DETAIL_BASE: Record<CatalogKind, string> = {
@@ -74,6 +82,8 @@ export interface EntityDetailProps {
   id: string;
   /** A preloaded item (e.g. from the content API); falls back to the catalog. */
   item?: CatalogItem;
+  /** When set, shows an "Export file" action for this entity. */
+  onExport?: () => void;
 }
 
 /** Shared detail layout for every catalog entity. */
@@ -183,6 +193,16 @@ export function EntityDetail(props: EntityDetailProps) {
                       />
                       {favorited() ? "Favorited" : "Add to favorites"}
                     </Button>
+                    <Show when={props.onExport}>
+                      <Button
+                        variant="outline"
+                        class="w-full sm:w-auto"
+                        onClick={() => props.onExport?.()}
+                      >
+                        <DownloadIcon class="size-4" />
+                        Export file
+                      </Button>
+                    </Show>
                   </div>
                 </CardContent>
               </Card>
@@ -317,13 +337,43 @@ export function EntityDetail(props: EntityDetailProps) {
 
 export function BotDetailPage() {
   const params = useParams();
+  let record: BotRecord | null = null;
   const item = createMemo(async () => {
     try {
-      return botToItem(await fetchBot(params.bot_id ?? ""));
+      record = await fetchBot(params.bot_id ?? "");
+      return botToItem(record);
     } catch {
+      record = null;
       return findCatalogItem("bots", params.bot_id ?? "");
     }
   });
+
+  const exportBot = () => {
+    if (!record) return;
+    const bot = record;
+    const languages = bot.languages?.length
+      ? bot.languages
+      : Object.keys(bot.greetings ?? {}).length
+        ? Object.keys(bot.greetings)
+        : ["English"];
+    const parsed = botFormSchema.safeParse({
+      name: bot.name,
+      tagline: bot.tagline,
+      creatorNote: bot.creatorNote,
+      inChatName: bot.inChatName,
+      tags: bot.tags,
+      languages,
+      visibility: bot.visibility,
+      anonymous: bot.anonymous,
+      nsfw: bot.nsfw,
+      description: bot.description,
+      scenario: bot.scenario,
+      greetings: bot.greetings,
+      behavior: bot.behavior,
+      customInstruction: bot.customInstruction,
+    });
+    if (parsed.success) downloadBotFile(parsed.data);
+  };
 
   return (
     <Loading fallback={<DetailLoading />}>
@@ -339,7 +389,12 @@ export function BotDetailPage() {
         }
       >
         {(resolved) => (
-          <EntityDetail kind="bots" id={params.bot_id ?? ""} item={resolved()} />
+          <EntityDetail
+            kind="bots"
+            id={params.bot_id ?? ""}
+            item={resolved()}
+            onExport={exportBot}
+          />
         )}
       </Show>
     </Loading>
@@ -348,13 +403,54 @@ export function BotDetailPage() {
 
 export function LorebookDetailPage() {
   const params = useParams();
+  let record: LorebookRecord | null = null;
   const item = createMemo(async () => {
     try {
-      return lorebookToItem(await fetchLorebook(params.lorebook_id ?? ""));
+      record = await fetchLorebook(params.lorebook_id ?? "");
+      return lorebookToItem(record);
     } catch {
+      record = null;
       return findCatalogItem("lorebooks", params.lorebook_id ?? "");
     }
   });
+
+  const exportLorebook = () => {
+    if (!record) return;
+    const book = record;
+    const entries = book.entries?.length
+      ? book.entries
+      : book.body
+        ? [
+            {
+              title: book.name,
+              keywords: [] as string[],
+              secondaryKeywords: [] as string[],
+              content: book.body,
+              enabled: true,
+              insertionOrder: 10,
+              caseSensitive: false,
+              priority: 10,
+              selective: false,
+              selectiveLogic: "and" as const,
+              constant: false,
+              probability: 100,
+            },
+          ]
+        : [];
+    const parsed = lorebookFormSchema.safeParse({
+      name: book.name,
+      summary: book.summary,
+      creatorNote: book.creatorNote,
+      tags: book.tags,
+      languages: book.languages?.length ? book.languages : ["English"],
+      visibility: book.visibility,
+      anonymous: book.anonymous,
+      nsfw: book.nsfw,
+      settings: book.settings ?? DEFAULT_LOREBOOK_SETTINGS,
+      entries,
+    });
+    if (parsed.success) downloadLorebookFile(parsed.data);
+  };
 
   return (
     <Loading fallback={<DetailLoading />}>
@@ -374,6 +470,7 @@ export function LorebookDetailPage() {
             kind="lorebooks"
             id={params.lorebook_id ?? ""}
             item={resolved()}
+            onExport={exportLorebook}
           />
         )}
       </Show>
@@ -396,14 +493,19 @@ function botToItem(bot: BotRecord): CatalogItem {
 
 /** Map a stored lorebook onto the `CatalogItem` shape. */
 function lorebookToItem(book: LorebookRecord): CatalogItem {
+  const firstEntry = book.entries?.[0]?.content ?? book.body ?? "";
   return {
     id: book.slug,
     title: book.name,
-    description: book.summary || book.body.slice(0, 160),
+    description: book.summary || firstEntry.slice(0, 160),
     byline: book.byline,
     tags: book.tags,
-    languages: ["English"],
-    meta: "New",
+    languages: book.languages?.length ? book.languages : ["English"],
+    meta: book.nsfw
+      ? "NSFW"
+      : book.entryCount > 0
+        ? `${book.entryCount} entries`
+        : "New",
   };
 }
 

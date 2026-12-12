@@ -113,8 +113,14 @@ function lorebookToCard(book: LorebookSummary): CatalogItem {
     description: book.summary || "No summary yet.",
     byline: book.byline,
     tags: book.tags,
-    languages: ["English"],
-    meta: book.visibility === "public" ? "Public" : "Private",
+    languages: book.languages?.length ? book.languages : ["English"],
+    meta: book.nsfw
+      ? "NSFW"
+      : book.entryCount > 0
+        ? `${book.entryCount} entries`
+        : book.visibility === "public"
+          ? "Public"
+          : "Private",
   };
 }
 

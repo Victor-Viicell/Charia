@@ -29,6 +29,20 @@
       "when": 1797086094173,
       "tag": "0003_organic_forge",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797113646317,
+      "tag": "0004_kind_titania",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797114137813,
+      "tag": "0005_flawless_edwin_jarvis",
+      "breakpoints": true
     }
   ]
 }

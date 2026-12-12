@@ -1,10 +1,10 @@
 import { For, Show, createSignal } from "solid-js";
 
+import markUrl from "~/assets/Asset-3charia-logo.svg";
 import {
   DiscordIcon,
   GitHubIcon,
   GoogleIcon,
-  SparklesIcon,
 } from "~/components/icons";
 import { Button } from "~/components/ui/button";
 import {
@@ -38,9 +38,7 @@ export function LoginPage() {
   return (
     <Card>
       <CardHeader>
-        <span class="bg-primary/10 text-primary mb-2 grid size-10 place-items-center rounded-full">
-          <SparklesIcon class="size-5" />
-        </span>
+        <img src={markUrl} alt="" class="mb-2 size-12" />
         <CardTitle class="text-xl">Welcome back</CardTitle>
         <CardDescription>
           Sign in with a provider to pick up your bots, lorebooks, and sessions.

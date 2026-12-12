@@ -30,9 +30,7 @@ export const visibilitySchema = z.enum([
 ]);
 export type Visibility = z.infer<typeof visibilitySchema>;
 
-const tagListSchema = z
-  .array(z.string().trim().min(1))
-  .max(8, "Use up to 8 tags.");
+const tagListSchema = z.array(z.string().trim().min(1));
 
 /** A single opening message, optionally labelled for the in-chat switcher. */
 export const greetingSchema = z.object({
@@ -48,8 +46,7 @@ export type Greeting = z.infer<typeof greetingSchema>;
 /** The ordered list of greetings a bot can start a chat with. */
 export const greetingsSchema = z
   .array(greetingSchema)
-  .min(1, "Write at least one greeting.")
-  .max(10, "Use up to 10 greetings.");
+  .min(1, "Write at least one greeting.");
 
 /** A language's greeting variations and which one opens first. */
 export const languageGreetingsSchema = z.object({
@@ -125,6 +122,66 @@ export const botFormSchema = z
   });
 export type BotFormValues = z.infer<typeof botFormSchema>;
 
+/** How secondary keywords combine when an entry is selective. */
+export const selectiveLogicSchema = z.enum(["and", "not"]);
+export type SelectiveLogic = z.infer<typeof selectiveLogicSchema>;
+
+/** A single lorebook entry: a titled chunk of world knowledge. */
+export const lorebookEntrySchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1, "Give the entry a name.")
+    .max(120, "Keep the name under 120 characters."),
+  /** Primary trigger words; the entry is pulled in when they appear. */
+  keywords: z
+    .array(z.string().trim().min(1))
+    .max(50, "Use up to 50 keywords per entry."),
+  /** Keys that must also match (or must not, depending on logic). */
+  secondaryKeywords: z
+    .array(z.string().trim().min(1))
+    .max(50, "Use up to 50 secondary keywords per entry."),
+  content: z
+    .string()
+    .trim()
+    .min(1, "Write the entry's content.")
+    .max(8000, "Keep each entry under 8000 characters."),
+  /** Whether the entry can be inserted at all. */
+  enabled: z.boolean(),
+  /** Lower values are inserted higher when several entries match. */
+  insertionOrder: z.number().int().min(0).max(1000),
+  /** Whether keywords are matched case-sensitively. */
+  caseSensitive: z.boolean(),
+  /** Lower priority entries are discarded first when the budget runs out. */
+  priority: z.number().int().min(0).max(1000),
+  /** Require secondary keywords in addition to the primary ones. */
+  selective: z.boolean(),
+  /** How secondary keywords combine when `selective` is on. */
+  selectiveLogic: selectiveLogicSchema,
+  /** Always trigger the entry, regardless of keywords. */
+  constant: z.boolean(),
+  /** Percent chance the entry activates when triggered. */
+  probability: z.number().int().min(0).max(100),
+});
+export type LorebookEntry = z.infer<typeof lorebookEntrySchema>;
+
+/** Lorebook-wide retrieval settings. */
+export const lorebookSettingsSchema = z.object({
+  /** How many recent messages are scanned for keywords. */
+  scanDepth: z.number().int().min(0).max(100),
+  /** Maximum tokens the lorebook may contribute to a prompt. */
+  tokenBudget: z.number().int().min(1).max(100_000),
+  /** Whether inserted entries are themselves scanned for more keys. */
+  recursive: z.boolean(),
+});
+export type LorebookSettings = z.infer<typeof lorebookSettingsSchema>;
+
+export const DEFAULT_LOREBOOK_SETTINGS: LorebookSettings = {
+  scanDepth: 2,
+  tokenBudget: 512,
+  recursive: false,
+};
+
 /** Everything the lorebook creation form submits. */
 export const lorebookFormSchema = z.object({
   name: z
@@ -132,10 +189,24 @@ export const lorebookFormSchema = z.object({
     .trim()
     .min(1, "Give your lorebook a name.")
     .max(80, "Keep the name under 80 characters."),
+  /** Short pitch shown on cards. */
   summary: z.string().trim().max(200, "Keep the summary under 200 characters."),
-  body: z.string().trim().min(1, "Write the first entry."),
+  creatorNote: z
+    .string()
+    .trim()
+    .max(1000, "Keep the note under 1000 characters."),
   tags: tagListSchema,
+  languages: z
+    .array(z.string().trim().min(1))
+    .min(1, "Add at least one language.")
+    .max(10, "Use up to 10 languages."),
   visibility: visibilitySchema,
+  anonymous: z.boolean(),
+  nsfw: z.boolean(),
+  settings: lorebookSettingsSchema,
+  entries: z
+    .array(lorebookEntrySchema)
+    .min(1, "Add at least one entry."),
 });
 export type LorebookFormValues = z.infer<typeof lorebookFormSchema>;
 

@@ -15,8 +15,6 @@ export const behaviorSchema = z.object({
   npcs: z.enum(["solo", "voice"]),
   /** Whether out-of-character asides are allowed. */
   ooc: z.enum(["stay", "allow"]),
-  /** How actions and speech are formatted. */
-  actionFormat: z.enum(["asterisks", "quotes", "plain"]),
   emoji: z.enum(["never", "sparingly", "freely"]),
   tense: z.enum(["past", "present"]),
   repetition: z.enum(["avoid", "neutral"]),
@@ -223,33 +221,6 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
         hint: "May answer out of character when asked.",
         snippet:
           "You may briefly respond out of character when the user asks for clarification, direction, or a meta change.",
-      },
-    ],
-  },
-  {
-    id: "actionFormat",
-    label: "Action format",
-    choices: [
-      {
-        value: "asterisks",
-        label: "*Actions*",
-        hint: "Actions in asterisks, speech in plain text.",
-        snippet:
-          "Format actions and narration in *asterisks* and write spoken dialogue as plain text.",
-      },
-      {
-        value: "quotes",
-        label: "“Quotes”",
-        hint: "Speech in quotes, actions as prose.",
-        snippet:
-          'Put spoken dialogue in "quotation marks" and describe actions and narration as plain prose.',
-      },
-      {
-        value: "plain",
-        label: "Plain",
-        hint: "No special formatting at all.",
-        snippet:
-          "Write actions and dialogue as plain prose, without asterisks, quotes, or other special formatting.",
       },
     ],
   },
@@ -471,7 +442,6 @@ export const DEFAULT_BEHAVIOR: BehaviorSettings = {
   userAgency: "strict",
   npcs: "voice",
   ooc: "stay",
-  actionFormat: "asterisks",
   emoji: "sparingly",
   markdown: "off",
   tense: "present",
@@ -492,9 +462,13 @@ export function behaviorSnippets(behavior: BehaviorSettings): string[] {
   });
 }
 
+/** The house writing convention every bot follows, regardless of settings. */
+const WRITING_STYLE =
+  'Write spoken dialogue in "quotation marks", and put narration and actions inside *asterisks*, for example: *She leans back and smiles.* "Well, that depends."';
+
 /**
- * Compose the full system prompt: description, scenario, then every selected
- * behaviour snippet.
+ * Compose the full system prompt: description, scenario, every selected
+ * behaviour snippet, the fixed writing convention, then custom instructions.
  */
 export function buildSystemPrompt(input: {
   description: string;
@@ -509,6 +483,7 @@ export function buildSystemPrompt(input: {
   const scenario = input.scenario.trim();
   if (scenario) parts.push(`Scenario: ${scenario}`);
   parts.push(...behaviorSnippets(input.behavior));
+  parts.push(WRITING_STYLE);
   const customInstruction = input.customInstruction?.trim();
   if (customInstruction) parts.push(customInstruction);
   return parts.join("\n\n");

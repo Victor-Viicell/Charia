@@ -14,7 +14,8 @@ import { auth } from "./auth";
  * `vite.config.ts`), so the browser keeps a single origin `:1420` and cookies
  * behave exactly like production on Vercel.
  *
- * Run with `bun run dev:api` alongside `bun run dev`.
+ * Run with `bun run dev:all` (Vite + this server), or `bun run dev:api` on its
+ * own if Vite is already running.
  */
 const port = Number(process.env.API_PORT ?? 3001);
 const publicBase = process.env.BETTER_AUTH_URL ?? "http://localhost:1420";

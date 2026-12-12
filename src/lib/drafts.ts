@@ -1,4 +1,4 @@
-import type { Visibility } from "./schemas";
+import type { LorebookSettings, Visibility } from "./schemas";
 
 /**
  * Tiny IndexedDB wrapper used to persist the in-progress bot form (including
@@ -10,6 +10,7 @@ const DB_NAME = "charia";
 const STORE = "drafts";
 const VERSION = 1;
 const BOT_KEY = "bot";
+const LOREBOOK_KEY = "lorebook";
 
 export interface BotDraftFields {
   name: string;
@@ -36,6 +37,45 @@ export interface BotDraftFields {
 export interface BotDraft {
   fields: BotDraftFields;
   /** The resized WebP, kept locally until publish. */
+  avatar: File | null;
+  updatedAt: number;
+}
+
+/** A lorebook entry while it is being edited in the draft. */
+export interface LorebookEntryDraftData {
+  /** Stable key so editing/reordering keeps the right field focused. */
+  id: string;
+  title: string;
+  /** Comma-separated keywords, kept as typed in the UI. */
+  keywords: string;
+  /** Comma-separated secondary keywords. */
+  secondaryKeywords: string;
+  content: string;
+  enabled: boolean;
+  insertionOrder: number;
+  caseSensitive: boolean;
+  priority: number;
+  selective: boolean;
+  selectiveLogic: "and" | "not";
+  constant: boolean;
+  probability: number;
+}
+
+export interface LorebookDraftFields {
+  name: string;
+  summary: string;
+  creatorNote: string;
+  tags: string[];
+  languages: string[];
+  visibility: Visibility;
+  anonymous: boolean;
+  nsfw: boolean;
+  settings: LorebookSettings;
+  entries: LorebookEntryDraftData[];
+}
+
+export interface LorebookDraft {
+  fields: LorebookDraftFields;
   avatar: File | null;
   updatedAt: number;
 }
@@ -102,4 +142,22 @@ export async function loadBotDraft(): Promise<BotDraft | null> {
 
 export async function clearBotDraft(): Promise<void> {
   await run("readwrite", (store) => store.delete(BOT_KEY));
+}
+
+export async function saveLorebookDraft(
+  draft: Pick<LorebookDraft, "fields" | "avatar">,
+): Promise<void> {
+  const record: LorebookDraft = { ...draft, updatedAt: Date.now() };
+  await run("readwrite", (store) => store.put(record, LOREBOOK_KEY));
+}
+
+export async function loadLorebookDraft(): Promise<LorebookDraft | null> {
+  const record = await run<LorebookDraft | undefined>("readonly", (store) =>
+    store.get(LOREBOOK_KEY),
+  );
+  return record ?? null;
+}
+
+export async function clearLorebookDraft(): Promise<void> {
+  await run("readwrite", (store) => store.delete(LOREBOOK_KEY));
 }

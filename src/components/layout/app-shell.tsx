@@ -517,19 +517,11 @@ export const AppShell: ParentComponent = (props) => {
             <MenuIcon class="size-6" />
           </Button>
 
-          <Brand showName={false} />
+          <Brand />
 
           <div class="flex-1" />
 
           <CreateMenu />
-
-          <a
-            href="/settings"
-            aria-label="Settings"
-            class="hover:bg-muted text-muted-foreground hover:text-foreground grid size-10 place-items-center rounded-lg transition-colors"
-          >
-            <SettingsIcon class="size-6" />
-          </a>
 
           <a
             href="/notifications"

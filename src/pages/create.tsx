@@ -1,7 +1,9 @@
 import { useNavigate } from "@solidjs/router";
 import { For, Show, createEffect, createMemo, createSignal, onSettled } from "solid-js";
 
+import { AvatarField } from "~/components/avatar-field";
 import { BehaviorSettingsFields } from "~/components/behavior-settings";
+import { EntryList, createEntryDraft, type LorebookEntryDraft } from "~/components/entry-list";
 import { FieldError, LabeledField } from "~/components/form-field";
 import {
   GreetingList,
@@ -17,15 +19,22 @@ import {
   SettingsIcon,
   SlidersIcon,
   SparklesIcon,
+  TriangleAlertIcon,
 } from "~/components/icons";
+import { ImageCropDialog } from "~/components/image-crop-dialog";
 import { PageHeader } from "~/components/page-header";
 import { TagField } from "~/components/tag-field";
 import { Button } from "~/components/ui/button";
 import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "~/components/ui/dialog";
+import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "~/components/ui/card";
@@ -54,223 +63,35 @@ import {
   findTemplate,
 } from "~/lib/character-templates";
 import { createFormErrors } from "~/lib/forms";
+import { parseBotFile } from "~/lib/bot-file";
+import { parseLorebookFile } from "~/lib/lorebook-file";
 import { createBot, createLorebook, deleteUpload, ApiError } from "~/lib/content";
-import { isUploadableImage, toWebpFile } from "~/lib/image";
+import { isUploadableImage } from "~/lib/image";
+import { cn } from "~/lib/utils";
 import {
   clearBotDraft,
+  clearLorebookDraft,
   loadBotDraft,
+  loadLorebookDraft,
   saveBotDraft,
+  saveLorebookDraft,
   type BotDraftFields,
+  type LorebookDraftFields,
 } from "~/lib/drafts";
 import {
+  DEFAULT_LOREBOOK_SETTINGS,
   botFormSchema,
   fieldErrors,
   lorebookFormSchema,
+  type BotFormValues,
+  type LorebookFormValues,
+  type LorebookSettings,
   type Visibility,
 } from "~/lib/schemas";
 import { uploadFiles } from "~/lib/uploadthing";
 
-export interface CreatePageProps {
-  kind: "bots" | "lorebooks";
-}
-
-const CONFIG = {
-  bots: {
-    title: "Create a bot",
-    description:
-      "Shape a character — or a whole world — then give it a voice.",
-    namePlaceholder: "e.g. Lyra Starweaver or My Hero Academia RP",
-    bodyLabel: "Opening message",
-    bodyPlaceholder:
-      "Write the first thing your bot says when a session starts...",
-    base: "/bots",
-  },
-  lorebooks: {
-    title: "Create a lorebook",
-    description:
-      "Collect the people, places, and rules that keep your world consistent.",
-    namePlaceholder: "e.g. Aetheria Atlas",
-    bodyLabel: "First entry",
-    bodyPlaceholder:
-      "Describe a place, faction, or rule of your world...",
-    base: "/lorebooks",
-  },
-} as const;
-
 /** Language used for a bot's greetings before the creator adds more. */
 const DEFAULT_LANGUAGE = "English";
-
-/** Shared create form for lorebooks. */
-export function CreatePage(props: CreatePageProps) {
-  const config = CONFIG[props.kind];
-  const navigate = useNavigate();
-  const { errors, setErrors, clear } = createFormErrors();
-
-  const [name, setName] = createSignal("");
-  const [summary, setSummary] = createSignal("");
-  const [body, setBody] = createSignal("");
-  const [tags, setTags] = createSignal<string[]>([]);
-  const [visibility, setVisibility] = createSignal<Visibility>("public");
-  const [submitting, setSubmitting] = createSignal(false);
-  const [submitError, setSubmitError] = createSignal<string | null>(null);
-
-  const submit = async (event: SubmitEvent) => {
-    event.preventDefault();
-    const parsed = lorebookFormSchema.safeParse({
-      name: name(),
-      summary: summary(),
-      body: body(),
-      tags: tags(),
-      visibility: visibility(),
-    });
-    if (!parsed.success) {
-      setErrors(fieldErrors(parsed.error));
-      return;
-    }
-    setErrors({});
-    setSubmitError(null);
-    setSubmitting(true);
-    try {
-      const lorebook = await createLorebook(parsed.data);
-      void loadTags(true);
-      navigate(`${config.base}/${lorebook.slug}`, { replace: true });
-    } catch (error) {
-      setSubmitError(
-        error instanceof Error ? error.message : "Could not publish.",
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const Icon = props.kind === "bots" ? BotIcon : BookIcon;
-
-  return (
-    <div class="mx-auto max-w-3xl">
-      <PageHeader title={config.title} description={config.description} />
-
-      <form onSubmit={submit} class="space-y-6">
-        <Card>
-          <CardHeader>
-            <CardTitle class="flex items-center gap-2 text-base">
-              <span class="bg-primary/10 text-primary grid size-8 place-items-center rounded-lg">
-                <Icon class="size-4" />
-              </span>
-              Basics
-            </CardTitle>
-            <CardDescription>
-              The details people see while browsing.
-            </CardDescription>
-          </CardHeader>
-          <CardContent class="space-y-4">
-            <LabeledField
-              id="create-name"
-              label="Name"
-              error={errors().name}
-            >
-              <Input
-                id="create-name"
-                value={name()}
-                aria-invalid={errors().name ? "true" : undefined}
-                onValueChange={(value) => {
-                  setName(value);
-                  clear("name");
-                }}
-                placeholder={config.namePlaceholder}
-              />
-            </LabeledField>
-
-            <LabeledField
-              id="create-summary"
-              label="Short summary"
-              error={errors().summary}
-            >
-              <Input
-                id="create-summary"
-                value={summary()}
-                aria-invalid={errors().summary ? "true" : undefined}
-                onValueChange={(value) => {
-                  setSummary(value);
-                  clear("summary");
-                }}
-                placeholder="One sentence that sells it."
-              />
-            </LabeledField>
-
-            <TagField
-              id="create-tags"
-              name="tags"
-              label="Tags"
-              value={tags()}
-              onValueChange={(next) => {
-                setTags(next);
-                clear("tags");
-              }}
-              max={8}
-              placeholder="Search or add tags…"
-              description="Pick existing tags or create new ones. Up to 8."
-              error={errors().tags}
-            />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle class="text-base">Voice &amp; content</CardTitle>
-            <CardDescription>
-              Set the opening tone of your{" "}
-              {props.kind === "bots" ? "character" : "world"}.
-            </CardDescription>
-          </CardHeader>
-          <CardContent class="space-y-4">
-            <LabeledField
-              id="create-body"
-              label={config.bodyLabel}
-              error={errors().body}
-            >
-              <Textarea
-                id="create-body"
-                value={body()}
-                aria-invalid={errors().body ? "true" : undefined}
-                onInput={(event) => {
-                  setBody(event.currentTarget.value);
-                  clear("body");
-                }}
-                placeholder={config.bodyPlaceholder}
-                rows={6}
-              />
-            </LabeledField>
-
-            <VisibilitySelect
-              id="create-visibility"
-              value={visibility()}
-              onChange={setVisibility}
-            />
-
-            <Show when={submitError()}>
-              <p class="text-destructive text-sm" role="alert">
-                {submitError()}
-              </p>
-            </Show>
-          </CardContent>
-          <CardFooter class="flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button type="button" variant="outline" class="w-full sm:w-auto">
-              Save draft
-            </Button>
-            <Button
-              type="submit"
-              class="w-full sm:w-auto"
-              disabled={submitting()}
-            >
-              <PlusIcon class="size-4" />
-              {submitting() ? "Publishing…" : "Publish"}
-            </Button>
-          </CardFooter>
-        </Card>
-      </form>
-    </div>
-  );
-}
 
 
 /** Whether any greeting (in any language) has been written. */
@@ -360,11 +181,17 @@ export function CreateBotPage() {
   const { errors, setErrors, clear } = createFormErrors();
 
   const [avatarPreview, setAvatarPreview] = createSignal<string | null>(null);
+  const [avatarViewerOpen, setAvatarViewerOpen] = createSignal(false);
   const [avatarStatus, setAvatarStatus] = createSignal<
-    "idle" | "processing" | "uploading"
+    "idle" | "uploading"
   >("idle");
   const [avatarError, setAvatarError] = createSignal<string | null>(null);
+  // Object URL of the image currently being cropped; `null` closes the dialog.
+  const [cropSource, setCropSource] = createSignal<string | null>(null);
+  let cropObjectUrl: string | null = null;
   const [fileInput, setFileInput] = createSignal<HTMLInputElement>();
+  const [botFileInput, setBotFileInput] = createSignal<HTMLInputElement>();
+  const [importError, setImportError] = createSignal<string | null>(null);
   const [submitting, setSubmitting] = createSignal(false);
   const [submitError, setSubmitError] = createSignal<string | null>(null);
 
@@ -374,6 +201,7 @@ export function CreateBotPage() {
   let avatarObjectUrl: string | null = null;
   onSettled(() => () => {
     if (avatarObjectUrl) URL.revokeObjectURL(avatarObjectUrl);
+    if (cropObjectUrl) URL.revokeObjectURL(cropObjectUrl);
   });
 
   const setAvatarLocalPreview = (file: File | null) => {
@@ -428,6 +256,27 @@ export function CreateBotPage() {
   const setActiveDefault = (id: string) =>
     setDefaultsByLang((prev) => ({ ...prev, [activeLanguage()]: id }));
 
+  /** A language only counts as covered once at least one greeting has text. */
+  const hasGreeting = (language: string) =>
+    (greetingsByLang()[language] ?? []).some(
+      (greeting) => greeting.text.trim().length > 0,
+    );
+  const missingGreetingLanguages = createMemo(() =>
+    languages().filter((language) => !hasGreeting(language)),
+  );
+  /** "Spanish and French have no greetings and will be left out…" */
+  const missingGreetingSummary = () => {
+    const missing = missingGreetingLanguages();
+    if (missing.length === 0) return "";
+    const list =
+      missing.length === 1
+        ? missing[0]
+        : `${missing.slice(0, -1).join(", ")} and ${missing[missing.length - 1]}`;
+    return missing.length === 1
+      ? `${list} has no greeting and will be left out when you publish.`
+      : `${list} have no greetings and will be left out when you publish.`;
+  };
+
   /** Keep the greeting maps in sync when languages are added or removed. */
   const syncLanguages = (next: string[]) => {
     const greetings = { ...greetingsByLang() };
@@ -471,31 +320,38 @@ export function CreateBotPage() {
     }),
   );
 
-  const pickAvatar = async (event: Event) => {
+  const closeCrop = () => {
+    setCropSource(null);
+    if (cropObjectUrl) {
+      URL.revokeObjectURL(cropObjectUrl);
+      cropObjectUrl = null;
+    }
+  };
+
+  const pickAvatar = (event: Event) => {
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
+    // Reset so picking the same file again still fires `change`.
+    input.value = "";
     if (!file) return;
 
     setAvatarError(null);
     if (!isUploadableImage(file)) {
       setAvatarError("Choose an image file under 10 MB.");
-      input.value = "";
       return;
     }
 
-    setAvatarStatus("processing");
-    try {
-      // Resize/clip locally now; the upload happens on submit.
-      const webp = await toWebpFile(file);
-      setAvatarFile(webp);
-      setAvatarLocalPreview(webp);
-    } catch {
-      setAvatarError("Could not process that image. Please try another.");
-      setAvatarFile(null);
-      setAvatarLocalPreview(null);
-    } finally {
-      setAvatarStatus("idle");
-    }
+    if (cropObjectUrl) URL.revokeObjectURL(cropObjectUrl);
+    cropObjectUrl = URL.createObjectURL(file);
+    setCropSource(cropObjectUrl);
+  };
+
+  const acceptCrop = (blob: Blob) => {
+    // The cropped square is held locally; the upload happens on submit.
+    const file = new File([blob], "avatar.webp", { type: "image/webp" });
+    closeCrop();
+    setAvatarFile(file);
+    setAvatarLocalPreview(file);
   };
 
   const clearAvatar = () => {
@@ -622,16 +478,23 @@ export function CreateBotPage() {
     if (saveTimer) clearTimeout(saveTimer);
   });
 
-  const submit = async (event: SubmitEvent) => {
-    event.preventDefault();
-
+  /**
+   * Assemble canonical bot values from the form. Languages with no greeting
+   * text are dropped, matching exactly what publishing sends.
+   */
+  const collectBotValues = () => {
+    const publishedLanguages: string[] = [];
     const greetings: Record<
       string,
       { greetings: { text: string; label: string }[]; default: number }
     > = {};
     for (const language of languages()) {
-      const list = greetingsByLang()[language] ?? [];
-      const defaultId = defaultsByLang()[language] ?? list[0]?.id;
+      const list = (greetingsByLang()[language] ?? []).filter(
+        (greeting) => greeting.text.trim().length > 0,
+      );
+      if (list.length === 0) continue;
+      const defaultId = defaultsByLang()[language] ?? list[0].id;
+      publishedLanguages.push(language);
       greetings[language] = {
         greetings: list.map(({ text, label }) => ({ text, label })),
         default: Math.max(
@@ -640,23 +503,95 @@ export function CreateBotPage() {
         ),
       };
     }
+    return { publishedLanguages, greetings };
+  };
 
-    const parsed = botFormSchema.safeParse({
+  const parseCollected = (collected = collectBotValues()) =>
+    botFormSchema.safeParse({
       name: name(),
       tagline: tagline(),
       creatorNote: creatorNote(),
       inChatName: inChatName(),
       tags: tags(),
-      languages: languages(),
+      languages: collected.publishedLanguages,
       visibility: visibility(),
       anonymous: anonymous(),
       nsfw: nsfw(),
       description: description(),
       scenario: scenario(),
-      greetings,
+      greetings: collected.greetings,
       behavior: behavior(),
       customInstruction: customInstruction(),
     });
+
+
+  /** Replace the form with the contents of an imported bot file. */
+  const applyBotFile = (bot: BotFormValues) => {
+    setName(bot.name);
+    setTagline(bot.tagline);
+    setCreatorNote(bot.creatorNote);
+    setInChatName(bot.inChatName);
+    setTags(bot.tags);
+    setVisibility(bot.visibility);
+    setAnonymous(bot.anonymous);
+    setNsfw(bot.nsfw);
+    setDescription(bot.description);
+    setScenario(bot.scenario);
+    setBehavior(bot.behavior);
+    setCustomInstruction(bot.customInstruction);
+
+    const nextLanguages = [...bot.languages];
+    const greetings: Record<string, GreetingDraft[]> = {};
+    const defaults: Record<string, string> = {};
+    for (const language of nextLanguages) {
+      const entry = bot.greetings[language];
+      const list = entry.greetings.map((greeting) => ({
+        ...createGreetingDraft(),
+        text: greeting.text,
+        label: greeting.label,
+      }));
+      greetings[language] = list;
+      defaults[language] = list[entry.default]?.id ?? list[0]?.id ?? "";
+    }
+    setLanguages(nextLanguages);
+    setGreetingsByLang(greetings);
+    setDefaultsByLang(defaults);
+    setActiveLanguage(nextLanguages[0] ?? DEFAULT_LANGUAGE);
+
+    clearAvatar();
+    setErrors({});
+    setImportError(null);
+    setRestored(false);
+  };
+
+  const importBot = async (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    setImportError(null);
+    try {
+      const { bot } = parseBotFile(await file.text());
+      applyBotFile(bot);
+    } catch (error) {
+      setImportError(
+        error instanceof Error ? error.message : "Could not read that file.",
+      );
+    }
+  };
+
+  const submit = async (event: SubmitEvent) => {
+    event.preventDefault();
+
+    const collected = collectBotValues();
+    if (collected.publishedLanguages.length === 0) {
+      setErrors({
+        greetings: "Write a greeting in at least one language to publish.",
+      });
+      return;
+    }
+
+    const parsed = parseCollected(collected);
     if (!parsed.success) {
       setErrors(fieldErrors(parsed.error));
       return;
@@ -704,8 +639,32 @@ export function CreateBotPage() {
     <div class="mx-auto max-w-3xl">
       <PageHeader
         title="Create a bot"
-        description="Shape a character — or a whole world — then give it a voice."
-      />
+        class="flex-row items-center justify-between sm:items-center"
+      >
+        <input
+          ref={setBotFileInput}
+          type="file"
+          accept=".json,application/json"
+          class="sr-only"
+          onChange={importBot}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => botFileInput()?.click()}
+        >
+          Import file
+        </Button>
+      </PageHeader>
+
+      <Show when={importError()}>
+        {(message) => (
+          <p class="text-destructive mb-4 text-sm" role="alert">
+            {message()}
+          </p>
+        )}
+      </Show>
 
       <form onSubmit={submit} class="space-y-6">
         <Show when={restored()}>
@@ -738,55 +697,73 @@ export function CreateBotPage() {
           </CardHeader>
           <CardContent class="space-y-5">
             {/* Avatar */}
-            <div class="flex items-center gap-4">
-              <div class="bg-muted text-muted-foreground grid size-20 shrink-0 place-items-center overflow-hidden rounded-lg">
+            <div class="space-y-3">
+              <div class="flex items-start gap-4">
                 <Show
                   when={avatarPreview()}
-                  fallback={<BotIcon class="size-8" />}
+                  fallback={
+                    <div class="bg-muted text-muted-foreground grid size-20 shrink-0 place-items-center overflow-hidden rounded-lg">
+                      <BotIcon class="size-8" />
+                    </div>
+                  }
                 >
                   {(src) => (
-                    <img
-                      src={src()}
-                      alt="Avatar preview"
-                      class="size-full object-cover"
-                    />
+                    <button
+                      type="button"
+                      class="group focus-visible:ring-ring relative size-20 shrink-0 overflow-hidden rounded-lg focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+                      aria-label="View avatar at full size"
+                      onClick={() => setAvatarViewerOpen(true)}
+                    >
+                      <img
+                        src={src()}
+                        alt="Avatar preview"
+                        class="size-full object-cover"
+                      />
+                      <span class="absolute inset-0 grid place-items-center bg-black/0 text-white opacity-0 transition-opacity group-hover:bg-black/40 group-hover:opacity-100 group-focus-visible:bg-black/40 group-focus-visible:opacity-100">
+                        <EyeIcon class="size-5" />
+                      </span>
+                    </button>
                   )}
                 </Show>
-              </div>
-              <div class="space-y-2">
-                <div class="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={avatarStatus() !== "idle"}
-                    onClick={() => fileInput()?.click()}
-                  >
-                    <PlusIcon class="size-4" />
-                    {avatarStatus() === "processing"
-                      ? "Processing…"
-                      : "Upload image"}
-                  </Button>
-                  <Show when={avatarPreview()}>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={clearAvatar}
-                    >
-                      Remove
-                    </Button>
+
+                <div class="min-w-0 flex-1 space-y-1 pt-0.5">
+                  <p class="text-sm font-medium">Avatar</p>
+                  <p class="text-muted-foreground text-xs">
+                    PNG, JPG, or WebP up to 10 MB. Cropped to a 512×512 square.
+                  </p>
+                  <Show when={avatarError()}>
+                    {(message) => (
+                      <p class="text-destructive text-xs" role="alert">
+                        {message()}
+                      </p>
+                    )}
                   </Show>
                 </div>
-                <p class="text-muted-foreground text-xs">
-                  PNG, JPG, or WebP — resized to 512px automatically.
-                </p>
-                <Show when={avatarError()}>
-                  {(message) => (
-                    <p class="text-destructive text-xs" role="alert">
-                      {message()}
-                    </p>
-                  )}
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={avatarStatus() !== "idle"}
+                  onClick={() => fileInput()?.click()}
+                >
+                  <PlusIcon class="size-4" />
+                  {avatarPreview() ? "Change image" : "Upload image"}
+                </Button>
+                <Show when={avatarPreview()}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={clearAvatar}
+                  >
+                    Remove
+                  </Button>
                 </Show>
               </div>
+
               <input
                 ref={setFileInput}
                 type="file"
@@ -878,9 +855,8 @@ export function CreateBotPage() {
                 setTags(next);
                 clear("tags");
               }}
-              max={8}
               placeholder="Search or add tags…"
-              description="Optional — but bots need at least 3 tags to appear in catalogs. Up to 8."
+              description="Optional — but bots need at least 3 tags to appear in catalogs."
               error={errors().tags}
             />
 
@@ -1026,7 +1002,11 @@ export function CreateBotPage() {
                 <SelectTrigger
                   id="greeting-language"
                   aria-label="Greeting language"
-                  class="h-10 w-full justify-start gap-2 rounded-lg px-3 font-normal data-[size=default]:h-10"
+                  class={cn(
+                    "h-10 w-full justify-start gap-2 rounded-lg px-3 font-normal data-[size=default]:h-10",
+                    missingGreetingLanguages().length > 0 &&
+                      "border-ctp-yellow/60 focus-visible:border-ctp-yellow focus-visible:ring-ctp-yellow/30",
+                  )}
                 >
                   <span class="text-muted-foreground flex w-28 shrink-0 items-center gap-2">
                     <LanguagesIcon class="size-4 shrink-0" />
@@ -1037,17 +1017,34 @@ export function CreateBotPage() {
                     aria-hidden="true"
                   />
                   <SelectValue class="min-w-0 truncate" />
+                  <Show when={missingGreetingLanguages().length > 0}>
+                    <TriangleAlertIcon class="text-ctp-yellow" />
+                  </Show>
                 </SelectTrigger>
                 <SelectContent>
                   <For each={languages()}>
                     {(language) => (
                       <SelectItem value={language} label={language}>
-                        {language}
+                        <span class="flex min-w-0 flex-1 items-center gap-2">
+                          <span class="truncate">{language}</span>
+                          <Show when={!hasGreeting(language)}>
+                            <span class="text-ctp-yellow flex items-center gap-1 text-xs whitespace-nowrap">
+                              <TriangleAlertIcon class="size-3.5" />
+                              No greeting
+                            </span>
+                          </Show>
+                        </span>
                       </SelectItem>
                     )}
                   </For>
                 </SelectContent>
               </Select>
+              <Show when={missingGreetingLanguages().length > 0}>
+                <p class="text-ctp-yellow flex items-start gap-1.5 text-xs">
+                  <TriangleAlertIcon class="mt-0.5 size-3.5" />
+                  <span>{missingGreetingSummary()}</span>
+                </p>
+              </Show>
             </Show>
 
             <GreetingList
@@ -1153,8 +1150,608 @@ export function CreateBotPage() {
           </p>
         </Show>
       </form>
+
+      <ImageCropDialog
+        open={cropSource() !== null}
+        src={cropSource()}
+        title="Crop avatar"
+        description="Drag the image to frame it, scroll or pinch to zoom. The square is what readers see."
+        onCancel={closeCrop}
+        onConfirm={acceptCrop}
+      />
+
+      <Dialog open={avatarViewerOpen()} onOpenChange={setAvatarViewerOpen}>
+        <DialogContent class="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Avatar</DialogTitle>
+          </DialogHeader>
+          <Show when={avatarPreview()}>
+            {(src) => (
+              <img
+                src={src()}
+                alt="Avatar full size"
+                class="bg-muted aspect-square w-full rounded-lg object-cover"
+              />
+            )}
+          </Show>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
 
-export const CreateLorebookPage = () => <CreatePage kind="lorebooks" />;
+export function CreateLorebookPage() {
+  const navigate = useNavigate();
+  const { errors, setErrors, clear } = createFormErrors();
+
+  const [avatarFile, setAvatarFile] = createSignal<File | null>(null);
+  const [avatarStatus, setAvatarStatus] = createSignal<
+    "idle" | "uploading"
+  >("idle");
+  const [avatarError, setAvatarError] = createSignal<string | null>(null);
+  const [fileInput, setFileInput] = createSignal<HTMLInputElement>();
+  const [importError, setImportError] = createSignal<string | null>(null);
+  const [submitting, setSubmitting] = createSignal(false);
+  const [submitError, setSubmitError] = createSignal<string | null>(null);
+
+  const [name, setName] = createSignal("");
+  const [summary, setSummary] = createSignal("");
+  const [creatorNote, setCreatorNote] = createSignal("");
+  const [tags, setTags] = createSignal<string[]>([]);
+  const [languages, setLanguages] = createSignal<string[]>([DEFAULT_LANGUAGE]);
+  const [visibility, setVisibility] = createSignal<Visibility>("public");
+  const [anonymous, setAnonymous] = createSignal(false);
+  const [nsfw, setNsfw] = createSignal(false);
+  const [entries, setEntries] = createSignal<LorebookEntryDraft[]>([
+    createEntryDraft(),
+  ]);
+  const [settings, setSettings] = createSignal<LorebookSettings>({
+    ...DEFAULT_LOREBOOK_SETTINGS,
+  });
+
+  const splitList = (raw: string) =>
+    raw
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  const joinList = (items: string[]) => items.join(", ");
+
+  const collectLorebookValues = (): LorebookFormValues => ({
+    name: name(),
+    summary: summary(),
+    creatorNote: creatorNote(),
+    tags: tags(),
+    languages: languages(),
+    visibility: visibility(),
+    anonymous: anonymous(),
+    nsfw: nsfw(),
+    settings: settings(),
+    entries: entries().map((entry) => ({
+      title: entry.title,
+      keywords: splitList(entry.keywords),
+      secondaryKeywords: splitList(entry.secondaryKeywords),
+      content: entry.content,
+      enabled: entry.enabled,
+      insertionOrder: entry.insertionOrder,
+      caseSensitive: entry.caseSensitive,
+      priority: entry.priority,
+      selective: entry.selective,
+      selectiveLogic: entry.selectiveLogic,
+      constant: entry.constant,
+      probability: entry.probability,
+    })),
+  });
+
+  const parseCollected = () => lorebookFormSchema.safeParse(collectLorebookValues());
+
+  // --- Draft persistence (IndexedDB) -------------------------------------- //
+  const [restored, setRestored] = createSignal(false);
+  let hydrated = false;
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const draftSnapshot = createMemo(() => ({
+    fields: {
+      name: name(),
+      summary: summary(),
+      creatorNote: creatorNote(),
+      tags: tags(),
+      languages: languages(),
+      visibility: visibility(),
+      anonymous: anonymous(),
+      nsfw: nsfw(),
+      settings: settings(),
+      entries: entries().map((entry) => ({ ...entry })),
+    } satisfies LorebookDraftFields,
+    avatar: avatarFile(),
+  }));
+
+  const draftIsMeaningful = (
+    fields: LorebookDraftFields,
+    avatar: File | null,
+  ) =>
+    Boolean(avatar) ||
+    fields.name.trim().length > 0 ||
+    fields.summary.trim().length > 0 ||
+    fields.creatorNote.trim().length > 0 ||
+    fields.tags.length > 0 ||
+    fields.entries.some(
+      (entry) =>
+        (entry.title ?? "").trim() ||
+        (entry.content ?? "").trim() ||
+        (entry.keywords ?? "").trim() ||
+        (entry.secondaryKeywords ?? "").trim(),
+    );
+
+  onSettled(() => {
+    void (async () => {
+      try {
+        const draft = await loadLorebookDraft();
+        if (draft && draftIsMeaningful(draft.fields, draft.avatar)) {
+          const f = draft.fields;
+          setName(f.name);
+          setSummary(f.summary);
+          setCreatorNote(f.creatorNote);
+          setTags(f.tags);
+          setLanguages(f.languages.length ? f.languages : [DEFAULT_LANGUAGE]);
+          setVisibility(f.visibility);
+          setAnonymous(f.anonymous);
+          setNsfw(f.nsfw);
+          setSettings(f.settings ?? { ...DEFAULT_LOREBOOK_SETTINGS });
+          setEntries(
+            f.entries.length
+              ? f.entries.map((entry) => ({ ...createEntryDraft(), ...entry }))
+              : [createEntryDraft()],
+          );
+          if (draft.avatar) setAvatarFile(draft.avatar);
+          setRestored(true);
+        }
+      } catch {
+        // Drafts are best-effort; ignore storage failures.
+      } finally {
+        hydrated = true;
+      }
+    })();
+  });
+
+  createEffect(
+    () => draftSnapshot(),
+    (snapshot) => {
+      if (!hydrated) return;
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => {
+        if (draftIsMeaningful(snapshot.fields, snapshot.avatar)) {
+          void saveLorebookDraft(snapshot).catch(() => undefined);
+        } else {
+          void clearLorebookDraft().catch(() => undefined);
+        }
+      }, 600);
+    },
+  );
+
+  onSettled(() => () => {
+    if (saveTimer) clearTimeout(saveTimer);
+  });
+
+  const resetToBlank = () => {
+    setName("");
+    setSummary("");
+    setCreatorNote("");
+    setTags([]);
+    setLanguages([DEFAULT_LANGUAGE]);
+    setVisibility("public");
+    setAnonymous(false);
+    setNsfw(false);
+    setSettings({ ...DEFAULT_LOREBOOK_SETTINGS });
+    setEntries([createEntryDraft()]);
+    setAvatarFile(null);
+    setAvatarError(null);
+    setRestored(false);
+    void clearLorebookDraft().catch(() => undefined);
+  };
+
+
+  /** Replace the form with the contents of an imported lorebook file. */
+  const applyLorebookFile = (book: LorebookFormValues) => {
+    setName(book.name);
+    setSummary(book.summary);
+    setCreatorNote(book.creatorNote);
+    setTags(book.tags);
+    setLanguages(book.languages.length ? book.languages : [DEFAULT_LANGUAGE]);
+    setVisibility(book.visibility);
+    setAnonymous(book.anonymous);
+    setNsfw(book.nsfw);
+    setSettings({ ...book.settings });
+    setEntries(
+      book.entries.length
+        ? book.entries.map((entry) => {
+            const { keywords, secondaryKeywords, ...rest } = entry;
+            return {
+              ...createEntryDraft(),
+              ...rest,
+              keywords: joinList(keywords),
+              secondaryKeywords: joinList(secondaryKeywords),
+            };
+          })
+        : [createEntryDraft()],
+    );
+    setAvatarFile(null);
+    setAvatarError(null);
+    setErrors({});
+    setImportError(null);
+    setRestored(false);
+  };
+
+  const importLorebook = async (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    setImportError(null);
+    try {
+      const { lorebook } = parseLorebookFile(await file.text());
+      applyLorebookFile(lorebook);
+    } catch (error) {
+      setImportError(
+        error instanceof Error ? error.message : "Could not read that file.",
+      );
+    }
+  };
+
+  const submit = async (event: SubmitEvent) => {
+    event.preventDefault();
+
+    const parsed = parseCollected();
+    if (!parsed.success) {
+      setErrors(fieldErrors(parsed.error));
+      return;
+    }
+    setErrors({});
+    setSubmitError(null);
+    setSubmitting(true);
+    let uploadedKey: string | null = null;
+    try {
+      let avatarUrl: string | null = null;
+      const file = avatarFile();
+      if (file) {
+        setAvatarStatus("uploading");
+        const [uploaded] = await uploadFiles("avatar", { files: [file] });
+        setAvatarStatus("idle");
+        if (!uploaded) throw new Error("Image upload returned no file.");
+        avatarUrl = uploaded.ufsUrl;
+        uploadedKey = uploaded.key;
+      }
+
+      const lorebook = await createLorebook({
+        ...parsed.data,
+        avatarUrl,
+        avatarKey: uploadedKey,
+      });
+      void clearLorebookDraft().catch(() => undefined);
+      void loadTags(true);
+      navigate(`/lorebooks/${lorebook.slug}`, { replace: true });
+    } catch (error) {
+      if (uploadedKey && error instanceof ApiError) {
+        void deleteUpload(uploadedKey);
+      }
+      setSubmitError(
+        error instanceof Error ? error.message : "Could not publish.",
+      );
+    } finally {
+      setAvatarStatus("idle");
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div class="mx-auto max-w-3xl">
+      <PageHeader
+        title="Create a lorebook"
+        class="flex-row items-center justify-between sm:items-center"
+      >
+        <input
+          ref={setFileInput}
+          type="file"
+          accept=".json,application/json"
+          class="sr-only"
+          onChange={importLorebook}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => fileInput()?.click()}
+        >
+          Import file
+        </Button>
+      </PageHeader>
+
+      <Show when={importError()}>
+        {(message) => (
+          <p class="text-destructive mb-4 text-sm" role="alert">
+            {message()}
+          </p>
+        )}
+      </Show>
+
+      <form onSubmit={submit} class="space-y-6">
+        <Show when={restored()}>
+          <div class="bg-muted/50 flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm">
+            <span class="text-muted-foreground">
+              Draft restored from your last visit.
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={resetToBlank}
+            >
+              Start fresh
+            </Button>
+          </div>
+        </Show>
+
+        <Card>
+          <CardHeader>
+            <CardTitle class="flex items-center gap-2 text-base">
+              <span class="bg-primary/10 text-primary grid size-8 place-items-center rounded-lg">
+                <BookIcon class="size-4" />
+              </span>
+              Info
+            </CardTitle>
+            <CardDescription>
+              Shown on cards and the lorebook's description page.
+            </CardDescription>
+          </CardHeader>
+          <CardContent class="space-y-5">
+            <AvatarField
+              file={avatarFile()}
+              onFileChange={setAvatarFile}
+              disabled={avatarStatus() !== "idle"}
+              error={avatarError()}
+              onError={setAvatarError}
+              icon={BookIcon}
+            />
+
+            <div class="grid gap-4 sm:grid-cols-2">
+              <LabeledField id="lorebook-name" label="Name" error={errors().name}>
+                <Input
+                  id="lorebook-name"
+                  value={name()}
+                  aria-invalid={errors().name ? "true" : undefined}
+                  onValueChange={(value) => {
+                    setName(value);
+                    clear("name");
+                  }}
+                  placeholder="e.g. Aetheria Atlas"
+                />
+              </LabeledField>
+
+              <LabeledField
+                id="lorebook-tagline"
+                label="Tagline"
+                error={errors().summary}
+              >
+                <Input
+                  id="lorebook-tagline"
+                  value={summary()}
+                  aria-invalid={errors().summary ? "true" : undefined}
+                  onValueChange={(value) => {
+                    setSummary(value);
+                    clear("summary");
+                  }}
+                  placeholder="One line that sells it."
+                />
+              </LabeledField>
+            </div>
+
+            <LabeledField
+              id="lorebook-creator-note"
+              label="Creator's note"
+              error={errors().creatorNote}
+            >
+              <Textarea
+                id="lorebook-creator-note"
+                value={creatorNote()}
+                aria-invalid={errors().creatorNote ? "true" : undefined}
+                onInput={(event) => {
+                  setCreatorNote(event.currentTarget.value);
+                  clear("creatorNote");
+                }}
+                rows={3}
+                placeholder="Anything you want readers to know before they use it."
+              />
+            </LabeledField>
+
+            <VisibilitySelect
+              id="lorebook-visibility"
+              value={visibility()}
+              onChange={setVisibility}
+            />
+
+            <TagField
+              id="lorebook-tags"
+              name="tags"
+              label="Tags"
+              value={tags()}
+              onValueChange={(next) => {
+                setTags(next);
+                clear("tags");
+              }}
+              placeholder="Search or add tags…"
+              description="Optional — but lorebooks need at least 3 tags to appear in catalogs."
+              error={errors().tags}
+            />
+
+            <TagField
+              id="lorebook-languages"
+              name="languages"
+              label="Languages"
+              icon={LanguagesIcon}
+              value={languages()}
+              onValueChange={(next) => {
+                setLanguages(next);
+                clear("languages");
+              }}
+              suggestions={LANGUAGES}
+              preserveCase
+              max={10}
+              placeholder="Add a language…"
+              description="Required. The languages this lorebook is written in."
+              error={errors().languages}
+            />
+
+            <div class="space-y-3">
+              <div class="flex items-center justify-between gap-4 rounded-lg border p-3">
+                <div class="space-y-0.5">
+                  <p class="text-sm font-medium">Anonymous author</p>
+                  <p class="text-muted-foreground text-xs">
+                    Hide your username on this lorebook's page.
+                  </p>
+                </div>
+                <Switch
+                  aria-label="Anonymous author"
+                  checked={anonymous()}
+                  onCheckedChange={(checked) => setAnonymous(checked)}
+                />
+              </div>
+
+              <div class="flex items-center justify-between gap-4 rounded-lg border p-3">
+                <div class="space-y-0.5">
+                  <p class="text-sm font-medium">NSFW contents</p>
+                  <p class="text-muted-foreground text-xs">
+                    Mark this lorebook as intended for mature audiences.
+                  </p>
+                </div>
+                <Switch
+                  aria-label="NSFW contents"
+                  checked={nsfw()}
+                  onCheckedChange={(checked) => setNsfw(checked)}
+                />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle class="flex items-center gap-2 text-base">
+              <span class="bg-primary/10 text-primary grid size-8 place-items-center rounded-lg">
+                <BookIcon class="size-4" />
+              </span>
+              Entries
+            </CardTitle>
+            <CardDescription>
+              The people, places, and rules that keep this world consistent.
+            </CardDescription>
+          </CardHeader>
+          <CardContent class="space-y-5">
+            <div class="grid gap-4 sm:grid-cols-2">
+              <LabeledField
+                id="lorebook-scan-depth"
+                label="Scan depth"
+                hint="How many recent messages are scanned for keywords."
+              >
+                <Input
+                  id="lorebook-scan-depth"
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={String(settings().scanDepth)}
+                  onInput={(event) =>
+                    setSettings((current) => ({
+                      ...current,
+                      scanDepth: Math.min(
+                        100,
+                        Math.max(0, Number.parseInt(event.currentTarget.value, 10) || 0),
+                      ),
+                    }))
+                  }
+                />
+              </LabeledField>
+
+              <LabeledField
+                id="lorebook-token-budget"
+                label="Token budget"
+                hint="Maximum tokens the lorebook may contribute to a prompt."
+              >
+                <Input
+                  id="lorebook-token-budget"
+                  type="number"
+                  min={1}
+                  max={100000}
+                  value={String(settings().tokenBudget)}
+                  onInput={(event) =>
+                    setSettings((current) => ({
+                      ...current,
+                      tokenBudget: Math.min(
+                        100000,
+                        Math.max(
+                          1,
+                          Number.parseInt(event.currentTarget.value, 10) || 1,
+                        ),
+                      ),
+                    }))
+                  }
+                />
+              </LabeledField>
+            </div>
+
+            <div class="flex items-center justify-between gap-4 rounded-lg border p-3">
+              <div class="space-y-0.5">
+                <p class="text-sm font-medium">Recursive scanning</p>
+                <p class="text-muted-foreground text-xs">
+                  Let inserted entries trigger more entries.
+                </p>
+              </div>
+              <Switch
+                aria-label="Recursive scanning"
+                checked={settings().recursive}
+                onCheckedChange={(checked) =>
+                  setSettings((current) => ({ ...current, recursive: checked }))
+                }
+              />
+            </div>
+
+            <EntryList
+              value={entries()}
+              onChange={setEntries}
+              error={errors().entries}
+              onEdit={() => clear("entries")}
+            />
+          </CardContent>
+        </Card>
+
+        <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button
+            type="button"
+            variant="ghost"
+            class="w-full sm:w-auto"
+            onClick={() => navigate("/lorebooks")}
+          >
+            Cancel
+          </Button>
+          <Button type="button" variant="outline" class="w-full sm:w-auto">
+            Save draft
+          </Button>
+          <Button
+            type="submit"
+            class="w-full sm:w-auto"
+            disabled={submitting() || avatarStatus() !== "idle"}
+          >
+            <PlusIcon class="size-4" />
+            {submitting()
+              ? avatarStatus() === "uploading"
+                ? "Uploading…"
+                : "Publishing…"
+              : "Publish"}
+          </Button>
+        </div>
+        <Show when={submitError()}>
+          <p class="text-destructive text-right text-sm" role="alert">
+            {submitError()}
+          </p>
+        </Show>
+      </form>
+    </div>
+  );
+}

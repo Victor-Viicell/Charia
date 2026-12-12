@@ -107,11 +107,14 @@ export function TagField(props: TagFieldProps) {
       }
     }
 
-    // Always include anything already selected or just typed.
+    // Offer tags that were typed but not picked yet.
     for (const tag of created()) if (!counts.has(tag)) counts.set(tag, -1);
-    for (const tag of selected()) if (!counts.has(tag)) counts.set(tag, -1);
+
+    // Already-selected tags are shown as chips, not in the suggestion list.
+    const picked = new Set(selected());
 
     return [...counts.entries()]
+      .filter(([name]) => !picked.has(name))
       .map(([name, count]) => ({ name, count: count < 0 ? undefined : count }))
       .sort((a, b) => {
         const ac = a.count ?? -1;

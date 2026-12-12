@@ -1,4 +1,9 @@
-import type { BotFormValues, LorebookFormValues } from "./schemas";
+import type {
+  BotFormValues,
+  LorebookEntry,
+  LorebookFormValues,
+  LorebookSettings,
+} from "./schemas";
 
 /**
  * Browser-side client for the content API (`/api/bots`, `/api/lorebooks`).
@@ -45,12 +50,21 @@ export interface LorebookSummary {
   name: string;
   summary: string;
   tags: string[];
+  languages: string[];
   visibility: string;
+  nsfw: boolean;
+  avatarUrl: string | null;
   byline: string;
+  entryCount: number;
   createdAt: number;
 }
 
 export interface LorebookRecord extends Omit<LorebookSummary, "createdAt"> {
+  creatorNote: string;
+  anonymous: boolean;
+  settings: LorebookSettings;
+  entries: LorebookEntry[];
+  /** Legacy single-blob body; present for older rows only. */
   body: string;
   createdAt: string | number;
   updatedAt: string | number;
@@ -135,7 +149,10 @@ export async function fetchLorebook(slug: string): Promise<LorebookRecord> {
 }
 
 export async function createLorebook(
-  values: LorebookFormValues,
+  values: LorebookFormValues & {
+    avatarUrl?: string | null;
+    avatarKey?: string | null;
+  },
 ): Promise<LorebookRecord> {
   const data = await request<{ lorebook: LorebookRecord }>("/api/lorebooks", {
     method: "POST",
