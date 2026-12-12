@@ -69,7 +69,6 @@ import {
   type Visibility,
 } from "~/lib/schemas";
 import { uploadFiles } from "~/lib/uploadthing";
-import { cn } from "~/lib/utils";
 
 export interface CreatePageProps {
   kind: "bots" | "lorebooks";
@@ -1011,38 +1010,44 @@ export function CreateBotPage() {
               />
             </LabeledField>
 
+            {/* Which language's greetings are on screen. A dropdown, the same control as visibility:
+                a strip of tabs grew a second row past three languages and read as filtering. */}
             <Show when={languages().length > 0}>
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="text-muted-foreground text-xs">
-                  Editing greetings for
-                </span>
-                <div
-                  role="tablist"
+              <Select
+                value={activeLanguage()}
+                onValueChange={(value) => {
+                  if (value) setActiveLanguage(value);
+                }}
+                items={languages().map((language) => ({
+                  value: language,
+                  label: language,
+                }))}
+              >
+                <SelectTrigger
+                  id="greeting-language"
                   aria-label="Greeting language"
-                  class="bg-muted flex flex-wrap gap-1 rounded-lg p-1"
+                  class="h-10 w-full justify-start gap-2 rounded-lg px-3 font-normal data-[size=default]:h-10"
                 >
+                  <span class="text-muted-foreground flex w-28 shrink-0 items-center gap-2">
+                    <LanguagesIcon class="size-4 shrink-0" />
+                    <span class="truncate">Greetings in</span>
+                  </span>
+                  <span
+                    class="bg-border h-5 w-px shrink-0"
+                    aria-hidden="true"
+                  />
+                  <SelectValue class="min-w-0 truncate" />
+                </SelectTrigger>
+                <SelectContent>
                   <For each={languages()}>
                     {(language) => (
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={
-                          activeLanguage() === language ? "true" : "false"
-                        }
-                        onClick={() => setActiveLanguage(language)}
-                        class={cn(
-                          "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                          activeLanguage() === language
-                            ? "bg-background text-foreground shadow-sm"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
+                      <SelectItem value={language} label={language}>
                         {language}
-                      </button>
+                      </SelectItem>
                     )}
                   </For>
-                </div>
-              </div>
+                </SelectContent>
+              </Select>
             </Show>
 
             <GreetingList
