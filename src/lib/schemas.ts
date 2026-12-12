@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { behaviorSchema } from "./behavior";
+
 /** Local environment variables, validated once when the Supabase client boots. */
 export const envSchema = z.object({
   VITE_SUPABASE_URL: z.url(),
@@ -19,6 +21,117 @@ export const authUserSchema = z.object({
   joinedAt: z.iso.datetime(),
 });
 export type AuthUser = z.infer<typeof authUserSchema>;
+
+/** Who can see a piece of content once it is published. */
+export const visibilitySchema = z.enum([
+  "public",
+  "unlisted",
+  "private",
+]);
+export type Visibility = z.infer<typeof visibilitySchema>;
+
+const tagListSchema = z
+  .array(z.string().trim().min(1))
+  .max(8, "Use up to 8 tags.");
+
+/** A single opening message, optionally labelled for the in-chat switcher. */
+export const greetingSchema = z.object({
+  text: z
+    .string()
+    .trim()
+    .min(1, "Write the greeting message.")
+    .max(1000, "Keep each greeting under 1000 characters."),
+  label: z.string().trim().max(30, "Keep the label under 30 characters."),
+});
+export type Greeting = z.infer<typeof greetingSchema>;
+
+/** The ordered list of greetings a bot can start a chat with. */
+export const greetingsSchema = z
+  .array(greetingSchema)
+  .min(1, "Write at least one greeting.")
+  .max(10, "Use up to 10 greetings.");
+
+/** Everything the bot creation form submits. */
+export const botFormSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1, "Give your bot a name.")
+      .max(80, "Keep the name under 80 characters."),
+    tagline: z
+      .string()
+      .trim()
+      .max(120, "Keep the tagline under 120 characters."),
+    creatorNote: z
+      .string()
+      .trim()
+      .max(1000, "Keep the note under 1000 characters."),
+    inChatName: z.string().trim().max(80, "Keep the name under 80 characters."),
+    tags: tagListSchema,
+    visibility: visibilitySchema,
+    anonymous: z.boolean(),
+    nsfw: z.boolean(),
+    description: z.string().trim().min(1, "Describe your bot."),
+    scenario: z.string().trim(),
+    greetings: greetingsSchema,
+    /** Index into `greetings` of the one shown first in chat. */
+    defaultGreeting: z.number().int().min(0),
+    /** Hidden behaviour directives folded into the system prompt. */
+    behavior: behaviorSchema,
+    /** Extra instructions appended to the end of the system prompt. */
+    customInstruction: z
+      .string()
+      .trim()
+      .max(2000, "Keep the custom instruction under 2000 characters."),
+  })
+  .superRefine((value, ctx) => {
+    if (value.defaultGreeting >= value.greetings.length) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["defaultGreeting"],
+        message: "Choose a default greeting.",
+      });
+    }
+  });
+export type BotFormValues = z.infer<typeof botFormSchema>;
+
+/** Everything the lorebook creation form submits. */
+export const lorebookFormSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Give your lorebook a name.")
+    .max(80, "Keep the name under 80 characters."),
+  summary: z.string().trim().max(200, "Keep the summary under 200 characters."),
+  body: z.string().trim().min(1, "Write the first entry."),
+  tags: tagListSchema,
+  visibility: visibilitySchema,
+});
+export type LorebookFormValues = z.infer<typeof lorebookFormSchema>;
+
+/** Fields edited on the profile page. */
+export const profileFormSchema = z.object({
+  displayName: z
+    .string()
+    .trim()
+    .min(1, "Pick a display name.")
+    .max(40, "Keep the name under 40 characters."),
+  bio: z.string().trim().max(280, "Keep the bio under 280 characters."),
+});
+export type ProfileFormValues = z.infer<typeof profileFormSchema>;
+
+/** Flatten zod issues into the first message per top-level field. */
+export function fieldErrors(error: z.ZodError): Record<string, string> {
+  const errors: Record<string, string> = {};
+  for (const issue of error.issues) {
+    const [key] = issue.path;
+    if (typeof key === "string" && !(key in errors)) {
+      errors[key] = issue.message;
+    }
+  }
+  return errors;
+}
 
 /** A single card shown in the browse catalogs. */
 export const catalogItemSchema = z.object({

@@ -6,34 +6,49 @@
   "scripts": {
     "start": "vite",
     "dev": "vite",
+    "dev:api": "bun run server/dev.ts",
     "build": "vite build",
     "serve": "vite preview",
+    "db:smoke": "bun run server/db/smoke.ts",
+    "db:generate": "bunx drizzle-kit generate",
+    "db:migrate": "bun --env-file=.env.local x drizzle-kit migrate",
+    "auth:generate": "bunx @better-auth/cli generate --config server/auth.ts --output server/db/auth-schema.ts -y",
     "tauri": "tauri"
   },
   "license": "MIT",
   "dependencies": {
+    "@better-auth/infra": "^0.4.35",
     "@fontsource-variable/geist": "^5.3.0",
+    "@libsql/client": "^0.18.0",
     "@solidjs/router": "^2.0.1",
     "@solidjs/web": "^2.0.4",
     "@supabase/supabase-js": "^2.120.0",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-opener": "^2",
+    "@tursodatabase/database": "^0.8.4",
+    "@tursodatabase/serverless": "^1.4.1",
     "@ui-sdk/core": "0.1.0-beta.24",
     "@ui-sdk/solid": "0.1.0-beta.24",
+    "better-auth": "^1.7.30",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "drizzle-orm": "^0.45.4",
     "solid-js": "^2.0.4",
     "solid-sonner": "^1.0.0",
     "tailwind-merge": "^3.7.1",
     "tw-animate-css": "^1.4.0",
+    "uploadthing": "^7.7.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "typescript": "~6.0.3",
-    "vite": "^8.0.16",
+    "@better-auth/cli": "^1.4.22",
     "@solidjs/vite-plugin": "^3.0.1",
     "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "^2",
+    "@types/bun": "^1.4.5",
+    "drizzle-kit": "^0.31.11",
     "tailwindcss": "^4.3.5",
-    "@tauri-apps/cli": "^2"
+    "typescript": "~6.0.3",
+    "vite": "^8.0.16"
   }
 }

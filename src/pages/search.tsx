@@ -1,119 +1,93 @@
-import { useSearchParams } from "@solidjs/router";
-import { For, Show, createMemo } from "solid-js";
+import { createMemo } from "solid-js";
 
-import { CatalogCard } from "~/components/catalog-card";
-import { SearchIcon } from "~/components/icons";
-import { PageHeader } from "~/components/page-header";
-import { SearchField } from "~/components/search-field";
-import { Card, CardContent } from "~/components/ui/card";
+import { CatalogFilterPanel } from "~/components/catalog-filter-panel";
+import {
+  CatalogResults,
+  type CatalogResultEntry,
+} from "~/components/catalog-results";
+import { KindSwitcher, type KindFilter } from "~/components/kind-switcher";
 import {
   CATALOG_KINDS,
   CATALOG_META,
   searchCatalog,
+  type CatalogKind,
 } from "~/lib/catalog";
+import {
+  PAGE_SIZE,
+  firstParam,
+  useCatalogFilters,
+} from "~/lib/catalog-filters";
 
-function firstParam(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
-}
+const KNOWN_KINDS: CatalogKind[] = ["bots", "lorebooks", "users", "tags"];
 
-/** Site-wide search across every catalog type. */
+/** Site-wide search across every catalog type, mirroring the browse pages. */
 export function SearchPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const filters = useCatalogFilters();
 
-  const searchText = () => firstParam(searchParams.search) ?? "";
-  const query = () => searchText().trim();
-
-  const groups = createMemo(() =>
-    CATALOG_KINDS.map((kind) => ({
-      kind,
-      items: searchCatalog(kind, query()),
-    })).filter((group) => group.items.length > 0),
-  );
-
-  const total = createMemo(() =>
-    groups().reduce((sum, group) => sum + group.items.length, 0),
-  );
-
-  const update = (value: string) =>
-    setSearchParams(
-      { search: value || undefined },
-      { replace: true },
-    );
-
-  const submit = (event: SubmitEvent) => {
-    event.preventDefault();
+  const kind = (): KindFilter => {
+    const raw = firstParam(filters.searchParams.kind);
+    return raw && KNOWN_KINDS.includes(raw as CatalogKind)
+      ? (raw as CatalogKind)
+      : "all";
   };
 
+  const setKind = (next: KindFilter) => {
+    filters.setPage(1);
+    filters.setParam({ kind: next === "all" ? undefined : next });
+  };
+
+  const scopedKinds = (): CatalogKind[] =>
+    kind() === "all" ? CATALOG_KINDS : [kind() as CatalogKind];
+
+  const results = createMemo((): CatalogResultEntry[] =>
+    filters.applyFilters(
+      scopedKinds().flatMap((catalogKind) =>
+        searchCatalog(catalogKind, filters.query()).map(
+          (item): CatalogResultEntry => ({ item, kind: catalogKind }),
+        ),
+      ),
+      (result) => result.item,
+    ),
+  );
+
+  const entries = createMemo(() =>
+    results().slice((filters.page() - 1) * PAGE_SIZE, filters.page() * PAGE_SIZE),
+  );
+
+  const pageCount = () => Math.max(1, Math.ceil(results().length / PAGE_SIZE));
+
+  const title = () =>
+    kind() === "all" ? "Results" : CATALOG_META[kind() as CatalogKind].title;
+
+  const scopedLabel = () =>
+    kind() === "all" ? "everything on Charia" : title().toLowerCase();
+
   return (
-    <div>
-      <PageHeader
-        title="Search"
-        description="Find characters, lorebooks, creators, and tags."
-      />
-
-      <form
-        onSubmit={submit}
-        class="mb-6"
-        role="search"
+    <div class="space-y-6">
+      <CatalogFilterPanel
+        filters={filters}
+        idPrefix="page"
+        placeholder={`Search ${scopedLabel()}…`}
+        ariaLabel="Search everything"
       >
-        <SearchField
-          id="page-search"
-          value={searchText()}
-          onValueChange={update}
-          label="Search"
-          placeholder="Search everything on Charia…"
-          ariaLabel="Search everything"
-        />
-      </form>
+        <KindSwitcher value={kind()} onChange={setKind} />
+      </CatalogFilterPanel>
 
-      <p class="text-muted-foreground mb-6 text-sm">
-        <Show when={query()} fallback={<span>{total()} results in the library</span>}>
-          <span>
-            {total()} result{total() === 1 ? "" : "s"} for “{query()}”
-          </span>
-        </Show>
-      </p>
-
-      <Show
-        when={groups().length > 0}
-        fallback={
-          <Card>
-            <CardContent class="flex flex-col items-center gap-3 py-12 text-center">
-              <span class="bg-muted text-muted-foreground grid size-10 place-items-center rounded-full">
-                <SearchIcon class="size-5" />
-              </span>
-              <div class="space-y-1">
-                <p class="font-medium">Nothing matched “{query()}”</p>
-                <p class="text-muted-foreground text-sm">
-                  Try a broader term, a creator handle, or a tag.
-                </p>
-              </div>
-            </CardContent>
-          </Card>
+      <CatalogResults
+        title={title()}
+        entries={entries()}
+        total={results().length}
+        query={filters.query()}
+        page={filters.page()}
+        pageCount={pageCount()}
+        onPageChange={filters.setPage}
+        onClear={filters.clearAll}
+        emptyTitle={
+          filters.query()
+            ? `Nothing matched “${filters.query()}”`
+            : "Nothing to show yet"
         }
-      >
-        <div class="space-y-8">
-          <For each={groups()}>
-            {(group) => (
-              <section class="space-y-3">
-                <div class="flex items-baseline gap-2">
-                  <h2 class="font-semibold tracking-tight">
-                    {CATALOG_META[group.kind].title}
-                  </h2>
-                  <span class="text-muted-foreground text-sm">
-                    {group.items.length}
-                  </span>
-                </div>
-                <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  <For each={group.items}>
-                    {(item) => <CatalogCard item={item} kind={group.kind} />}
-                  </For>
-                </div>
-              </section>
-            )}
-          </For>
-        </div>
-      </Show>
+      />
     </div>
   );
 }

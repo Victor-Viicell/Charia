@@ -64,7 +64,7 @@ export const AppLayout: ParentComponent = (props) => {
 
   return (
     <Show
-      when={!redirecting()}
+      when={!auth.isLoading() && !redirecting()}
       fallback={
         <div class="bg-background grid min-h-screen place-items-center">
           <Spinner class="text-muted-foreground size-6" />

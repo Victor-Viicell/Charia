@@ -1,5 +1,4 @@
-import { useNavigate } from "@solidjs/router";
-import { For } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
 
 import {
   DiscordIcon,
@@ -24,14 +23,16 @@ const PROVIDERS = [
   { id: "github", label: "GitHub", Icon: GitHubIcon },
 ] as const;
 
-/** Provider-only sign-in. Demo build — no real OAuth is performed yet. */
+/** Provider-only sign-in. Redirects to the chosen OAuth provider. */
 export function LoginPage() {
   const auth = useAuth();
-  const navigate = useNavigate();
+  const [error, setError] = createSignal<string | null>(null);
 
   const signIn = (provider: AuthProvider) => {
-    auth.loginWithProvider(provider);
-    navigate("/home", { replace: true });
+    setError(null);
+    void auth.signInWithProvider(provider).catch(() => {
+      setError(`Could not sign in with ${provider}. Is it configured?`);
+    });
   };
 
   return (
@@ -67,8 +68,14 @@ export function LoginPage() {
           </For>
         </div>
 
+        <Show when={error()}>
+          <p class="text-destructive mt-4 text-center text-sm" role="alert">
+            {error()}
+          </p>
+        </Show>
+
         <p class="text-muted-foreground mt-4 text-center text-xs">
-          Demo build — choosing a provider signs you in instantly.
+          You'll be redirected to your provider to authorize.
         </p>
       </CardContent>
 

@@ -1,4 +1,4 @@
-import { For } from "solid-js";
+import { For, Loading, Show, createMemo } from "solid-js";
 
 import { CatalogCard } from "~/components/catalog-card";
 import {
@@ -8,15 +8,24 @@ import {
   PlusIcon,
   SlidersIcon,
 } from "~/components/icons";
-import { PageHeader } from "~/components/page-header";
+import { SectionLabel } from "~/components/section-label";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
-import { getCatalog, type CatalogKind } from "~/lib/catalog";
+import {
+  getCatalog,
+  type CatalogItem,
+  type CatalogKind,
+} from "~/lib/catalog";
+import {
+  fetchBots,
+  fetchLorebooks,
+  type BotSummary,
+  type LorebookSummary,
+} from "~/lib/content";
 
 export interface LibraryPageProps {
   kind: CatalogKind;
   title: string;
-  description: string;
   createHref?: string;
   createLabel?: string;
 }
@@ -26,20 +35,21 @@ export function LibraryPage(props: LibraryPageProps) {
   const items = () => getCatalog(props.kind);
 
   return (
-    <div>
-      <PageHeader title={props.title} description={props.description}>
-        <a
-          href={props.createHref ?? "/create_bot"}
-          class={buttonVariants({ variant: "outline" })}
-        >
-          <PlusIcon class="size-4" />
-          {props.createLabel ?? "Create"}
-        </a>
-      </PageHeader>
-
-      <p class="text-muted-foreground mb-4 text-sm">
-        {items().length} item{items().length === 1 ? "" : "s"}
-      </p>
+    <div class="space-y-4">
+      <SectionLabel title={props.title}>
+        <span class="text-muted-foreground text-sm">
+          {items().length} item{items().length === 1 ? "" : "s"}
+        </span>
+        <Show when={props.createHref}>
+          <a
+            href={props.createHref}
+            class={buttonVariants({ variant: "ghost", size: "sm" })}
+          >
+            <PlusIcon class="size-4" />
+            {props.createLabel ?? "Create"}
+          </a>
+        </Show>
+      </SectionLabel>
 
       <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <For each={items()}>
@@ -51,20 +61,18 @@ export function LibraryPage(props: LibraryPageProps) {
 }
 
 export const MyBotsPage = () => (
-  <LibraryPage
+  <OwnedLibrary
     kind="bots"
     title="My bots"
-    description="Characters you've created or forked."
     createHref="/create_bot"
     createLabel="Create bot"
   />
 );
 
 export const MyLorebooksPage = () => (
-  <LibraryPage
+  <OwnedLibrary
     kind="lorebooks"
     title="My lorebooks"
-    description="Worlds and knowledge bases you maintain."
     createHref="/create_lorebook"
     createLabel="Create lorebook"
   />
@@ -74,11 +82,114 @@ export const MyFavoritesPage = () => (
   <LibraryPage
     kind="bots"
     title="My favorites"
-    description="Everything you've starred for later."
     createHref="/bots"
     createLabel="Find more"
   />
 );
+
+interface OwnedLibraryProps {
+  kind: "bots" | "lorebooks";
+  title: string;
+  createHref: string;
+  createLabel: string;
+}
+
+function botToCard(bot: BotSummary): CatalogItem {
+  return {
+    id: bot.slug,
+    title: bot.name,
+    description: bot.description,
+    byline: bot.byline,
+    tags: bot.tags,
+    languages: ["English"],
+    meta: bot.nsfw ? "NSFW" : bot.visibility === "public" ? "Public" : "Private",
+  };
+}
+
+function lorebookToCard(book: LorebookSummary): CatalogItem {
+  return {
+    id: book.slug,
+    title: book.name,
+    description: book.summary || "No summary yet.",
+    byline: book.byline,
+    tags: book.tags,
+    languages: ["English"],
+    meta: book.visibility === "public" ? "Public" : "Private",
+  };
+}
+
+/** The signed-in user's own bots or lorebooks, loaded from the API. */
+function OwnedLibrary(props: OwnedLibraryProps) {
+  const items = createMemo(async () => {
+    try {
+      return props.kind === "bots"
+        ? (await fetchBots(true)).map(botToCard)
+        : (await fetchLorebooks(true)).map(lorebookToCard);
+    } catch {
+      return [] as CatalogItem[];
+    }
+  });
+
+  return (
+    <Loading fallback={<LibraryLoading />}>
+      <div class="space-y-4">
+        <SectionLabel title={props.title}>
+          <span class="text-muted-foreground text-sm">
+            {items().length} item{items().length === 1 ? "" : "s"}
+          </span>
+          <a
+            href={props.createHref}
+            class={buttonVariants({ variant: "ghost", size: "sm" })}
+          >
+            <PlusIcon class="size-4" />
+            {props.createLabel}
+          </a>
+        </SectionLabel>
+
+        <Show
+          when={items().length > 0}
+          fallback={
+            <Card>
+              <CardContent class="flex flex-col items-center gap-3 py-12 text-center">
+                <span class="bg-muted text-muted-foreground grid size-10 place-items-center rounded-lg">
+                  {props.kind === "bots" ? (
+                    <BotIcon class="size-5" />
+                  ) : (
+                    <BookIcon class="size-5" />
+                  )}
+                </span>
+                <div class="space-y-1">
+                  <p class="font-medium">Nothing here yet</p>
+                  <p class="text-muted-foreground text-sm">
+                    {props.kind === "bots"
+                      ? "Publish your first bot and it will show up here."
+                      : "Publish your first lorebook and it will show up here."}
+                  </p>
+                </div>
+                <a href={props.createHref} class={buttonVariants({ size: "sm" })}>
+                  <PlusIcon class="size-4" />
+                  {props.createLabel}
+                </a>
+              </CardContent>
+            </Card>
+          }
+        >
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <For each={items()}>
+              {(item) => <CatalogCard item={item} kind={props.kind} />}
+            </For>
+          </div>
+        </Show>
+      </div>
+    </Loading>
+  );
+}
+
+function LibraryLoading() {
+  return (
+    <p class="text-muted-foreground py-12 text-center text-sm">Loading…</p>
+  );
+}
 
 const SESSIONS = [
   {
@@ -129,16 +240,13 @@ const SESSIONS = [
 
 export function MySessionsPage() {
   return (
-    <div>
-      <PageHeader
-        title="My sessions"
-        description="Conversations in progress. Jump back in or start fresh."
-      >
-        <a href="/bots" class={buttonVariants({ variant: "outline" })}>
+    <div class="space-y-4">
+      <SectionLabel title="My sessions">
+        <a href="/bots" class={buttonVariants({ variant: "ghost", size: "sm" })}>
           <PlusIcon class="size-4" />
           Start a session
         </a>
-      </PageHeader>
+      </SectionLabel>
 
       <div class="space-y-3">
         <For each={SESSIONS}>

@@ -4,3 +4,9 @@ dist
 
 # Local environment secrets
 .env*.local
+
+# Local databases (embedded Turso / SQLite)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm

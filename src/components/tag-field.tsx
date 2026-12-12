@@ -39,6 +39,8 @@ export interface TagFieldProps {
   icon?: (props: IconProps) => JSX.Element;
   /** Helper text rendered under the field. */
   description?: string;
+  /** Validation message rendered under the field. */
+  error?: string;
   /** Placeholder shown in the empty input. */
   placeholder?: string;
   /** Input id, used to associate the visible label. */
@@ -208,6 +210,11 @@ export function TagField(props: TagFieldProps) {
 
       <Show when={props.description}>
         <p class="text-muted-foreground text-xs">{props.description}</p>
+      </Show>
+      <Show when={props.error}>
+        <p class="text-destructive text-sm" role="alert">
+          {props.error}
+        </p>
       </Show>
     </div>
   );

@@ -1,5 +1,5 @@
 import { useParams } from "@solidjs/router";
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Loading, Show, createMemo, createSignal } from "solid-js";
 import { type JSX } from "@solidjs/web";
 
 import { CatalogCard } from "~/components/catalog-card";
@@ -30,8 +30,15 @@ import {
   CATALOG_META,
   findCatalogItem,
   getCatalog,
+  type CatalogItem,
   type CatalogKind,
 } from "~/lib/catalog";
+import {
+  fetchBot,
+  fetchLorebook,
+  type BotRecord,
+  type LorebookRecord,
+} from "~/lib/content";
 import { cn } from "~/lib/utils";
 
 const DETAIL_BASE: Record<CatalogKind, string> = {
@@ -65,12 +72,16 @@ const ACTION_HREF: Record<CatalogKind, string> = {
 export interface EntityDetailProps {
   kind: CatalogKind;
   id: string;
+  /** A preloaded item (e.g. from the content API); falls back to the catalog. */
+  item?: CatalogItem;
 }
 
 /** Shared detail layout for every catalog entity. */
 export function EntityDetail(props: EntityDetailProps) {
   const meta = () => CATALOG_META[props.kind];
-  const item = createMemo(() => findCatalogItem(props.kind, props.id));
+  const item = createMemo(
+    () => props.item ?? findCatalogItem(props.kind, props.id),
+  );
   const [favorited, setFavorited] = createSignal(false);
   const KindIcon = KIND_ICON[props.kind];
 
@@ -306,12 +317,100 @@ export function EntityDetail(props: EntityDetailProps) {
 
 export function BotDetailPage() {
   const params = useParams();
-  return <EntityDetail kind="bots" id={params.bot_id ?? ""} />;
+  const item = createMemo(async () => {
+    try {
+      return botToItem(await fetchBot(params.bot_id ?? ""));
+    } catch {
+      return findCatalogItem("bots", params.bot_id ?? "");
+    }
+  });
+
+  return (
+    <Loading fallback={<DetailLoading />}>
+      <Show
+        when={item()}
+        fallback={
+          <NotFoundPanel
+            title="Bot not found"
+            description="We couldn't find that bot. It may have been renamed or removed."
+            backHref="/bots"
+            backLabel="Back to Bots"
+          />
+        }
+      >
+        {(resolved) => (
+          <EntityDetail kind="bots" id={params.bot_id ?? ""} item={resolved()} />
+        )}
+      </Show>
+    </Loading>
+  );
 }
 
 export function LorebookDetailPage() {
   const params = useParams();
-  return <EntityDetail kind="lorebooks" id={params.lorebook_id ?? ""} />;
+  const item = createMemo(async () => {
+    try {
+      return lorebookToItem(await fetchLorebook(params.lorebook_id ?? ""));
+    } catch {
+      return findCatalogItem("lorebooks", params.lorebook_id ?? "");
+    }
+  });
+
+  return (
+    <Loading fallback={<DetailLoading />}>
+      <Show
+        when={item()}
+        fallback={
+          <NotFoundPanel
+            title="Lorebook not found"
+            description="We couldn't find that lorebook. It may have been renamed or removed."
+            backHref="/lorebooks"
+            backLabel="Back to Lorebooks"
+          />
+        }
+      >
+        {(resolved) => (
+          <EntityDetail
+            kind="lorebooks"
+            id={params.lorebook_id ?? ""}
+            item={resolved()}
+          />
+        )}
+      </Show>
+    </Loading>
+  );
+}
+
+/** Map a stored bot onto the card/detail `CatalogItem` shape. */
+function botToItem(bot: BotRecord): CatalogItem {
+  return {
+    id: bot.slug,
+    title: bot.name,
+    description: bot.description,
+    byline: bot.byline,
+    tags: bot.tags,
+    languages: ["English"],
+    meta: bot.nsfw ? "NSFW" : "New",
+  };
+}
+
+/** Map a stored lorebook onto the `CatalogItem` shape. */
+function lorebookToItem(book: LorebookRecord): CatalogItem {
+  return {
+    id: book.slug,
+    title: book.name,
+    description: book.summary || book.body.slice(0, 160),
+    byline: book.byline,
+    tags: book.tags,
+    languages: ["English"],
+    meta: "New",
+  };
+}
+
+function DetailLoading() {
+  return (
+    <p class="text-muted-foreground py-12 text-center text-sm">Loading…</p>
+  );
 }
 
 export function UserDetailPage() {

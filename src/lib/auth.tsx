@@ -3,127 +3,114 @@ import {
   createMemo,
   createSignal,
   useContext,
-  type Accessor,
   type ParentComponent,
 } from "solid-js";
 
-import { authUserSchema, type AuthUser } from "~/lib/schemas";
+import { authClient } from "./auth-client";
+import type { AuthUser, Plan } from "./schemas";
 
-export type { AuthUser, Plan } from "~/lib/schemas";
+export type { Plan } from "./schemas";
 
 /** Social providers offered on the sign-in screen. */
 export type AuthProvider = "google" | "discord" | "github";
 
-export interface AuthContextValue {
-  user: Accessor<AuthUser | null>;
-  isAuthenticated: Accessor<boolean>;
-  /** Mock sign-in used until a real backend exists. */
-  login: (username: string) => AuthUser;
-  /** Mock provider sign-in used until a real backend exists. */
-  loginWithProvider: (provider: AuthProvider) => AuthUser;
-  logout: () => void;
-  /** Merge a profile patch into the signed-in user and persist it. */
-  updateProfile: (patch: Partial<Omit<AuthUser, "username">>) => void;
+/** The subset of Better Auth's user record this app reads. */
+interface SessionUser {
+  id: string;
+  name: string;
+  email: string;
+  createdAt: Date | string;
+  plan?: string | null;
 }
 
-export const AUTH_STORAGE_KEY = "charia-auth";
+interface SessionData {
+  user: SessionUser;
+}
+
+export interface AuthContextValue {
+  user: () => AuthUser | null;
+  isAuthenticated: () => boolean;
+  /** True while the initial session request is in flight. */
+  isLoading: () => boolean;
+  /** Starts the OAuth redirect for a provider. */
+  signInWithProvider: (provider: AuthProvider) => Promise<void>;
+  logout: () => void;
+  updateProfile: (
+    patch: Partial<Pick<AuthUser, "displayName" | "plan">>,
+  ) => void;
+}
 
 const AuthContext = createContext<AuthContextValue>();
 
-function storage(): Storage | undefined {
-  if (typeof window === "undefined") return undefined;
-  try {
-    return window.localStorage;
-  } catch {
-    return undefined;
-  }
+function toPlan(value: unknown): Plan {
+  return value === "plus" || value === "pro" ? value : "free";
 }
 
-function readStoredUser(): AuthUser | null {
-  try {
-    const raw = storage()?.getItem(AUTH_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = authUserSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
-}
-
-function persistUser(user: AuthUser | null): void {
-  try {
-    if (user) storage()?.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
-    else storage()?.removeItem(AUTH_STORAGE_KEY);
-  } catch {
-    // Persistence is best-effort (private browsing / disabled storage).
-  }
-}
-
-export function createUserFromUsername(username: string): AuthUser {
-  const handle = username.trim().replace(/^@/, "") || "guest";
-  const displayName = handle
-    .split(/[-_.]/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-
+/** Map Better Auth's user onto the app's existing profile shape. */
+function toAuthUser(user: SessionUser): AuthUser {
+  const email = user.email.toLowerCase();
+  const handle = email.split("@")[0] || "guest";
   return {
-    username: handle.toLowerCase(),
-    displayName: displayName || "Guest",
-    email: `${handle.toLowerCase()}@charia.com`,
-    plan: "free",
-    joinedAt: new Date().toISOString(),
+    username: handle,
+    displayName: user.name || handle,
+    email,
+    plan: toPlan(user.plan),
+    joinedAt: new Date(user.createdAt).toISOString(),
   };
 }
 
-const PROVIDER_PROFILES: Record<
-  AuthProvider,
-  { username: string; displayName: string }
-> = {
-  google: { username: "google-user", displayName: "Google User" },
-  discord: { username: "discord-user", displayName: "Discord User" },
-  github: { username: "github-user", displayName: "GitHub User" },
-};
-
-export function createUserFromProvider(provider: AuthProvider): AuthUser {
-  const profile = PROVIDER_PROFILES[provider];
-  return {
-    username: profile.username,
-    displayName: profile.displayName,
-    email: `${profile.username}@charia.com`,
-    plan: "free",
-    joinedAt: new Date().toISOString(),
-  };
-}
-
+/**
+ * Wraps Better Auth's vanilla client in the app's context API so pages keep
+ * using `useAuth()` unchanged. We track the session in a signal because the
+ * Solid adapter is not compatible with Solid 2.
+ */
 export const AuthProvider: ParentComponent = (props) => {
-  const [user, setUser] = createSignal<AuthUser | null>(readStoredUser());
+  const [session, setSession] = createSignal<SessionData | null>(null);
+  const [isPending, setIsPending] = createSignal(true);
+
+  const refresh = async () => {
+    try {
+      const result = await authClient.getSession();
+      setSession((result.data as SessionData | null) ?? null);
+    } catch {
+      setSession(null);
+    } finally {
+      setIsPending(false);
+    }
+  };
+
+  // Initial session load. This runs once when the provider is created.
+  void refresh();
+
+  const user = createMemo(() => {
+    const current = session()?.user;
+    return current ? toAuthUser(current) : null;
+  });
 
   const value: AuthContextValue = {
     user,
-    isAuthenticated: createMemo(() => user() !== null),
-    login: (username) => {
-      const next = createUserFromUsername(username);
-      setUser(next);
-      persistUser(next);
-      return next;
-    },
-    loginWithProvider: (provider) => {
-      const next = createUserFromProvider(provider);
-      setUser(next);
-      persistUser(next);
-      return next;
+    isAuthenticated: () => user() !== null,
+    isLoading: () => isPending(),
+    signInWithProvider: async (provider) => {
+      await authClient.signIn.social({ provider });
     },
     logout: () => {
-      setUser(null);
-      persistUser(null);
+      void (async () => {
+        await authClient.signOut();
+        await refresh();
+      })();
     },
     updateProfile: (patch) => {
-      const current = user();
-      if (!current) return;
-      const next = { ...current, ...patch };
-      setUser(next);
-      persistUser(next);
+      const payload: { name?: string; plan?: string } = {};
+      if (patch.displayName !== undefined) payload.name = patch.displayName;
+      if (patch.plan !== undefined) payload.plan = patch.plan;
+      if (Object.keys(payload).length === 0) return;
+      void (async () => {
+        await authClient.updateUser(
+          payload as Parameters<typeof authClient.updateUser>[0],
+        );
+        await refresh();
+      })();
     },
   };
 

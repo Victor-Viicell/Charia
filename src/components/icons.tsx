@@ -223,6 +223,13 @@ export const ChevronDownIcon = (props: IconProps) => (
   </Svg>
 );
 
+export const EyeIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+    <circle cx="12" cy="12" r="3" />
+  </Svg>
+);
+
 export const ArrowUpIcon = (props: IconProps) => (
   <Svg {...props}>
     <path d="m5 12 7-7 7 7" />
@@ -245,6 +252,16 @@ export const LanguagesIcon = (props: IconProps) => (
     <path d="M7 2h1" />
     <path d="m22 22-5-10-5 10" />
     <path d="M14 18h6" />
+  </Svg>
+);
+
+export const TrashIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="M3 6h18" />
+    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+    <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+    <line x1="10" x2="10" y1="11" y2="17" />
+    <line x1="14" x2="14" y1="11" y2="17" />
   </Svg>
 );
 

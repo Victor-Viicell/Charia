@@ -1,7 +1,6 @@
 import { defineConfig } from "vite";
 import solid from "@solidjs/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
-// @ts-expect-error type error without @types/node package
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
 
@@ -29,6 +28,14 @@ export default defineConfig(() => ({
     watch: {
       // 3. tell Vite to ignore watching `src-tauri`
       ignored: ["**/src-tauri/**"],
+    },
+    // Local API (Better Auth + UploadThing) runs on :3001 via `bun run dev:api`.
+    // Keeping it behind this origin means cookies work as they do on Vercel.
+    proxy: {
+      "/api": {
+        target: "http://localhost:3001",
+        changeOrigin: false,
+      },
     },
   },
 }));

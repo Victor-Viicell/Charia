@@ -3,14 +3,14 @@ import { For, Show, createMemo, createSignal } from "solid-js";
 import { CatalogCard } from "~/components/catalog-card";
 import {
   ArrowRightIcon,
-  ChevronRightIcon,
   MessageIcon,
 } from "~/components/icons";
 import { SortSelect, type SortDirection } from "~/components/sort-select";
-import { Button, buttonVariants } from "~/components/ui/button";
+import { SectionLabel } from "~/components/section-label";
+import { Pagination } from "~/components/pagination";
+import { buttonVariants } from "~/components/ui/button";
 import { useAuth } from "~/lib/auth";
 import { CATALOG, type CatalogItem } from "~/lib/catalog";
-import { cn } from "~/lib/utils";
 import { LandingPage } from "~/pages/landing";
 
 const SESSIONS = [
@@ -85,15 +85,14 @@ export function HomeContent() {
   return (
     <div class="space-y-8">
       <section class="space-y-3">
-        <div class="flex items-center justify-between gap-4">
-          <h2 class="font-semibold tracking-tight">Continue</h2>
+        <SectionLabel title="Continue">
           <a
             href="/my_sessions"
-            class={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-muted-foreground")}
+            class={buttonVariants({ variant: "ghost", size: "sm" })}
           >
             All sessions
           </a>
-        </div>
+        </SectionLabel>
         <div class="space-y-2">
           <For each={SESSIONS.slice(0, 3)}>
             {(session) => (
@@ -123,7 +122,7 @@ export function HomeContent() {
       </section>
 
       <section class="space-y-4">
-        <h2 class="font-semibold tracking-tight">Discover bots</h2>
+        <SectionLabel title="Discover bots" />
 
         <SortSelect
           options={FEED_OPTIONS}
@@ -139,32 +138,11 @@ export function HomeContent() {
           </For>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-          <p class="text-muted-foreground text-sm">
-            Page <span class="text-foreground font-medium">{page()}</span> of{" "}
-            {pageCount()}
-          </p>
-          <div class="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page() === 1}
-              onClick={() => setPage((current) => Math.max(1, current - 1))}
-            >
-              <ChevronRightIcon class="size-4 rotate-180" />
-              Previous
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page() === pageCount()}
-              onClick={() => setPage((current) => Math.min(pageCount(), current + 1))}
-            >
-              Next
-              <ChevronRightIcon class="size-4" />
-            </Button>
-          </div>
-        </div>
+        <Pagination
+          page={page()}
+          pageCount={pageCount()}
+          onPageChange={setPage}
+        />
       </section>
     </div>
   );

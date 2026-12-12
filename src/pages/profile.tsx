@@ -1,5 +1,6 @@
 import { Show, createEffect, createSignal } from "solid-js";
 
+import { LabeledField } from "~/components/form-field";
 import { getInitials } from "~/components/layout/app-shell";
 import {
   BookIcon,
@@ -20,7 +21,10 @@ import {
   CardTitle,
 } from "~/components/ui/card";
 import { Input } from "~/components/ui/input";
+import { Textarea } from "~/components/ui/textarea";
 import { useAuth } from "~/lib/auth";
+import { createFormErrors } from "~/lib/forms";
+import { fieldErrors, profileFormSchema } from "~/lib/schemas";
 
 const PROFILE_STATS = [
   { label: "Bots", value: "12", href: "/my_bots", icon: BotIcon },
@@ -49,10 +53,20 @@ export function ProfilePage() {
     "Worldbuilder, occasional villain, chronic rewriter of prologues.",
   );
   const [saved, setSaved] = createSignal(false);
+  const { errors, setErrors, clear } = createFormErrors();
 
   const save = (event: SubmitEvent) => {
     event.preventDefault();
-    auth.updateProfile({ displayName: displayName().trim() || "Guest" });
+    const parsed = profileFormSchema.safeParse({
+      displayName: displayName(),
+      bio: bio(),
+    });
+    if (!parsed.success) {
+      setErrors(fieldErrors(parsed.error));
+      return;
+    }
+    setErrors({});
+    auth.updateProfile({ displayName: parsed.data.displayName });
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   };
@@ -107,40 +121,46 @@ export function ProfilePage() {
           </CardHeader>
           <CardContent>
             <form onSubmit={save} class="space-y-4">
-              <div class="space-y-1.5">
-                <label for="profile-name" class="text-sm font-medium">
-                  Display name
-                </label>
+              <LabeledField
+                id="profile-name"
+                label="Display name"
+                error={errors().displayName}
+              >
                 <Input
                   id="profile-name"
                   value={displayName()}
-                  onValueChange={(value) => setDisplayName(value)}
+                  aria-invalid={errors().displayName ? "true" : undefined}
+                  onValueChange={(value) => {
+                    setDisplayName(value);
+                    clear("displayName");
+                  }}
                 />
-              </div>
+              </LabeledField>
 
-              <div class="space-y-1.5">
-                <label for="profile-username" class="text-sm font-medium">
-                  Username
-                </label>
+              <LabeledField id="profile-username" label="Username">
                 <Input
                   id="profile-username"
                   value={auth.user()?.username ?? ""}
                   disabled
                 />
-              </div>
+              </LabeledField>
 
-              <div class="space-y-1.5">
-                <label for="profile-bio" class="text-sm font-medium">
-                  Bio
-                </label>
-                <textarea
+              <LabeledField
+                id="profile-bio"
+                label="Bio"
+                error={errors().bio}
+              >
+                <Textarea
                   id="profile-bio"
                   value={bio()}
-                  onInput={(event) => setBio(event.currentTarget.value)}
+                  aria-invalid={errors().bio ? "true" : undefined}
+                  onInput={(event) => {
+                    setBio(event.currentTarget.value);
+                    clear("bio");
+                  }}
                   rows={3}
-                  class="border-input bg-transparent placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-lg border px-3 py-2 text-sm outline-none focus-visible:ring-3 dark:bg-input/30"
                 />
-              </div>
+              </LabeledField>
 
               <div class="flex items-center gap-3">
                 <Button type="submit">Save changes</Button>

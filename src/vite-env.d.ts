@@ -3,6 +3,10 @@
 interface ImportMetaEnv {
   readonly VITE_SUPABASE_URL: string;
   readonly VITE_SUPABASE_PUBLISHABLE_KEY: string;
+  /** Optional absolute UploadThing endpoint, e.g. for the Tauri build. */
+  readonly VITE_UPLOADTHING_URL?: string;
+  /** Optional absolute Better Auth origin, e.g. for the Tauri build. */
+  readonly VITE_AUTH_URL?: string;
 }
 
 interface ImportMeta {
