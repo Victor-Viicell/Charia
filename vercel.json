@@ -7,7 +7,7 @@
   "cleanUrls": true,
   "functions": {
     "api/**/*.ts": {
-      "includeFiles": ["node_modules/@libsql/**", "node_modules/libsql/**"]
+      "includeFiles": "node_modules/@libsql/**"
     }
   },
   "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }]
