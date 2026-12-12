@@ -4,7 +4,7 @@ import {
 } from "@tursodatabase/serverless";
 
 /**
- * Turso Cloud connection for server-side code (Vercel Functions, edge runtimes).
+ * Turso Cloud connection for server-side code (Vercel Functions).
  *
  * The serverless driver is fetch-only, so it runs wherever `fetch` exists.
  * Never import this from client code: it reads server secrets that must not

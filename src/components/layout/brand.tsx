@@ -11,6 +11,16 @@ export interface BrandProps {
   showName?: boolean;
 }
 
+/** The full identity: the mark and the wordmark, inked for the active theme. */
+export function Wordmark(props: { class?: string }) {
+  return (
+    <span role="img" aria-label="Charia" class={cn("inline-flex items-center", props.class)}>
+      <img src={wordmarkOnLightUrl} alt="" class="h-full w-auto dark:hidden" />
+      <img src={wordmarkOnDarkUrl} alt="" class="hidden h-full w-auto dark:block" />
+    </span>
+  );
+}
+
 /**
  * Wordmark that always links to the site root.
  *
@@ -30,8 +40,7 @@ export function Brand(props: BrandProps) {
         class="size-9 shrink-0 transition-transform group-hover:scale-105"
       />
       <Show when={props.showName !== false}>
-        <img src={wordmarkOnLightUrl} alt="" class="h-5 w-auto dark:hidden" />
-        <img src={wordmarkOnDarkUrl} alt="" class="hidden h-5 w-auto dark:block" />
+        <Wordmark class="h-5" />
       </Show>
     </a>
   );

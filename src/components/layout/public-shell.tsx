@@ -62,6 +62,11 @@ export const PublicShell: ParentComponent<PublicShellProps> = (props) => (
             Get started
           </a>
           </Show>
+          <Show when={props.noNav}>
+            <a href="/login" class={buttonVariants({ size: "sm" })}>
+              Sign in
+            </a>
+          </Show>
         </div>
       </div>
 

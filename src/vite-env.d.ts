@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly VITE_UPLOADTHING_URL?: string;
   /** Optional absolute Better Auth origin, e.g. for the Tauri build. */
   readonly VITE_AUTH_URL?: string;
+  /** Where the Android APK is hosted; defaults to `/charia-android.apk`. */
+  readonly VITE_ANDROID_APK_URL?: string;
 }
 
 interface ImportMeta {

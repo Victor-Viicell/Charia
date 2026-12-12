@@ -45,25 +45,25 @@ const server = Bun.serve({
       return auth.handler(await rewrite(request));
     }
     if (pathname === "/api/uploadthing") {
-      return uploadthingHandler(await rewrite(request));
+      return uploadthingHandler.fetch(await rewrite(request));
     }
     if (pathname === "/api/uploads/delete") {
-      return uploadDelete(await rewrite(request));
+      return uploadDelete.fetch(await rewrite(request));
     }
     if (pathname === "/api/bots") {
-      return botsCollection(await rewrite(request));
+      return botsCollection.fetch(await rewrite(request));
     }
     if (pathname.startsWith("/api/bots/")) {
-      return botItem(await rewrite(request));
+      return botItem.fetch(await rewrite(request));
     }
     if (pathname === "/api/lorebooks") {
-      return lorebooksCollection(await rewrite(request));
+      return lorebooksCollection.fetch(await rewrite(request));
     }
     if (pathname.startsWith("/api/lorebooks/")) {
-      return lorebookItem(await rewrite(request));
+      return lorebookItem.fetch(await rewrite(request));
     }
     if (pathname === "/api/tags") {
-      return tagsCollection(await rewrite(request));
+      return tagsCollection.fetch(await rewrite(request));
     }
     return new Response("Not found", { status: 404 });
   },
