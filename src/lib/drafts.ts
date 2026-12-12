@@ -1,0 +1,101 @@
+import type { Visibility } from "./schemas";
+
+/**
+ * Tiny IndexedDB wrapper used to persist the in-progress bot form (including
+ * the locally-resized avatar `File`) between visits. Nothing here touches the
+ * network — the file only leaves the browser when the user publishes.
+ */
+
+const DB_NAME = "charia";
+const STORE = "drafts";
+const VERSION = 1;
+const BOT_KEY = "bot";
+
+export interface BotDraftFields {
+  name: string;
+  tagline: string;
+  creatorNote: string;
+  inChatName: string;
+  tags: string[];
+  visibility: Visibility;
+  anonymous: boolean;
+  nsfw: boolean;
+  description: string;
+  templateId: string;
+  scenario: string;
+  greetings: { id: string; text: string; label: string }[];
+  defaultGreetingId: string;
+  behavior: Record<string, string>;
+  customInstruction: string;
+}
+
+export interface BotDraft {
+  fields: BotDraftFields;
+  /** The resized WebP, kept locally until publish. */
+  avatar: File | null;
+  updatedAt: number;
+}
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") {
+      reject(new Error("IndexedDB is not available."));
+      return;
+    }
+    const request = indexedDB.open(DB_NAME, VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () =>
+      reject(request.error ?? new Error("Could not open IndexedDB."));
+  });
+}
+
+function run<T>(
+  mode: IDBTransactionMode,
+  op: (store: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
+  return openDb().then(
+    (db) =>
+      new Promise<T>((resolve, reject) => {
+        const tx = db.transaction(STORE, mode);
+        const request = op(tx.objectStore(STORE));
+        let result: T;
+        request.onsuccess = () => {
+          result = request.result;
+        };
+        tx.oncomplete = () => {
+          db.close();
+          resolve(result);
+        };
+        tx.onerror = () => {
+          db.close();
+          reject(tx.error ?? new Error("IndexedDB transaction failed."));
+        };
+        tx.onabort = () => {
+          db.close();
+          reject(tx.error ?? new Error("IndexedDB transaction aborted."));
+        };
+      }),
+  );
+}
+
+export async function saveBotDraft(
+  draft: Pick<BotDraft, "fields" | "avatar">,
+): Promise<void> {
+  const record: BotDraft = { ...draft, updatedAt: Date.now() };
+  await run("readwrite", (store) => store.put(record, BOT_KEY));
+}
+
+export async function loadBotDraft(): Promise<BotDraft | null> {
+  const record = await run<BotDraft | undefined>("readonly", (store) =>
+    store.get(BOT_KEY),
+  );
+  return record ?? null;
+}
+
+export async function clearBotDraft(): Promise<void> {
+  await run("readwrite", (store) => store.delete(BOT_KEY));
+}

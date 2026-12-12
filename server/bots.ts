@@ -1,0 +1,207 @@
+import { desc, eq, and } from "drizzle-orm";
+import { z } from "zod";
+
+import { buildSystemPrompt } from "../src/lib/behavior";
+import { botFormSchema } from "../src/lib/schemas";
+import { auth } from "./auth";
+import { db } from "./db/drizzle";
+import { bots, user, type BotRow } from "./db/schema";
+import { json, readJson } from "./http";
+import { utapi } from "./uploadthing";
+
+type BotSummary = {
+  id: string;
+  slug: string;
+  name: string;
+  tagline: string;
+  description: string;
+  tags: string[];
+  visibility: string;
+  nsfw: boolean;
+  avatarUrl: string | null;
+  byline: string;
+  createdAt: number;
+};
+
+/** URL-safe slug, falling back to `untitled` for empty input. */
+function slugify(value: string): string {
+  return (
+    value
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "untitled"
+  );
+}
+
+/** Return `base`, or `base-2`, `base-3`, … until it is unused. */
+async function uniqueSlug(base: string): Promise<string> {
+  let candidate = base;
+  let suffix = 1;
+  for (;;) {
+    const [existing] = await db
+      .select({ id: bots.id })
+      .from(bots)
+      .where(eq(bots.slug, candidate))
+      .limit(1);
+    if (!existing) return candidate;
+    suffix += 1;
+    candidate = `${base}-${suffix}`;
+  }
+}
+
+function toSummary(row: BotRow, ownerName: string | null): BotSummary {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    tagline: row.tagline,
+    description: row.description,
+    tags: row.tags ?? [],
+    visibility: row.visibility,
+    nsfw: row.nsfw,
+    avatarUrl: row.avatarUrl,
+    byline: row.anonymous ? "Anonymous" : `@${ownerName ?? "creator"}`,
+    createdAt: row.createdAt.getTime(),
+  };
+}
+
+async function currentUserId(request: Request): Promise<string | null> {
+  const session = await auth.api.getSession({ headers: request.headers });
+  return session?.user?.id ?? null;
+}
+
+/** `GET /api/bots` (public feed) and `?mine=1` (the caller's bots). */
+export async function listBots(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const mine = url.searchParams.get("mine") === "1";
+
+  const ownerId = mine ? await currentUserId(request) : null;
+  if (mine && !ownerId) {
+    return json({ error: "Sign in to view your bots." }, 401);
+  }
+
+  const rows = await db
+    .select({ bot: bots, ownerName: user.name })
+    .from(bots)
+    .leftJoin(user, eq(bots.ownerId, user.id))
+    .where(
+      mine ? eq(bots.ownerId, ownerId!) : eq(bots.visibility, "public"),
+    )
+    .orderBy(desc(bots.createdAt))
+    .limit(100);
+
+  return json({ bots: rows.map((row) => toSummary(row.bot, row.ownerName)) });
+}
+
+/** `GET /api/bots/:slug` — full bot record. */
+export async function getBot(request: Request, slug: string): Promise<Response> {
+  const [row] = await db
+    .select({ bot: bots, ownerName: user.name })
+    .from(bots)
+    .leftJoin(user, eq(bots.ownerId, user.id))
+    .where(eq(bots.slug, slug))
+    .limit(1);
+
+  if (!row) return json({ error: "Bot not found." }, 404);
+
+  // Only private bots are hidden from other users; unlisted ones stay
+  // reachable by direct link.
+  if (row.bot.visibility === "private") {
+    const ownerId = await currentUserId(request);
+    if (ownerId !== row.bot.ownerId) {
+      return json({ error: "Bot not found." }, 404);
+    }
+  }
+
+  return json({
+    bot: {
+      ...row.bot,
+      byline: row.bot.anonymous ? "Anonymous" : `@${row.ownerName ?? "creator"}`,
+    },
+  });
+}
+
+/** `POST /api/bots` — create a bot for the signed-in user. */
+export async function createBot(request: Request): Promise<Response> {
+  const ownerId = await currentUserId(request);
+  if (!ownerId) {
+    return json({ error: "Sign in to publish a bot." }, 401);
+  }
+
+  const raw = await readJson(request);
+  const parsed = botFormSchema.safeParse(raw);
+  if (!parsed.success) {
+    return json({ error: "Invalid bot.", issues: parsed.error.issues }, 400);
+  }
+  const data = parsed.data;
+
+  // `avatarUrl` and `avatarKey` are not part of the core form schema; validate
+  // them separately. The key lets us delete the file if creation fails.
+  const avatarUrlResult = z.url().nullish().safeParse(
+    (raw as { avatarUrl?: unknown } | undefined)?.avatarUrl,
+  );
+  const avatarUrl = avatarUrlResult.success
+    ? (avatarUrlResult.data ?? null)
+    : null;
+  const avatarKeyResult = z.string().min(1).max(512).nullish().safeParse(
+    (raw as { avatarKey?: unknown } | undefined)?.avatarKey,
+  );
+  const avatarKey = avatarKeyResult.success
+    ? (avatarKeyResult.data ?? null)
+    : null;
+
+  const slug = await uniqueSlug(slugify(data.name));
+  const now = new Date();
+  const id = crypto.randomUUID();
+
+  try {
+    await db.insert(bots).values({
+      id,
+      slug,
+      ownerId,
+      name: data.name,
+      tagline: data.tagline,
+      creatorNote: data.creatorNote,
+      inChatName: data.inChatName,
+      avatarUrl,
+      avatarKey,
+      tags: data.tags,
+      visibility: data.visibility,
+      anonymous: data.anonymous,
+      nsfw: data.nsfw,
+      description: data.description,
+      scenario: data.scenario,
+      greetings: data.greetings,
+      defaultGreeting: data.defaultGreeting,
+      behavior: data.behavior,
+      customInstruction: data.customInstruction,
+      systemPrompt: buildSystemPrompt({
+        description: data.description,
+        scenario: data.scenario,
+        behavior: data.behavior,
+        customInstruction: data.customInstruction,
+      }),
+      createdAt: now,
+      updatedAt: now,
+    });
+  } catch {
+    // Don't leave an orphaned upload behind when the insert fails.
+    if (avatarKey) {
+      await utapi.deleteFiles(avatarKey).catch(() => undefined);
+    }
+    return json({ error: "Could not save the bot. Please try again." }, 500);
+  }
+
+  const [row] = await db
+    .select({ bot: bots, ownerName: user.name })
+    .from(bots)
+    .leftJoin(user, eq(bots.ownerId, user.id))
+    .where(and(eq(bots.id, id), eq(bots.ownerId, ownerId)))
+    .limit(1);
+
+  return json(
+    { bot: { ...row.bot, byline: `@${row.ownerName ?? "creator"}` } },
+    201,
+  );
+}
