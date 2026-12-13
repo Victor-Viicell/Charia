@@ -1,7 +1,7 @@
 import { createUploadthing, UploadThingError, UTApi } from "uploadthing/server";
 import type { FileRouter } from "uploadthing/server";
 
-import { auth } from "./auth";
+import { auth } from "./auth.js";
 
 const f = createUploadthing();
 

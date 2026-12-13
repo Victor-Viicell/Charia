@@ -1,4 +1,4 @@
-import { getDb } from "./client";
+import { getDb } from "./client.js";
 
 // Read-only check so running this never mutates the cloud database.
 const row = await getDb().get("select 1 as ok");

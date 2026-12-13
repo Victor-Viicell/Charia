@@ -1,11 +1,11 @@
 import { sql } from "drizzle-orm";
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-import { user } from "./auth-schema";
+import { user } from "./auth-schema.js";
 
 // Re-export the Better Auth tables so `drizzle-kit` sees the whole schema from
 // one entry point (`drizzle.config.ts` points here).
-export * from "./auth-schema";
+export * from "./auth-schema.js";
 
 /** One opening message stored with a bot. */
 export interface GreetingRow {

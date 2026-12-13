@@ -1,13 +1,13 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { lorebookFormSchema } from "../src/lib/schemas";
-import { formatTag } from "../src/lib/tag-format";
-import { auth } from "./auth";
-import { db } from "./db/drizzle";
-import { lorebooks, user, type LorebookRow } from "./db/schema";
-import { json, readJson } from "./http";
-import { utapi } from "./uploadthing";
+import { lorebookFormSchema } from "../src/lib/schemas.js";
+import { formatTag } from "../src/lib/tag-format.js";
+import { auth } from "./auth.js";
+import { db } from "./db/drizzle.js";
+import { lorebooks, user, type LorebookRow } from "./db/schema.js";
+import { json, readJson } from "./http.js";
+import { utapi } from "./uploadthing.js";
 
 type LorebookSummary = {
   id: string;

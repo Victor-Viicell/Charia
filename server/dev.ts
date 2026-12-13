@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 
-import { handleApi } from "./router";
+import { handleApi } from "./router.js";
 
 /**
  * Local API server for development. Vite proxies `/api` here (see

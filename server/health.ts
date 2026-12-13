@@ -64,7 +64,7 @@ export async function handleHealth(): Promise<Response> {
   try {
     const [{ sql: tag }, { db }] = await Promise.all([
       import("drizzle-orm"),
-      import("./db/drizzle"),
+      import("./db/drizzle.js"),
     ]);
     await db.run(tag`select 1`);
     result.database = "ok";

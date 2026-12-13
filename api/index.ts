@@ -1,4 +1,4 @@
-import { handleApi } from "../server/router";
+import { handleApi } from "../server/router.js";
 
 /**
  * The single Vercel Function for the whole API. Vercel only registers static

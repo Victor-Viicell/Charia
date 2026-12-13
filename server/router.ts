@@ -1,4 +1,4 @@
-import { json } from "./http";
+import { json } from "./http.js";
 
 /**
  * Routes every `/api/*` request that reaches `api/index.ts`.
@@ -57,7 +57,7 @@ async function uploadthing(request: Request): Promise<Response> {
   if (!uploadthingHandler) {
     const [{ createRouteHandler }, { uploadRouter }] = await Promise.all([
       import("uploadthing/server"),
-      import("./uploadthing"),
+      import("./uploadthing.js"),
     ]);
     uploadthingHandler = createRouteHandler({ router: uploadRouter });
   }
@@ -68,9 +68,9 @@ async function deleteUpload(request: Request): Promise<Response> {
   if (request.method !== "POST") return methodNotAllowed();
 
   const [{ auth }, { readJson }, { utapi }] = await Promise.all([
-    import("./auth"),
-    import("./http"),
-    import("./uploadthing"),
+    import("./auth.js"),
+    import("./http.js"),
+    import("./uploadthing.js"),
   ]);
 
   const session = await auth.api.getSession({ headers: request.headers });
@@ -95,12 +95,12 @@ async function dispatch(request: Request): Promise<Response> {
   const path = new URL(req.url).pathname;
 
   if (path === "/api/health") {
-    const { handleHealth } = await import("./health");
+    const { handleHealth } = await import("./health.js");
     return handleHealth();
   }
 
   if (path === "/api/auth" || path.startsWith("/api/auth/")) {
-    const { handleAuth } = await import("./auth-route");
+    const { handleAuth } = await import("./auth-route.js");
     return handleAuth(req);
   }
 
@@ -109,12 +109,12 @@ async function dispatch(request: Request): Promise<Response> {
 
   if (path === "/api/tags") {
     if (req.method !== "GET") return methodNotAllowed();
-    const { listTags } = await import("./tags");
+    const { listTags } = await import("./tags.js");
     return listTags();
   }
 
   if (path === "/api/bots") {
-    const { createBot, listBots } = await import("./bots");
+    const { createBot, listBots } = await import("./bots.js");
     if (req.method === "POST") return createBot(req);
     if (req.method === "GET") return listBots(req);
     return methodNotAllowed();
@@ -124,12 +124,12 @@ async function dispatch(request: Request): Promise<Response> {
     if (req.method !== "GET") return methodNotAllowed();
     const slug = decodeURIComponent(path.slice("/api/bots/".length));
     if (!slug) return json({ error: "Missing slug." }, 400);
-    const { getBot } = await import("./bots");
+    const { getBot } = await import("./bots.js");
     return getBot(req, slug);
   }
 
   if (path === "/api/lorebooks") {
-    const { createLorebook, listLorebooks } = await import("./lorebooks");
+    const { createLorebook, listLorebooks } = await import("./lorebooks.js");
     if (req.method === "POST") return createLorebook(req);
     if (req.method === "GET") return listLorebooks(req);
     return methodNotAllowed();
@@ -139,7 +139,7 @@ async function dispatch(request: Request): Promise<Response> {
     if (req.method !== "GET") return methodNotAllowed();
     const slug = decodeURIComponent(path.slice("/api/lorebooks/".length));
     if (!slug) return json({ error: "Missing slug." }, 400);
-    const { getLorebook } = await import("./lorebooks");
+    const { getLorebook } = await import("./lorebooks.js");
     return getLorebook(req, slug);
   }
 

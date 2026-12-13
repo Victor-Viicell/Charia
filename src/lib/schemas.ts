@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { behaviorSchema } from "./behavior";
+import { behaviorSchema } from "./behavior.js";
 
 /** Local environment variables, validated once when the Supabase client boots. */
 export const envSchema = z.object({

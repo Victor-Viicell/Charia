@@ -12,7 +12,7 @@
  * and the function log. The auth module also loads lazily so a genuine
  * failure is logged with its real message instead of crashing the invocation.
  */
-import { missingAuthEnv } from "./health";
+import { missingAuthEnv } from "./health.js";
 
 function unavailable(message: string): Response {
   return new Response(message, {
@@ -30,7 +30,7 @@ export async function handleAuth(request: Request): Promise<Response> {
   }
 
   try {
-    const { auth } = await import("./auth");
+    const { auth } = await import("./auth.js");
     return await auth.handler(request);
   } catch (error) {
     console.error("[auth] failed to handle request", error);

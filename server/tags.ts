@@ -1,5 +1,5 @@
-import { getDb } from "./db/client";
-import { json } from "./http";
+import { getDb } from "./db/client.js";
+import { json } from "./http.js";
 
 /** Upper bound on how many tag suggestions the client receives. */
 const TAG_LIMIT = 200;

@@ -1,14 +1,14 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { buildSystemPrompt } from "../src/lib/behavior";
-import { botFormSchema } from "../src/lib/schemas";
-import { formatTag } from "../src/lib/tag-format";
-import { auth } from "./auth";
-import { db } from "./db/drizzle";
-import { bots, user, type BotRow } from "./db/schema";
-import { json, readJson } from "./http";
-import { utapi } from "./uploadthing";
+import { buildSystemPrompt } from "../src/lib/behavior.js";
+import { botFormSchema } from "../src/lib/schemas.js";
+import { formatTag } from "../src/lib/tag-format.js";
+import { auth } from "./auth.js";
+import { db } from "./db/drizzle.js";
+import { bots, user, type BotRow } from "./db/schema.js";
+import { json, readJson } from "./http.js";
+import { utapi } from "./uploadthing.js";
 
 type BotSummary = {
   id: string;
