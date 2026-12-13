@@ -14,7 +14,9 @@
     "db:generate": "bunx drizzle-kit generate",
     "db:migrate": "bun --env-file=.env.local x drizzle-kit migrate",
     "auth:generate": "bunx @better-auth/cli generate --config server/auth.ts --output server/db/auth-schema.ts -y",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "db:seed": "bun --env-file=.env.local run server/db/seed.ts",
+    "db:seed:dry": "bun run server/db/seed.ts --dry-run"
   },
   "license": "MIT",
   "dependencies": {
