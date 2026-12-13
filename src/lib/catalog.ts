@@ -36,6 +36,11 @@ export interface CatalogItem {
   languages: string[];
   /** Supporting statistic shown in the card footer. */
   meta: string;
+  /**
+   * When the item was published, in ms. Cards from the API carry it so "Latest" is a
+   * real order; fixture rows leave it out and keep their list order.
+   */
+  createdAt?: number;
 }
 
 export interface CatalogMeta {

@@ -7,17 +7,23 @@ import { tagKey } from "~/lib/tag-format";
 
 export const PAGE_SIZE = 3;
 
+/**
+ * Orders a reader can actually trust. "Trending" is gone: the content API has no
+ * chat, view or like count, so the only thing such a sort could rank by is the number
+ * printed in the card's footer — an order that looks measured and is not.
+ */
 export const SORT_OPTIONS = [
-  { id: "trending", label: "Trending" },
   { id: "latest", label: "Latest" },
   { id: "alphabetical", label: "A–Z" },
 ] as const;
+
+/** The order a catalog shows with no `?sort=`. */
+export const DEFAULT_SORT = "latest" as const;
 
 export type SortId = (typeof SORT_OPTIONS)[number]["id"];
 
 /** Each order has a natural direction; the toggle flips it. */
 const SORT_DIRECTION: Record<SortId, SortDirection> = {
-  trending: "desc",
   latest: "desc",
   alphabetical: "asc",
 };
@@ -36,12 +42,6 @@ function listParam(value: string | string[] | undefined): string[] {
     .split(",")
     .map((entry) => entry.trim())
     .filter(Boolean);
-}
-
-/** Strip the unit so "18.2k chats" sorts as 18.2. */
-function popularity(item: CatalogItem): number {
-  const match = item.meta.match(/[\d.]+/);
-  return match ? Number.parseFloat(match[0]) : 0;
 }
 
 /** Tag pages carry their tag as the item id, other kinds list it in `tags`. */
@@ -80,7 +80,7 @@ export function useCatalogFilters() {
     const raw = firstParam(searchParams.sort);
     return SORT_OPTIONS.some((option) => option.id === raw)
       ? (raw as SortId)
-      : "trending";
+      : DEFAULT_SORT;
   };
 
   const direction = (): SortDirection => {
@@ -92,7 +92,7 @@ export function useCatalogFilters() {
   // Switching order drops the explicit direction so its natural one applies.
   const selectSort = (id: SortId) =>
     setParam({
-      sort: id === "trending" ? undefined : id,
+      sort: id === DEFAULT_SORT ? undefined : id,
       dir: undefined,
     });
 
@@ -140,18 +140,24 @@ export function useCatalogFilters() {
 
     const sorted = [...list];
     switch (sort()) {
-      case "trending":
-        sorted.sort((a, b) => popularity(getItem(a)) - popularity(getItem(b)));
-        break;
       case "alphabetical":
         sorted.sort((a, b) =>
           getItem(a).title.localeCompare(getItem(b).title),
         );
         break;
-      // "latest" keeps catalog order, which is newest first once reversed.
+      // "latest" is by publication date, ascending — the direction toggle (below) turns it
+      // into newest-first.
       case "latest":
-      default:
+      default: {
+        // Tags carry no date: their list is already ranked by the server, so it is
+        // returned untouched — reversing it would show the least used tag first.
+        const dated = sorted.every((value) => getItem(value).createdAt !== undefined);
+        if (!dated) return sorted;
+        sorted.sort(
+          (a, b) => (getItem(a).createdAt ?? 0) - (getItem(b).createdAt ?? 0),
+        );
         break;
+      }
     }
     if (direction() === "desc") sorted.reverse();
     return sorted;

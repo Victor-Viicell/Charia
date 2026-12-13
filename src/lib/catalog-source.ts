@@ -1,0 +1,96 @@
+import { getCatalog, type CatalogItem, type CatalogKind } from "./catalog";
+import {
+  fetchBots,
+  fetchLorebooks,
+  fetchTags,
+  type BotSummary,
+  type LorebookSummary,
+} from "./content";
+
+/**
+ * Where a catalog page's rows come from.
+ *
+ * Bots, lorebooks and tags are read from the API — the database is the truth and the
+ * fixtures that used to fill these pages are gone from those three. Users is still the
+ * fixture list: there is no `/api/users` yet, so it is the one kind that would lie if
+ * the community grew.
+ */
+export async function loadCatalogItems(kind: CatalogKind): Promise<CatalogItem[]> {
+  switch (kind) {
+    case "bots":
+      return (await fetchBots()).map(botToItem);
+    case "lorebooks":
+      return (await fetchLorebooks()).map(lorebookToItem);
+    case "tags":
+      return (await fetchTags()).map(tagToItem);
+    case "users":
+    default:
+      return getCatalog(kind);
+  }
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/** "Today", "3 days ago", "5 weeks ago", "8 months ago" — the card footer for a bot. */
+function sinceLabel(timestamp: number): string {
+  const days = Math.floor((Date.now() - timestamp) / DAY);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return `${days} days ago`;
+  if (days < 30) {
+    const weeks = Math.floor(days / 7);
+    return `${weeks} week${weeks === 1 ? "" : "s"} ago`;
+  }
+  if (days < 365) {
+    const months = Math.floor(days / 30);
+    return `${months} month${months === 1 ? "" : "s"} ago`;
+  }
+  const years = Math.floor(days / 365);
+  return `${years} year${years === 1 ? "" : "s"} ago`;
+}
+
+/**
+ * A bot's card. `meta` carries when it was published: the API has no chat or view
+ * count, and a number nobody measured would sort as if it had been.
+ */
+function botToItem(bot: BotSummary): CatalogItem {
+  return {
+    id: bot.slug,
+    title: bot.name,
+    description: bot.tagline || bot.description,
+    byline: bot.byline,
+    tags: bot.tags,
+    languages: bot.languages,
+    meta: sinceLabel(Number(bot.createdAt)),
+    createdAt: Number(bot.createdAt),
+  };
+}
+
+function lorebookToItem(lorebook: LorebookSummary): CatalogItem {
+  return {
+    id: lorebook.slug,
+    title: lorebook.name,
+    description: lorebook.summary,
+    byline: lorebook.byline,
+    tags: lorebook.tags,
+    languages: lorebook.languages,
+    meta: `${lorebook.entryCount} ${lorebook.entryCount === 1 ? "entry" : "entries"}`,
+    createdAt: Number(lorebook.createdAt),
+  };
+}
+
+/**
+ * A tag's card. The count is what the API derives from the content — the number of
+ * bots and lorebooks carrying it — so it cannot disagree with the catalogs.
+ */
+function tagToItem(tag: { name: string; count: number }): CatalogItem {
+  return {
+    id: tag.name,
+    title: `#${tag.name}`,
+    description: "",
+    byline: "Tag",
+    tags: [tag.name],
+    languages: [],
+    meta: `${tag.count} ${tag.count === 1 ? "use" : "uses"}`,
+  };
+}
