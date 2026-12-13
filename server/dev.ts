@@ -1,13 +1,6 @@
 /// <reference types="bun" />
 
-import botsCollection from "../api/bots";
-import botItem from "../api/bots/[slug]";
-import lorebooksCollection from "../api/lorebooks";
-import lorebookItem from "../api/lorebooks/[slug]";
-import tagsCollection from "../api/tags";
-import uploadDelete from "../api/uploads/delete";
-import uploadthingHandler from "../api/uploadthing";
-import { auth } from "./auth";
+import { handleApi } from "./router";
 
 /**
  * Local API server for development. Vite proxies `/api` here (see
@@ -41,29 +34,8 @@ const server = Bun.serve({
   port,
   async fetch(request) {
     const { pathname } = new URL(request.url);
-    if (pathname.startsWith("/api/auth")) {
-      return auth.handler(await rewrite(request));
-    }
-    if (pathname === "/api/uploadthing") {
-      return uploadthingHandler.fetch(await rewrite(request));
-    }
-    if (pathname === "/api/uploads/delete") {
-      return uploadDelete.fetch(await rewrite(request));
-    }
-    if (pathname === "/api/bots") {
-      return botsCollection.fetch(await rewrite(request));
-    }
-    if (pathname.startsWith("/api/bots/")) {
-      return botItem.fetch(await rewrite(request));
-    }
-    if (pathname === "/api/lorebooks") {
-      return lorebooksCollection.fetch(await rewrite(request));
-    }
-    if (pathname.startsWith("/api/lorebooks/")) {
-      return lorebookItem.fetch(await rewrite(request));
-    }
-    if (pathname === "/api/tags") {
-      return tagsCollection.fetch(await rewrite(request));
+    if (pathname.startsWith("/api")) {
+      return handleApi(await rewrite(request));
     }
     return new Response("Not found", { status: 404 });
   },
