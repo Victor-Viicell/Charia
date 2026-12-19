@@ -62,6 +62,7 @@ function botToItem(bot: BotSummary): CatalogItem {
     tags: bot.tags,
     languages: bot.languages,
     meta: sinceLabel(Number(bot.createdAt)),
+    nsfw: bot.nsfw,
     createdAt: Number(bot.createdAt),
   };
 }
@@ -75,6 +76,7 @@ function lorebookToItem(lorebook: LorebookSummary): CatalogItem {
     tags: lorebook.tags,
     languages: lorebook.languages,
     meta: `${lorebook.entryCount} ${lorebook.entryCount === 1 ? "entry" : "entries"}`,
+    nsfw: lorebook.nsfw,
     createdAt: Number(lorebook.createdAt),
   };
 }

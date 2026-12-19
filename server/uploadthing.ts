@@ -24,7 +24,12 @@ export const uploadRouter = {
   })
     .middleware(async ({ req }) => {
       const user = await authenticate(req);
-      if (!user) throw new UploadThingError("Unauthorized");
+      if (!user) {
+        throw new UploadThingError({
+          code: "FORBIDDEN",
+          message: "Unauthorized",
+        });
+      }
       return { userId: user.userId };
     })
     .onUploadComplete(async ({ metadata, file }) => {

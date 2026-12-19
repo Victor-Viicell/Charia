@@ -1,5 +1,6 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { username } from "better-auth/plugins";
 
 import * as authSchema from "./db/auth-schema.js";
 import { db } from "./db/drizzle.js";
@@ -39,8 +40,12 @@ export const auth = betterAuth({
   baseURL: process.env.BETTER_AUTH_URL,
   secret: process.env.BETTER_AUTH_SECRET,
   database: drizzleAdapter(db, { provider: "sqlite", schema: authSchema }),
+  plugins: [username({ displayUsername: false })],
   socialProviders,
   user: {
+    deleteUser: {
+      enabled: true,
+    },
     additionalFields: {
       // Subscriptions are still a UI mock; a real billing flow must set this
       // server-side instead of trusting the client.

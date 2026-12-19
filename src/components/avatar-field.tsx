@@ -16,6 +16,10 @@ export interface AvatarFieldProps {
   /** The cropped avatar file, held locally until the form is submitted. */
   file: File | null;
   onFileChange: (file: File | null) => void;
+  /** Existing avatar URL, shown until a new file is picked. */
+  currentUrl?: string | null;
+  /** Called when the existing avatar is cleared. */
+  onRemove?: () => void;
   /** Disables the upload button, e.g. while the form is submitting. */
   disabled?: boolean;
   error?: string | null;
@@ -102,18 +106,20 @@ export function AvatarField(props: AvatarFieldProps) {
 
   const clearAvatar = () => {
     props.onFileChange(null);
+    if (props.currentUrl) props.onRemove?.();
     props.onError?.(null);
     const element = input();
     if (element) element.value = "";
   };
 
   const Icon = props.icon ?? BotIcon;
+  const image = () => preview() ?? props.currentUrl ?? null;
 
   return (
     <div class="space-y-3">
       <div class="flex items-start gap-4">
         <Show
-          when={preview()}
+          when={image()}
           fallback={
             <div class="bg-muted text-muted-foreground grid size-20 shrink-0 place-items-center overflow-hidden rounded-lg">
               <Icon class="size-8" />
@@ -160,11 +166,11 @@ export function AvatarField(props: AvatarFieldProps) {
           onClick={() => input()?.click()}
         >
           <PlusIcon class="size-4" />
-          {preview()
+          {image()
             ? (props.changeLabel ?? "Change image")
             : (props.uploadLabel ?? "Upload image")}
         </Button>
-        <Show when={preview()}>
+        <Show when={image()}>
           <Button
             type="button"
             variant="ghost"
@@ -199,7 +205,7 @@ export function AvatarField(props: AvatarFieldProps) {
           <DialogHeader>
             <DialogTitle>Avatar</DialogTitle>
           </DialogHeader>
-          <Show when={preview()}>
+          <Show when={image()}>
             {(src) => (
               <img
                 src={src()}

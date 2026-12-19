@@ -20,14 +20,13 @@ import {
   MenuIcon,
   MessageIcon,
   PlusIcon,
-  SettingsIcon,
   TagIcon,
   TrophyIcon,
   UserIcon,
   UsersIcon,
   type IconProps,
 } from "~/components/icons";
-import { Avatar, AvatarFallback } from "~/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
 import { Badge } from "~/components/ui/badge";
 import { Brand } from "~/components/layout/brand";
 import { Button } from "~/components/ui/button";
@@ -85,7 +84,6 @@ const NAV_GROUPS: NavGroupDef[] = [
       { href: "/notifications", label: "Notifications", icon: BellIcon, badge: "3" },
       { href: "/subscription", label: "Subscription", icon: CrownIcon },
       { href: "/profile", label: "Profile", icon: UserIcon },
-      { href: "/settings", label: "Settings", icon: SettingsIcon },
     ],
   },
 ];
@@ -152,6 +150,9 @@ function SidebarContent(props: { onNavigate?: () => void }) {
           {(current) => (
             <div class="flex items-center gap-3">
               <Avatar size="lg">
+                <Show when={current().avatarUrl}>
+                  {(src) => <AvatarImage src={src()} alt="" />}
+                </Show>
                 <AvatarFallback>{getInitials(current().displayName)}</AvatarFallback>
               </Avatar>
               <div class="min-w-0 flex-1">

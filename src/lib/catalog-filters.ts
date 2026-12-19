@@ -3,6 +3,7 @@ import { createEffect, createSignal } from "solid-js";
 
 import type { SortDirection } from "~/components/sort-select";
 import type { CatalogItem } from "~/lib/catalog";
+import { profilePreferences } from "~/lib/profile-preferences";
 import { tagKey } from "~/lib/tag-format";
 
 export const PAGE_SIZE = 3;
@@ -74,13 +75,19 @@ export function useCatalogFilters() {
   const query = () => searchText().trim();
   const includedTags = () => listParam(searchParams.tags);
   const excludedTags = () => listParam(searchParams.exclude);
-  const languages = () => listParam(searchParams.languages);
+  const languages = () => {
+    const explicit = listParam(searchParams.languages);
+    if (explicit.length > 0) return explicit;
+    const preferred = profilePreferences().preferredLanguage;
+    return preferred ? [preferred] : [];
+  };
 
   const sort = (): SortId => {
     const raw = firstParam(searchParams.sort);
-    return SORT_OPTIONS.some((option) => option.id === raw)
-      ? (raw as SortId)
-      : DEFAULT_SORT;
+    if (SORT_OPTIONS.some((option) => option.id === raw)) {
+      return raw as SortId;
+    }
+    return profilePreferences().defaultSort;
   };
 
   const direction = (): SortDirection => {
@@ -116,6 +123,17 @@ export function useCatalogFilters() {
     getItem: (value: T) => CatalogItem,
   ): T[] => {
     let list = items;
+
+    if (!profilePreferences().showNsfw) {
+      list = list.filter((value) => !getItem(value).nsfw);
+    }
+
+    const blocked = profilePreferences().blockedTags;
+    if (blocked.length > 0) {
+      list = list.filter(
+        (value) => !blocked.some((tag) => hasTag(getItem(value), tag)),
+      );
+    }
 
     const include = includedTags();
     if (include.length > 0) {

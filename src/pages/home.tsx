@@ -11,6 +11,8 @@ import { Pagination } from "~/components/pagination";
 import { buttonVariants } from "~/components/ui/button";
 import { useAuth } from "~/lib/auth";
 import { CATALOG, type CatalogItem } from "~/lib/catalog";
+import { profilePreferences } from "~/lib/profile-preferences";
+import { tagKey } from "~/lib/tag-format";
 import { LandingPage } from "~/pages/landing";
 
 const SESSIONS = [
@@ -70,7 +72,22 @@ export function HomeContent() {
   };
 
   const bots = createMemo(() => {
-    const items = [...CATALOG.bots];
+    let items = [...CATALOG.bots];
+    const blocked = profilePreferences().blockedTags.map(tagKey);
+    if (blocked.length > 0) {
+      items = items.filter(
+        (item) => !item.tags.some((tag) => blocked.includes(tagKey(tag))),
+      );
+    }
+    if (feed() === "timeline") {
+      const followed = profilePreferences().followedTags;
+      if (followed.length > 0) {
+        const keys = new Set(followed.map(tagKey));
+        items = items.filter((item) =>
+          item.tags.some((tag) => keys.has(tagKey(tag))),
+        );
+      }
+    }
     if (feed() === "trending") {
       items.sort((a, b) => popularity(a) - popularity(b));
     }

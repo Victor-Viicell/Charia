@@ -12,14 +12,24 @@ import type { FileRouter } from "uploadthing/types";
  */
 const url = import.meta.env.VITE_UPLOADTHING_URL;
 
+/** Origin of our own UploadThing endpoint (`<origin>/api/uploadthing`). */
+const endpointOrigin = (() => {
+  try {
+    return new URL(url ?? "/api/uploadthing", globalThis.location?.href).origin;
+  } catch {
+    return null;
+  }
+})();
+
 /**
- * Only attach cookies to same-origin requests. UploadThing's ingest host
- * replies with `Access-Control-Allow-Origin: *`, and browsers reject a
- * wildcard ACAO when the request uses `credentials: "include"`. Our own
- * `/api/uploadthing` callback still needs the session cookie, so we include
- * credentials there and omit them for the direct-to-storage upload.
+ * Attach cookies only to our own API endpoint, even when it lives on another
+ * origin (`VITE_UPLOADTHING_URL` for the Tauri build or a split deployment).
+ * UploadThing's ingest host replies with `Access-Control-Allow-Origin: *`, and
+ * browsers reject a wildcard ACAO when the request uses `credentials:
+ * "include"`, so the direct-to-storage upload omits credentials.
  */
-function isSameOrigin(input: RequestInfo | URL): boolean {
+function targetsApi(input: RequestInfo | URL): boolean {
+  if (!endpointOrigin) return false;
   const raw =
     typeof input === "string"
       ? input
@@ -27,7 +37,9 @@ function isSameOrigin(input: RequestInfo | URL): boolean {
         ? input.href
         : input.url;
   try {
-    return new URL(raw, globalThis.location?.href).origin === globalThis.location?.origin;
+    return (
+      new URL(raw, globalThis.location?.href).origin === endpointOrigin
+    );
   } catch {
     return false;
   }
@@ -38,7 +50,7 @@ const uploader = genUploader<FileRouter>({
   fetch: (input, init) =>
     fetch(input, {
       ...init,
-      credentials: isSameOrigin(input) ? "include" : "omit",
+      credentials: targetsApi(input) ? "include" : "omit",
     }),
 });
 

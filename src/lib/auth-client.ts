@@ -1,4 +1,5 @@
 import { createAuthClient } from "better-auth/client";
+import { usernameClient } from "better-auth/client/plugins";
 
 /**
  * Browser-side Better Auth client, framework-agnostic so it works with Solid
@@ -9,4 +10,5 @@ import { createAuthClient } from "better-auth/client";
 export const authClient = createAuthClient({
   baseURL: import.meta.env.VITE_AUTH_URL,
   fetchOptions: { credentials: "include" },
+  plugins: [usernameClient({ displayUsername: false })],
 });

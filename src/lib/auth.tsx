@@ -19,6 +19,8 @@ interface SessionUser {
   id: string;
   name: string;
   email: string;
+  username?: string | null;
+  image?: string | null;
   createdAt: Date | string;
   plan?: string | null;
 }
@@ -34,10 +36,12 @@ export interface AuthContextValue {
   isLoading: () => boolean;
   /** Starts the OAuth redirect for a provider. */
   signInWithProvider: (provider: AuthProvider) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   updateProfile: (
-    patch: Partial<Pick<AuthUser, "displayName" | "plan">>,
-  ) => void;
+    patch: Partial<
+      Pick<AuthUser, "displayName" | "plan" | "avatarUrl" | "username">
+    >,
+  ) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue>();
@@ -51,11 +55,13 @@ function toAuthUser(user: SessionUser): AuthUser {
   const email = user.email.toLowerCase();
   const handle = email.split("@")[0] || "guest";
   return {
-    username: handle,
+    username: user.username?.trim() || handle,
+    hasUsername: Boolean(user.username?.trim()),
     displayName: user.name || handle,
     email,
     plan: toPlan(user.plan),
     joinedAt: new Date(user.createdAt).toISOString(),
+    avatarUrl: user.image ?? null,
   };
 }
 
@@ -94,23 +100,31 @@ export const AuthProvider: ParentComponent = (props) => {
     signInWithProvider: async (provider) => {
       await authClient.signIn.social({ provider });
     },
-    logout: () => {
-      void (async () => {
-        await authClient.signOut();
-        await refresh();
-      })();
+    logout: async () => {
+      await authClient.signOut();
+      await refresh();
     },
-    updateProfile: (patch) => {
-      const payload: { name?: string; plan?: string } = {};
+    updateProfile: async (patch) => {
+      const payload: {
+        name?: string;
+        plan?: string;
+        image?: string | null;
+        username?: string;
+      } = {};
       if (patch.displayName !== undefined) payload.name = patch.displayName;
       if (patch.plan !== undefined) payload.plan = patch.plan;
+      if (patch.avatarUrl !== undefined) payload.image = patch.avatarUrl;
+      if (patch.username !== undefined) payload.username = patch.username;
       if (Object.keys(payload).length === 0) return;
-      void (async () => {
-        await authClient.updateUser(
-          payload as Parameters<typeof authClient.updateUser>[0],
+      const result = await authClient.updateUser(
+        payload as Parameters<typeof authClient.updateUser>[0],
+      );
+      if (result.error) {
+        throw new Error(
+          result.error.message ?? "Could not update your profile.",
         );
-        await refresh();
-      })();
+      }
+      await refresh();
     },
   };
 

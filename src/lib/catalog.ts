@@ -36,6 +36,8 @@ export interface CatalogItem {
   languages: string[];
   /** Supporting statistic shown in the card footer. */
   meta: string;
+  /** Whether the item is marked NSFW, so viewers can filter it out. */
+  nsfw?: boolean;
   /**
    * When the item was published, in ms. Cards from the API carry it so "Latest" is a
    * real order; fixture rows leave it out and keep their list order.

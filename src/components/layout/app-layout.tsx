@@ -22,7 +22,6 @@ const PROTECTED_ROUTES = [
   "/create_bot",
   "/create_lorebook",
   "/profile",
-  "/settings",
   "/my_bots",
   "/my_lorebooks",
   "/my_favorites",

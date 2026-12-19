@@ -15,10 +15,13 @@ export type Plan = z.infer<typeof planSchema>;
 /** A signed-in user as persisted in local storage. */
 export const authUserSchema = z.object({
   username: z.string().min(1).trim().toLowerCase(),
+  /** False while `username` is only the email-derived fallback. */
+  hasUsername: z.boolean(),
   displayName: z.string().min(1).trim(),
   email: z.string().trim().toLowerCase(),
   plan: planSchema,
   joinedAt: z.iso.datetime(),
+  avatarUrl: z.string().nullable(),
 });
 export type AuthUser = z.infer<typeof authUserSchema>;
 
@@ -210,8 +213,20 @@ export const lorebookFormSchema = z.object({
 });
 export type LorebookFormValues = z.infer<typeof lorebookFormSchema>;
 
+/** Handle rules shared by the profile form and the availability check. */
+export const usernameSchema = z
+  .string()
+  .trim()
+  .min(3, "Use at least 3 characters.")
+  .max(30, "Keep the username under 30 characters.")
+  .regex(
+    /^[a-zA-Z0-9_.]+$/,
+    "Use letters, numbers, underscores, and dots.",
+  );
+
 /** Fields edited on the profile page. */
 export const profileFormSchema = z.object({
+  username: usernameSchema,
   displayName: z
     .string()
     .trim()
