@@ -3,7 +3,11 @@ import type {
   LorebookEntry,
   LorebookFormValues,
   LorebookSettings,
+  Persona,
+  PersonaFormValues,
 } from "./schemas";
+
+export type { Persona } from "./schemas";
 
 /**
  * Browser-side client for the content API (`/api/bots`, `/api/lorebooks`).
@@ -159,6 +163,39 @@ export async function createLorebook(
     body: JSON.stringify(values),
   });
   return data.lorebook;
+}
+
+/** The signed-in user's saved personas, oldest first. */
+export async function fetchPersonas(): Promise<Persona[]> {
+  const data = await request<{ personas: Persona[] }>("/api/personas");
+  return data.personas;
+}
+
+export async function createPersona(
+  values: PersonaFormValues,
+): Promise<Persona> {
+  const data = await request<{ persona: Persona }>("/api/personas", {
+    method: "POST",
+    body: JSON.stringify(values),
+  });
+  return data.persona;
+}
+
+export async function updatePersona(
+  id: string,
+  values: PersonaFormValues,
+): Promise<Persona> {
+  const data = await request<{ persona: Persona }>(
+    `/api/personas/${encodeURIComponent(id)}`,
+    { method: "PATCH", body: JSON.stringify(values) },
+  );
+  return data.persona;
+}
+
+export async function deletePersona(id: string): Promise<void> {
+  await request(`/api/personas/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
 }
 
 /** Every tag used across published content, most-used first. */

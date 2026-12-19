@@ -224,6 +224,28 @@ export const usernameSchema = z
     "Use letters, numbers, underscores, and dots.",
   );
 
+/** An identity the reader can use when chatting with bots. */
+export const personaSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1),
+  description: z.string(),
+});
+export type Persona = z.infer<typeof personaSchema>;
+
+/** Fields submitted when creating or editing a persona. */
+export const personaFormSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Give your persona a name.")
+    .max(60, "Keep the name under 60 characters."),
+  description: z
+    .string()
+    .trim()
+    .max(1000, "Keep the description under 1000 characters."),
+});
+export type PersonaFormValues = z.infer<typeof personaFormSchema>;
+
 /** Fields edited on the profile page. */
 export const profileFormSchema = z.object({
   username: usernameSchema,

@@ -30,6 +30,26 @@ const timestamp = (column: string) =>
     .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
     .notNull();
 
+/** A saved identity the reader can use when chatting with bots. */
+export const personas = sqliteTable(
+  "personas",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    createdAt: timestamp("created_at"),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .$onUpdate(() => /* @__PURE__ */ new Date())
+      .notNull(),
+  },
+  (table) => [index("personas_userId_idx").on(table.userId)],
+);
+
+export type PersonaRow = typeof personas.$inferSelect;
+
 /** A user-authored roleplay bot. */
 export const bots = sqliteTable(
   "bots",

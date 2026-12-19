@@ -107,6 +107,27 @@ async function dispatch(request: Request): Promise<Response> {
   if (path === "/api/uploadthing") return uploadthing(req);
   if (path === "/api/uploads/delete") return deleteUpload(req);
 
+  if (path === "/api/personas") {
+    const { listPersonas, createPersona } = await import("./personas.js");
+    if (req.method === "GET") return listPersonas(req);
+    if (req.method === "POST") return createPersona(req);
+    return methodNotAllowed();
+  }
+
+  if (path.startsWith("/api/personas/")) {
+    const id = decodeURIComponent(path.slice("/api/personas/".length));
+    if (!id) return json({ error: "Missing persona id." }, 400);
+    if (req.method === "PATCH" || req.method === "PUT") {
+      const { updatePersona } = await import("./personas.js");
+      return updatePersona(req, id);
+    }
+    if (req.method === "DELETE") {
+      const { deletePersona } = await import("./personas.js");
+      return deletePersona(req, id);
+    }
+    return methodNotAllowed();
+  }
+
   if (path === "/api/tags") {
     if (req.method !== "GET") return methodNotAllowed();
     const { listTags } = await import("./tags.js");

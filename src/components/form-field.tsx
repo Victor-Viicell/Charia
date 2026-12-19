@@ -23,7 +23,7 @@ export function FieldError(props: FieldErrorProps) {
 export interface LabeledFieldProps {
   id: string;
   label: string;
-  /** Helper text rendered between the label and the control. */
+  /** Helper text rendered under the control. */
   hint?: string;
   error?: string;
   /** Optional control rendered beside the label, e.g. a template picker. */
@@ -32,7 +32,7 @@ export interface LabeledFieldProps {
   children: JSX.Element;
 }
 
-/** External label + optional hint + control + inline error. */
+/** External label + control + helper text + inline error. */
 export function LabeledField(props: LabeledFieldProps) {
   return (
     <div class={cn("space-y-1.5", props.class)}>
@@ -42,10 +42,10 @@ export function LabeledField(props: LabeledFieldProps) {
         </label>
         {props.action}
       </div>
+      {props.children}
       <Show when={props.hint}>
         <p class="text-muted-foreground text-xs">{props.hint}</p>
       </Show>
-      {props.children}
       <FieldError message={props.error} />
     </div>
   );

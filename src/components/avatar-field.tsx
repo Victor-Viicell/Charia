@@ -143,10 +143,6 @@ export function AvatarField(props: AvatarFieldProps) {
 
         <div class="min-w-0 flex-1 space-y-1 pt-0.5">
           <p class="text-sm font-medium">Avatar</p>
-          <p class="text-muted-foreground text-xs">
-            {props.hint ??
-              "PNG, JPG, or WebP up to 10 MB. Cropped to a 512×512 square."}
-          </p>
           <Show when={props.error}>
             {(message) => (
               <p class="text-destructive text-xs" role="alert">
@@ -182,6 +178,11 @@ export function AvatarField(props: AvatarFieldProps) {
           </Button>
         </Show>
       </div>
+
+      <p class="text-muted-foreground text-xs">
+        {props.hint ??
+          "PNG, JPG, or WebP up to 10 MB. Cropped to a 512×512 square."}
+      </p>
 
       <input
         ref={setInput}

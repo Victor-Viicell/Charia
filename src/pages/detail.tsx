@@ -1,5 +1,5 @@
 import { useParams } from "@solidjs/router";
-import { For, Loading, Show, createMemo, createSignal } from "solid-js";
+import { For, Loading, Show, createEffect, createMemo, createSignal } from "solid-js";
 import { type JSX } from "@solidjs/web";
 
 import { CatalogCard } from "~/components/catalog-card";
@@ -16,7 +16,7 @@ import {
   type IconProps,
 } from "~/components/icons";
 import { NotFoundPanel } from "~/pages/not-found";
-import { Avatar, AvatarFallback } from "~/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
 import { Badge } from "~/components/ui/badge";
 import { Button, buttonVariants } from "~/components/ui/button";
 import {
@@ -26,7 +26,9 @@ import {
   CardHeader,
   CardTitle,
 } from "~/components/ui/card";
+import { Separator } from "~/components/ui/separator";
 import { getInitials } from "~/components/layout/app-shell";
+import { useAuth } from "~/lib/auth";
 import {
   CATALOG_META,
   findCatalogItem,
@@ -42,6 +44,8 @@ import {
 } from "~/lib/content";
 import { downloadBotFile } from "~/lib/bot-file";
 import { downloadLorebookFile } from "~/lib/lorebook-file";
+import { loadPersonas, personas } from "~/lib/personas";
+import { profilePreferences } from "~/lib/profile-preferences";
 import {
   DEFAULT_LOREBOOK_SETTINGS,
   botFormSchema,
@@ -88,12 +92,52 @@ export interface EntityDetailProps {
 
 /** Shared detail layout for every catalog entity. */
 export function EntityDetail(props: EntityDetailProps) {
+  const auth = useAuth();
   const meta = () => CATALOG_META[props.kind];
+  const isSelf = () => {
+    if (props.kind !== "users") return false;
+    const username = auth.user()?.username?.toLowerCase();
+    return Boolean(username && username === props.id.toLowerCase());
+  };
+  const selfItem = createMemo<CatalogItem | undefined>(() => {
+    if (!isSelf()) return undefined;
+    const user = auth.user();
+    if (!user) return undefined;
+    return {
+      id: user.username,
+      title: user.displayName,
+      description: profilePreferences().bio || "This is your public profile.",
+      byline: `@${user.username}`,
+      tags: [],
+      languages: [],
+      meta: "Your account",
+    };
+  });
   const item = createMemo(
-    () => props.item ?? findCatalogItem(props.kind, props.id),
+    () => props.item ?? findCatalogItem(props.kind, props.id) ?? selfItem(),
   );
   const [favorited, setFavorited] = createSignal(false);
   const KindIcon = KIND_ICON[props.kind];
+
+  createEffect(
+    () => (isSelf() ? auth.user()?.email : undefined),
+    (email) => {
+      if (!email) return;
+      void loadPersonas(email, true).catch(() => undefined);
+    },
+  );
+
+  const joinedLabel = () => {
+    if (!isSelf()) return "";
+    const joinedAt = auth.user()?.joinedAt;
+    if (!joinedAt) return "";
+    const date = new Date(joinedAt);
+    if (Number.isNaN(date.getTime())) return "";
+    return date.toLocaleDateString(undefined, {
+      month: "short",
+      year: "numeric",
+    });
+  };
 
   const related = createMemo(() => {
     const current = item();
@@ -135,28 +179,109 @@ export function EntityDetail(props: EntityDetailProps) {
             <div class="space-y-6 lg:col-span-2">
               <Card>
                 <CardContent class="space-y-4">
-                  <div class="flex items-start gap-4">
-                    {props.kind === "users" ? (
-                      <Avatar size="lg">
-                        <AvatarFallback>{getInitials(current().title)}</AvatarFallback>
-                      </Avatar>
-                    ) : (
-                      <span class="bg-primary/10 text-primary grid size-12 shrink-0 place-items-center rounded-xl">
-                        <KindIcon class="size-6" />
-                      </span>
-                    )}
-                    <div class="min-w-0 flex-1 space-y-1">
-                      <div class="flex flex-wrap items-center gap-2">
-                        <h1 class="text-2xl font-semibold tracking-tight">
-                          {current().title}
-                        </h1>
-                        <Badge variant="outline">{meta().singular}</Badge>
+                  <Show
+                    when={props.kind === "users"}
+                    fallback={
+                      <div class="flex items-start gap-4">
+                        <span class="bg-primary/10 text-primary grid size-12 shrink-0 place-items-center rounded-xl">
+                          <KindIcon class="size-6" />
+                        </span>
+                        <div class="min-w-0 flex-1 space-y-1">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <h1 class="text-2xl font-semibold tracking-tight">
+                              {current().title}
+                            </h1>
+                            <Badge variant="outline">{meta().singular}</Badge>
+                          </div>
+                          <p class="text-muted-foreground text-sm">
+                            {current().byline}
+                          </p>
+                        </div>
                       </div>
-                      <p class="text-muted-foreground text-sm">
-                        {current().byline}
-                      </p>
+                    }
+                  >
+                    <div class="space-y-4">
+                      <div class="flex items-center gap-3">
+                        <Avatar class="size-14">
+                          <Show when={isSelf() && auth.user()?.avatarUrl}>
+                            {(src) => <AvatarImage src={src() ?? ""} alt="" />}
+                          </Show>
+                          <AvatarFallback>
+                            {getInitials(current().title)}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div class="min-w-0 flex-1 space-y-0.5">
+                          <h1 class="truncate text-xl font-semibold tracking-tight">
+                            {isSelf()
+                              ? (auth.user()?.displayName ?? current().title)
+                              : current().title}
+                          </h1>
+                          <p class="text-muted-foreground truncate text-sm">
+                            {current().byline}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div class="flex flex-wrap gap-1.5">
+                        <Show when={isSelf()}>
+                          <Badge variant="secondary" class="capitalize">
+                            {auth.user()?.plan ?? "free"} plan
+                          </Badge>
+                        </Show>
+                        <Show when={joinedLabel()}>
+                          <Badge variant="outline">Joined {joinedLabel()}</Badge>
+                        </Show>
+                        <Show when={!isSelf()}>
+                          <Badge variant="outline">{meta().singular}</Badge>
+                        </Show>
+                      </div>
+
+                      <Separator />
+
+                      <dl class="space-y-2 text-sm">
+                        <Show
+                          when={isSelf()}
+                          fallback={
+                            <>
+                              <div class="flex items-center justify-between gap-2">
+                                <dt class="text-muted-foreground">Tags</dt>
+                                <dd class="font-medium">
+                                  {current().tags.length}
+                                </dd>
+                              </div>
+                              <div class="flex items-center justify-between gap-2">
+                                <dt class="text-muted-foreground">Languages</dt>
+                                <dd class="font-medium">
+                                  {current().languages.length}
+                                </dd>
+                              </div>
+                              <div class="flex items-center justify-between gap-2">
+                                <dt class="text-muted-foreground">Content</dt>
+                                <dd class="font-medium">{current().meta}</dd>
+                              </div>
+                            </>
+                          }
+                        >
+                          <div class="flex items-center justify-between gap-2">
+                            <dt class="text-muted-foreground">Followed tags</dt>
+                            <dd class="font-medium">
+                              {profilePreferences().followedTags.length}
+                            </dd>
+                          </div>
+                          <div class="flex items-center justify-between gap-2">
+                            <dt class="text-muted-foreground">Blocked tags</dt>
+                            <dd class="font-medium">
+                              {profilePreferences().blockedTags.length}
+                            </dd>
+                          </div>
+                          <div class="flex items-center justify-between gap-2">
+                            <dt class="text-muted-foreground">Personas</dt>
+                            <dd class="font-medium">{personas().length}</dd>
+                          </div>
+                        </Show>
+                      </dl>
                     </div>
-                  </div>
+                  </Show>
 
                   <Show when={current().tags.length > 0}>
                     <div class="flex flex-wrap gap-1.5">

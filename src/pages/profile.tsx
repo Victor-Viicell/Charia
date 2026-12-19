@@ -4,9 +4,9 @@ import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { AvatarField } from "~/components/avatar-field";
 import { LabeledField } from "~/components/form-field";
 import {
-  ChevronDownIcon,
   CrownIcon,
   PencilIcon,
+  PlusIcon,
   TrashIcon,
   UserIcon,
   UsersIcon,
@@ -28,7 +28,14 @@ import {
 } from "~/components/ui/alert-dialog";
 import { Badge } from "~/components/ui/badge";
 import { Button, buttonVariants } from "~/components/ui/button";
-import { Card, CardContent } from "~/components/ui/card";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "~/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -38,11 +45,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "~/components/ui/dialog";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "~/components/ui/collapsible";
 import { Input } from "~/components/ui/input";
 import {
   Select,
@@ -59,11 +61,20 @@ import { SORT_OPTIONS, type SortId } from "~/lib/catalog-filters";
 import { deleteUpload } from "~/lib/content";
 import { createFormErrors } from "~/lib/forms";
 import {
-  profilePreferences,
-  setProfilePreferences,
+  addPersona,
+  editPersona,
+  loadPersonas,
+  personas,
+  removePersona,
+} from "~/lib/personas";
+import { profilePreferences, setProfilePreferences } from "~/lib/profile-preferences";
+import {
+  fieldErrors,
+  personaFormSchema,
+  profileFormSchema,
+  usernameSchema,
   type Persona,
-} from "~/lib/profile-preferences";
-import { fieldErrors, profileFormSchema, usernameSchema } from "~/lib/schemas";
+} from "~/lib/schemas";
 import { uploadFiles } from "~/lib/uploadthing";
 import { cn } from "~/lib/utils";
 
@@ -176,10 +187,17 @@ export function ProfilePage() {
   const [showNsfw, setShowNsfw] = createSignal(stored.showNsfw);
   const [showNsfl, setShowNsfl] = createSignal(stored.showNsfl);
   const [blurNsfw, setBlurNsfw] = createSignal(stored.blurNsfw);
-  const [advancedOpen, setAdvancedOpen] = createSignal(false);
 
   const [personasOpen, setPersonasOpen] = createSignal(false);
-  const [personas, setPersonas] = createSignal<Persona[]>(stored.personas);
+  const [personasLoading, setPersonasLoading] = createSignal(false);
+  const [personasError, setPersonasError] = createSignal<string | null>(null);
+  const [personaSaving, setPersonaSaving] = createSignal(false);
+  const [removingPersonaId, setRemovingPersonaId] = createSignal<string | null>(
+    null,
+  );
+  const [personaSaveError, setPersonaSaveError] = createSignal<string | null>(
+    null,
+  );
   const [editingPersonaId, setEditingPersonaId] = createSignal<string | null>(
     null,
   );
@@ -189,6 +207,24 @@ export function ProfilePage() {
     name?: string;
     description?: string;
   }>({});
+
+  createEffect(
+    () => auth.user()?.email,
+    (email) => {
+      if (!email) return;
+      setPersonasLoading(true);
+      setPersonasError(null);
+      void loadPersonas(email, true)
+        .catch((error) =>
+          setPersonasError(
+            error instanceof Error
+              ? error.message
+              : "Could not load your personas.",
+          ),
+        )
+        .finally(() => setPersonasLoading(false));
+    },
+  );
 
   const [avatarFile, setAvatarFile] = createSignal<File | null>(null);
   const [avatarCleared, setAvatarCleared] = createSignal(false);
@@ -223,54 +259,68 @@ export function ProfilePage() {
     resetPersonaForm();
   };
 
-  const persistPersonas = (next: Persona[]) => {
-    setPersonas(next);
-    setProfilePreferences({ personas: next });
-  };
-
   const startEditPersona = (persona: Persona) => {
     setEditingPersonaId(persona.id);
     setPersonaName(persona.name);
     setPersonaDescription(persona.description);
     setPersonaErrors({});
+    setPersonaSaveError(null);
   };
 
-  const savePersona = (event: SubmitEvent) => {
+  const savePersona = async (event: SubmitEvent) => {
     event.preventDefault();
-    const name = personaName().trim();
-    const description = personaDescription().trim();
-    const nextErrors: { name?: string; description?: string } = {};
-    if (!name) nextErrors.name = "Give your persona a name.";
-    else if (name.length > 60) {
-      nextErrors.name = "Keep the name under 60 characters.";
-    }
-    if (description.length > 1000) {
-      nextErrors.description = "Keep the description under 1000 characters.";
-    }
-    if (Object.keys(nextErrors).length > 0) {
+    const parsed = personaFormSchema.safeParse({
+      name: personaName(),
+      description: personaDescription(),
+    });
+    if (!parsed.success) {
+      const nextErrors: { name?: string; description?: string } = {};
+      for (const issue of parsed.error.issues) {
+        const key = issue.path[0];
+        if (key === "name" && !nextErrors.name) {
+          nextErrors.name = issue.message;
+        }
+        if (key === "description" && !nextErrors.description) {
+          nextErrors.description = issue.message;
+        }
+      }
       setPersonaErrors(nextErrors);
       return;
     }
 
-    const editing = editingPersonaId();
-    if (editing) {
-      persistPersonas(
-        personas().map((persona) =>
-          persona.id === editing ? { ...persona, name, description } : persona,
-        ),
+    setPersonaSaving(true);
+    setPersonaSaveError(null);
+    try {
+      const editing = editingPersonaId();
+      if (editing) await editPersona(editing, parsed.data);
+      else await addPersona(parsed.data);
+      resetPersonaForm();
+    } catch (error) {
+      setPersonaSaveError(
+        error instanceof Error
+          ? error.message
+          : "Could not save the persona.",
       );
-    } else {
-      const id =
-        globalThis.crypto?.randomUUID?.() ??
-        `persona-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      persistPersonas([...personas(), { id, name, description }]);
+    } finally {
+      setPersonaSaving(false);
     }
-    resetPersonaForm();
   };
 
-  const removePersona = (id: string) => {
-    persistPersonas(personas().filter((persona) => persona.id !== id));
-    if (editingPersonaId() === id) resetPersonaForm();
+  const deletePersona = async (id: string) => {
+    setRemovingPersonaId(id);
+    setPersonaSaveError(null);
+    try {
+      await removePersona(id);
+      if (editingPersonaId() === id) resetPersonaForm();
+    } catch (error) {
+      setPersonaSaveError(
+        error instanceof Error
+          ? error.message
+          : "Could not delete the persona.",
+      );
+    } finally {
+      setRemovingPersonaId(null);
+    }
   };
 
   const checkUsername = async () => {
@@ -413,7 +463,7 @@ export function ProfilePage() {
   };
 
   return (
-    <div class="mx-auto max-w-2xl">
+    <div class="mx-auto max-w-3xl">
       <PageHeader
         title="My profile"
         description="Your public profile and account preferences."
@@ -426,117 +476,93 @@ export function ProfilePage() {
 
       <form onSubmit={save} class="space-y-6">
         <Card>
+          <CardHeader>
+            <CardTitle>Profile</CardTitle>
+            <CardDescription>
+              How you appear to other readers and creators.
+            </CardDescription>
+          </CardHeader>
           <CardContent class="space-y-5">
-            <TagField
-              id="profile-following"
-              label="Following"
-              value={followedTags()}
-              onValueChange={setFollowedTags}
-              placeholder="Follow tags…"
-              description="Follow tags to show them on your home timeline."
-            />
-
-            <TagField
-              id="profile-blocked"
-              label="Blocked"
-              icon={XIcon}
-              value={blockedTags()}
-              onValueChange={setBlockedTags}
-              placeholder="Block tags…"
-              description="Content with these tags is hidden from your timeline, catalogs, and search."
-            />
-
-            <LabeledField
-              id="profile-email"
-              label="Email"
-              hint="This will be used for sign-in and account recovery."
-            >
-              <Input
-                id="profile-email"
-                type="email"
-                value={auth.user()?.email ?? ""}
-                disabled
-              />
-            </LabeledField>
-
             <AvatarField
-              file={avatarFile()}
-              onFileChange={(file) => {
-                setAvatarError(null);
-                setAvatarFile(file);
-                if (file) setAvatarCleared(false);
-              }}
-              currentUrl={avatarUrl()}
-              onRemove={() => setAvatarCleared(true)}
-              error={avatarError()}
-              onError={setAvatarError}
-              icon={UserIcon}
-              hint="PNG, JPG, or WebP up to 2 MB. Cropped to a 512×512 square."
-              uploadLabel="Upload avatar"
-              changeLabel="Change avatar"
-            />
+                  file={avatarFile()}
+                  onFileChange={(file) => {
+                    setAvatarError(null);
+                    setAvatarFile(file);
+                    if (file) setAvatarCleared(false);
+                  }}
+                  currentUrl={avatarUrl()}
+                  onRemove={() => setAvatarCleared(true)}
+                  error={avatarError()}
+                  onError={setAvatarError}
+                  icon={UserIcon}
+                  hint="PNG, JPG, or WebP up to 2 MB. Cropped to a 512×512 square."
+                  uploadLabel="Upload avatar"
+                  changeLabel="Change avatar"
+                />
 
-            <LabeledField
-              id="profile-username"
-              label="Username"
-              hint="3–30 characters. Letters, numbers, underscores, and dots."
-              error={errors().username}
-              action={
-                <>
-                  <Show when={usernameStatus() === "checking"}>
-                    <Badge variant="secondary">Checking…</Badge>
-                  </Show>
-                  <Show when={usernameStatus() === "available"}>
-                    <Badge variant="secondary">Available</Badge>
-                  </Show>
-                  <Show when={usernameStatus() === "taken"}>
-                    <Badge variant="destructive">Taken</Badge>
-                  </Show>
-                  <Show when={usernameStatus() === "error"}>
-                    <Badge variant="destructive">Check failed</Badge>
-                  </Show>
-                </>
-              }
-            >
-              <div class="flex gap-2">
+                <div class="grid gap-4 sm:grid-cols-2">
+                  <LabeledField
+                    id="profile-username"
+                    label="Username"
+                    hint="3–30 characters. Letters, numbers, underscores, and dots."
+                    error={errors().username}
+                    action={
+                      <>
+                        <Show when={usernameStatus() === "checking"}>
+                          <Badge variant="secondary">Checking…</Badge>
+                        </Show>
+                        <Show when={usernameStatus() === "available"}>
+                          <Badge variant="secondary">Available</Badge>
+                        </Show>
+                        <Show when={usernameStatus() === "taken"}>
+                          <Badge variant="destructive">Taken</Badge>
+                        </Show>
+                        <Show when={usernameStatus() === "error"}>
+                          <Badge variant="destructive">Check failed</Badge>
+                        </Show>
+                      </>
+                    }
+                  >
+                    <div class="flex gap-2">
+                      <Input
+                        id="profile-username"
+                        class="flex-1"
+                        value={username()}
+                        aria-invalid={errors().username ? "true" : undefined}
+                        onValueChange={(value) => {
+                          usernameCheckSeq += 1;
+                          setUsername(value);
+                          setUsernameStatus("idle");
+                          clear("username");
+                        }}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={usernameStatus() === "checking"}
+                        onClick={() => void checkUsername()}
+                      >
+                        Check
+                      </Button>
+                    </div>
+                  </LabeledField>
+
+              <LabeledField
+                id="profile-name"
+                label="Display name"
+                error={errors().displayName}
+              >
                 <Input
-                  id="profile-username"
-                  class="flex-1"
-                  value={username()}
-                  aria-invalid={errors().username ? "true" : undefined}
+                  id="profile-name"
+                  value={displayName()}
+                  aria-invalid={errors().displayName ? "true" : undefined}
                   onValueChange={(value) => {
-                    usernameCheckSeq += 1;
-                    setUsername(value);
-                    setUsernameStatus("idle");
-                    clear("username");
+                    setDisplayName(value);
+                    clear("displayName");
                   }}
                 />
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={usernameStatus() === "checking"}
-                  onClick={() => void checkUsername()}
-                >
-                  Check
-                </Button>
-              </div>
-            </LabeledField>
-
-            <LabeledField
-              id="profile-name"
-              label="Display name"
-              error={errors().displayName}
-            >
-              <Input
-                id="profile-name"
-                value={displayName()}
-                aria-invalid={errors().displayName ? "true" : undefined}
-                onValueChange={(value) => {
-                  setDisplayName(value);
-                  clear("displayName");
-                }}
-              />
-            </LabeledField>
+              </LabeledField>
+            </div>
 
             <LabeledField
               id="profile-bio"
@@ -557,15 +583,121 @@ export function ProfilePage() {
               />
             </LabeledField>
 
-            <div class="space-y-2">
-              <div class="space-y-0.5">
-                <p class="text-sm font-medium">Theme</p>
-                <p class="text-muted-foreground text-xs">
-                  Pick the theme that fits your desk. Changes apply immediately.
-                </p>
-              </div>
-              <ThemePicker />
-            </div>
+                <LabeledField
+                  id="profile-email"
+                  label="Email"
+                  hint="Used for sign-in and account recovery."
+                >
+                  <Input
+                    id="profile-email"
+                    type="email"
+                    value={auth.user()?.email ?? ""}
+                    disabled
+                  />
+                </LabeledField>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Content & feed</CardTitle>
+                <CardDescription>
+                  Choose what appears in your timeline, catalogs, and search.
+                </CardDescription>
+              </CardHeader>
+              <CardContent class="space-y-5">
+                <TagField
+                  id="profile-following"
+                  label="Following"
+                  value={followedTags()}
+                  onValueChange={setFollowedTags}
+                  placeholder="Follow tags…"
+                  description="Follow tags to show them on your home timeline."
+                />
+
+                <TagField
+                  id="profile-blocked"
+                  label="Blocked"
+                  icon={XIcon}
+                  value={blockedTags()}
+                  onValueChange={setBlockedTags}
+                  placeholder="Block tags…"
+                  description="Content with these tags is hidden from your timeline, catalogs, and search."
+                />
+
+                <div class="grid gap-4 sm:grid-cols-2">
+                  <LabeledField
+                    id="profile-sort"
+                    label="Default sort"
+                    hint="The default return order of results in search pages."
+                  >
+                    <Select
+                      value={defaultSort()}
+                      onValueChange={(value) => {
+                        if (value === "latest" || value === "alphabetical") {
+                          setDefaultSort(value);
+                        }
+                      }}
+                      items={SORT_ITEMS}
+                    >
+                      <SelectTrigger
+                        id="profile-sort"
+                        class="h-10 w-full justify-between rounded-lg px-3 font-normal data-[size=default]:h-10"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <For each={SORT_ITEMS}>
+                          {(option) => (
+                            <SelectItem
+                              value={option.value}
+                              label={option.label}
+                            >
+                              {option.label}
+                            </SelectItem>
+                          )}
+                        </For>
+                      </SelectContent>
+                    </Select>
+                  </LabeledField>
+
+                  <LabeledField
+                    id="profile-language"
+                    label="Preferred language"
+                    hint="If selected, only content in this language will be shown in search."
+                  >
+                    <Select
+                      value={preferredLanguage() || ANY_LANGUAGE}
+                      onValueChange={(value) => {
+                        setPreferredLanguage(
+                          value === ANY_LANGUAGE ? "" : (value ?? ""),
+                        );
+                      }}
+                      items={LANGUAGE_ITEMS}
+                    >
+                      <SelectTrigger
+                        id="profile-language"
+                        class="h-10 w-full justify-between rounded-lg px-3 font-normal data-[size=default]:h-10"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <For each={LANGUAGE_ITEMS}>
+                          {(option) => (
+                            <SelectItem
+                              value={option.value}
+                              label={option.label}
+                            >
+                              {option.label}
+                            </SelectItem>
+                          )}
+                        </For>
+                      </SelectContent>
+                    </Select>
+                  </LabeledField>
+                </div>
+              </CardContent>
+            </Card>
 
             <Dialog
               open={personasOpen()}
@@ -574,24 +706,83 @@ export function ProfilePage() {
                 else closePersonas();
               }}
             >
-              <DialogTrigger
-                render={(partProps) => (
-                  <Button
-                    {...partProps}
-                    type="button"
-                    variant="outline"
-                    class="w-full"
+              <Card>
+                <CardHeader>
+                  <CardTitle>Personas</CardTitle>
+                  <CardDescription>
+                    The identities you use when chatting with bots.
+                  </CardDescription>
+                  <CardAction>
+                    <DialogTrigger
+                      render={(partProps) => (
+                        <Button
+                          {...partProps}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                        >
+                          <PlusIcon class="size-4" />
+                          {personas().length > 0 ? "Manage" : "New persona"}
+                        </Button>
+                      )}
+                    />
+                  </CardAction>
+                </CardHeader>
+                <CardContent class="space-y-3">
+                  <Show when={personasError()}>
+                    {(message) => (
+                      <p class="text-destructive text-sm" role="alert">
+                        {message()}
+                      </p>
+                    )}
+                  </Show>
+                  <Show
+                    when={!personasLoading() || personas().length > 0}
+                    fallback={
+                      <p class="text-muted-foreground text-sm">
+                        Loading personas…
+                      </p>
+                    }
                   >
-                    <UsersIcon class="size-4" />
-                    Edit personas
-                    <Show when={personas().length > 0}>
-                      <Badge variant="secondary" class="ml-auto">
-                        {personas().length}
-                      </Badge>
+                    <Show
+                      when={personas().length > 0}
+                      fallback={
+                        <div class="text-muted-foreground grid place-items-center gap-2 rounded-lg border border-dashed p-6 text-center text-xs">
+                          <UsersIcon class="size-5" />
+                          <p>No personas yet. Create one to get started.</p>
+                        </div>
+                      }
+                    >
+                      <div class="grid gap-3 sm:grid-cols-2">
+                        <For each={personas().slice(0, 4)}>
+                          {(persona) => (
+                            <div class="flex items-start gap-3 rounded-lg border p-3">
+                              <span class="bg-muted text-muted-foreground grid size-8 shrink-0 place-items-center rounded-full text-xs font-medium">
+                                {getInitials(persona.name)}
+                              </span>
+                              <div class="min-w-0 flex-1 space-y-0.5">
+                                <p class="truncate text-sm font-medium">
+                                  {persona.name}
+                                </p>
+                                <Show when={persona.description}>
+                                  <p class="text-muted-foreground line-clamp-2 text-xs whitespace-pre-line">
+                                    {persona.description}
+                                  </p>
+                                </Show>
+                              </div>
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                      <Show when={personas().length > 4}>
+                        <p class="text-muted-foreground mt-2 text-xs">
+                          +{personas().length - 4} more — open Manage to edit.
+                        </p>
+                      </Show>
                     </Show>
-                  </Button>
-                )}
-              />
+                  </Show>
+                </CardContent>
+              </Card>
               <DialogContent class="sm:max-w-lg">
                 <DialogHeader>
                   <DialogTitle>Personas</DialogTitle>
@@ -601,6 +792,13 @@ export function ProfilePage() {
                 </DialogHeader>
 
                 <div class="space-y-4">
+                  <Show when={personasError()}>
+                    {(message) => (
+                      <p class="text-destructive text-sm" role="alert">
+                        {message()}
+                      </p>
+                    )}
+                  </Show>
                   <Show
                     when={personas().length > 0}
                     fallback={
@@ -642,7 +840,8 @@ export function ProfilePage() {
                                 variant="ghost"
                                 size="icon-sm"
                                 aria-label={`Delete ${persona.name}`}
-                                onClick={() => removePersona(persona.id)}
+                                disabled={removingPersonaId() === persona.id}
+                                onClick={() => void deletePersona(persona.id)}
                               >
                                 <TrashIcon class="size-4" />
                               </Button>
@@ -719,12 +918,25 @@ export function ProfilePage() {
                       />
                     </LabeledField>
 
+                    <Show when={personaSaveError()}>
+                      {(message) => (
+                        <p class="text-destructive text-sm" role="alert">
+                          {message()}
+                        </p>
+                      )}
+                    </Show>
+
                     <Button
                       type="submit"
                       class="w-full"
+                      disabled={personaSaving()}
                       variant={editingPersonaId() ? "default" : "secondary"}
                     >
-                      {editingPersonaId() ? "Save persona" : "Add persona"}
+                      {personaSaving()
+                        ? "Saving…"
+                        : editingPersonaId()
+                          ? "Save persona"
+                          : "Add persona"}
                     </Button>
                   </form>
                 </div>
@@ -737,114 +949,26 @@ export function ProfilePage() {
               </DialogContent>
             </Dialog>
 
-            <LabeledField
-              id="profile-sort"
-              label="Default sort"
-              hint="The default return order of results in search pages."
-            >
-              <Select
-                value={defaultSort()}
-                onValueChange={(value) => {
-                  if (value === "latest" || value === "alphabetical") {
-                    setDefaultSort(value);
-                  }
-                }}
-                items={SORT_ITEMS}
-              >
-                <SelectTrigger
-                  id="profile-sort"
-                  class="h-10 w-full justify-between rounded-lg px-3 font-normal data-[size=default]:h-10"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <For each={SORT_ITEMS}>
-                    {(option) => (
-                      <SelectItem value={option.value} label={option.label}>
-                        {option.label}
-                      </SelectItem>
-                    )}
-                  </For>
-                </SelectContent>
-              </Select>
-            </LabeledField>
+            <Card>
+              <CardHeader>
+                <CardTitle>Appearance</CardTitle>
+                <CardDescription>
+                  Pick the theme that fits your desk. Changes apply immediately.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ThemePicker />
+              </CardContent>
+            </Card>
 
-            <LabeledField
-              id="profile-language"
-              label="Preferred language"
-              hint="If selected, only content in this language will be shown in search. Some languages have far fewer cards, so check the language filter in search first."
-            >
-              <Select
-                value={preferredLanguage() || ANY_LANGUAGE}
-                onValueChange={(value) => {
-                  setPreferredLanguage(value === ANY_LANGUAGE ? "" : (value ?? ""));
-                }}
-                items={LANGUAGE_ITEMS}
-              >
-                <SelectTrigger
-                  id="profile-language"
-                  class="h-10 w-full justify-between rounded-lg px-3 font-normal data-[size=default]:h-10"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <For each={LANGUAGE_ITEMS}>
-                    {(option) => (
-                      <SelectItem value={option.value} label={option.label}>
-                        {option.label}
-                      </SelectItem>
-                    )}
-                  </For>
-                </SelectContent>
-              </Select>
-            </LabeledField>
-
-            <Show when={saveError()}>
-              {(message) => (
-                <p class="text-destructive text-sm" role="alert">
-                  {message()}
-                </p>
-              )}
-            </Show>
-
-            <Button type="submit" class="w-full" disabled={saving()}>
-              {saving() ? "Updating…" : "Update profile"}
-            </Button>
-
-            <Show when={saved()}>
-              <p
-                class="text-muted-foreground text-center text-xs"
-                role="status"
-              >
-                Profile updated.
-              </p>
-            </Show>
-
-            <p class="text-muted-foreground text-center text-xs">
-              Display name, username, and avatar save to your account. Bio and
-              content preferences are stored in this browser.
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <Collapsible
-            open={advancedOpen()}
-            onOpenChange={setAdvancedOpen}
-            class="space-y-4"
-          >
-            <CollapsibleTrigger class="focus-visible:ring-ring/50 flex w-full items-center justify-between gap-2 px-(--card-spacing) text-left text-sm font-medium outline-none focus-visible:ring-3">
-              <span>Advanced</span>
-              <ChevronDownIcon
-                class={cn(
-                  "text-muted-foreground size-4 transition-transform",
-                  advancedOpen() && "rotate-180",
-                )}
-              />
-            </CollapsibleTrigger>
-
-            <CollapsibleContent>
-              <CardContent class="space-y-5">
+            <Card>
+              <CardHeader>
+                <CardTitle>Privacy & content</CardTitle>
+                <CardDescription>
+                  Control what content is shown across Charia.
+                </CardDescription>
+              </CardHeader>
+              <CardContent class="grid gap-5 sm:grid-cols-2">
                 <SegmentedSetting
                   label="NSFW content"
                   value={showNsfw() ? "show" : "hide"}
@@ -867,78 +991,102 @@ export function ProfilePage() {
                   hint="Whether or not to show NSFL content in search."
                 />
 
-                <SegmentedSetting
-                  label="Blur NSFW images"
-                  value={blurNsfw() ? "blur" : "clear"}
-                  options={[
-                    { value: "blur", label: "Blur NSFW images" },
-                    { value: "clear", label: "Unblur NSFW images" },
-                  ]}
-                  onChange={(value) => setBlurNsfw(value === "blur")}
-                  hint="Whether to blur NSFW images. Takes effect on a brief delay due to caching."
-                />
-
-                <div class="space-y-2 border-t pt-4">
-                  <p class="text-sm font-medium">Delete account</p>
-                  <p class="text-muted-foreground text-xs">
-                    Permanently remove your account, profile, and content. This
-                    cannot be undone.
-                  </p>
-
-                  <AlertDialog
-                    open={deleteOpen()}
-                    onOpenChange={setDeleteOpen}
-                  >
-                    <AlertDialogTrigger
-                      render={(partProps) => (
-                        <Button
-                          {...partProps}
-                          type="button"
-                          variant="outline"
-                          class="w-full border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        >
-                          <TrashIcon class="size-4" />
-                          Permanently delete account
-                        </Button>
-                      )}
-                    />
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>
-                          Permanently delete your account?
-                        </AlertDialogTitle>
-                        <AlertDialogDescription>
-                          This removes your profile and signs you out. This
-                          cannot be undone.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <Show when={deleteError()}>
-                        {(message) => (
-                          <p class="text-destructive text-sm" role="alert">
-                            {message()}
-                          </p>
-                        )}
-                      </Show>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel type="button" disabled={deleting()}>
-                          Cancel
-                        </AlertDialogCancel>
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          disabled={deleting()}
-                          onClick={() => void deleteAccount()}
-                        >
-                          {deleting() ? "Deleting…" : "Delete account"}
-                        </Button>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
+                <div class="sm:col-span-2">
+                  <SegmentedSetting
+                    label="Blur NSFW images"
+                    value={blurNsfw() ? "blur" : "clear"}
+                    options={[
+                      { value: "blur", label: "Blur NSFW images" },
+                      { value: "clear", label: "Unblur NSFW images" },
+                    ]}
+                    onChange={(value) => setBlurNsfw(value === "blur")}
+                    hint="Whether to blur NSFW images. Takes effect on a brief delay due to caching."
+                  />
                 </div>
               </CardContent>
-            </CollapsibleContent>
-          </Collapsible>
-        </Card>
+            </Card>
+
+            <Card class="ring-destructive/25">
+              <CardHeader>
+                <CardTitle class="text-destructive">Danger zone</CardTitle>
+                <CardDescription>
+                  Permanently remove your account, profile, and content. This
+                  cannot be undone.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <AlertDialog open={deleteOpen()} onOpenChange={setDeleteOpen}>
+                  <AlertDialogTrigger
+                    render={(partProps) => (
+                      <Button
+                        {...partProps}
+                        type="button"
+                        variant="outline"
+                        class="w-full border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive sm:w-auto"
+                      >
+                        <TrashIcon class="size-4" />
+                        Permanently delete account
+                      </Button>
+                    )}
+                  />
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>
+                        Permanently delete your account?
+                      </AlertDialogTitle>
+                      <AlertDialogDescription>
+                        This removes your profile and signs you out. This cannot
+                        be undone.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <Show when={deleteError()}>
+                      {(message) => (
+                        <p class="text-destructive text-sm" role="alert">
+                          {message()}
+                        </p>
+                      )}
+                    </Show>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel type="button" disabled={deleting()}>
+                        Cancel
+                      </AlertDialogCancel>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        disabled={deleting()}
+                        onClick={() => void deleteAccount()}
+                      >
+                        {deleting() ? "Deleting…" : "Delete account"}
+                      </Button>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </CardContent>
+            </Card>
+
+        <div class="bg-card/95 sticky bottom-4 z-10 flex flex-col gap-3 rounded-xl p-4 shadow-lg ring-1 ring-foreground/10 backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between">
+          <div class="space-y-1 text-xs">
+            <p class="text-muted-foreground">
+              Display name, username, and avatar save to your account. Bio and
+              content preferences are stored in this browser.
+            </p>
+            <Show when={saveError()}>
+              {(message) => (
+                <p class="text-destructive text-sm" role="alert">
+                  {message()}
+                </p>
+              )}
+            </Show>
+            <Show when={saved()}>
+              <p class="font-medium" role="status">
+                Profile updated.
+              </p>
+            </Show>
+          </div>
+          <Button type="submit" class="shrink-0 sm:min-w-36" disabled={saving()}>
+            {saving() ? "Updating…" : "Update profile"}
+          </Button>
+        </div>
       </form>
     </div>
   );

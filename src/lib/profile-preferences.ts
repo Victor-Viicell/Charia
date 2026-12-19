@@ -2,22 +2,13 @@ import { createSignal } from "solid-js";
 
 import type { SortId } from "./catalog-filters";
 
-/** A saved identity the reader can use when chatting with bots. */
-export interface Persona {
-  id: string;
-  name: string;
-  description: string;
-}
-
 /**
  * Profile fields that are not stored on the Better Auth user (bio and viewer
  * preferences). Kept in local storage next to the theme choice so the profile
- * form can persist them across reloads.
+ * form can persist them across reloads. Personas live in the database instead.
  */
 export interface ProfilePreferences {
   bio: string;
-  /** Identities the reader has saved for roleplay. */
-  personas: Persona[];
   /** Tags the reader follows; used to shape the home timeline. */
   followedTags: string[];
   /** Tags whose content is hidden from timelines, catalogs, and search. */
@@ -35,7 +26,6 @@ export const PROFILE_PREFERENCES_KEY = "charia-profile-preferences";
 
 const DEFAULTS: ProfilePreferences = {
   bio: "",
-  personas: [],
   followedTags: [],
   blockedTags: [],
   defaultSort: "latest",
@@ -65,24 +55,6 @@ export function readProfilePreferences(): ProfilePreferences {
     const parsed = JSON.parse(raw) as Partial<ProfilePreferences>;
     return {
       bio: typeof parsed.bio === "string" ? parsed.bio : DEFAULTS.bio,
-      personas: Array.isArray(parsed.personas)
-        ? parsed.personas.flatMap((persona) => {
-            if (!persona || typeof persona !== "object") return [];
-            const entry = persona as Partial<Persona>;
-            if (typeof entry.id !== "string" || !entry.id) return [];
-            if (typeof entry.name !== "string" || !entry.name.trim()) return [];
-            return [
-              {
-                id: entry.id,
-                name: entry.name,
-                description:
-                  typeof entry.description === "string"
-                    ? entry.description
-                    : "",
-              },
-            ];
-          })
-        : DEFAULTS.personas,
       followedTags: Array.isArray(parsed.followedTags)
         ? parsed.followedTags.filter(
             (tag): tag is string => typeof tag === "string",
