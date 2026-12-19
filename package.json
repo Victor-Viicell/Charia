@@ -6,7 +6,7 @@
   "scripts": {
     "start": "vite",
     "dev": "vite",
-    "dev:api": "bun run server/dev.ts",
+    "dev:api": "bun --watch run server/dev.ts",
     "dev:all": "concurrently --kill-others-on-fail --names web,api --prefix-colors cyan,magenta \"bun run dev\" \"bun run dev:api\"",
     "build": "vite build",
     "serve": "vite preview",

@@ -1,5 +1,12 @@
 import { useNavigate } from "@solidjs/router";
-import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
+import {
+  For,
+  Show,
+  createEffect,
+  createSignal,
+  onCleanup,
+  untrack,
+} from "solid-js";
 
 import { AvatarField } from "~/components/avatar-field";
 import { LabeledField } from "~/components/form-field";
@@ -145,7 +152,8 @@ function SegmentedSetting(props: SegmentedSettingProps) {
 export function ProfilePage() {
   const auth = useAuth();
   const navigate = useNavigate();
-  const stored = profilePreferences();
+  // Initial seeds only; later changes are written explicitly on save.
+  const stored = untrack(profilePreferences);
 
   const [displayName, setDisplayName] = createSignal("");
   // Seed (and re-sync) from the auth store inside a tracking scope.
