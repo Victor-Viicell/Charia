@@ -334,17 +334,6 @@ export function ContentDetail(props: ContentDetailProps) {
       ? `/users/${encodeURIComponent(props.ownerUsername)}`
       : undefined;
 
-  const history = () => {
-    const entries: { label: string; timestamp: number }[] = [];
-    if (props.createdAt) {
-      entries.push({ label: "Published", timestamp: props.createdAt });
-    }
-    if (props.updatedAt && props.updatedAt !== props.createdAt) {
-      entries.push({ label: "Last updated", timestamp: props.updatedAt });
-    }
-    return entries;
-  };
-
   return (
     <div class="w-full space-y-8">
       <header class="grid grid-cols-1 items-start gap-5 md:grid-cols-[minmax(0,clamp(180px,26vw,480px))_minmax(0,1fr)]">
@@ -530,64 +519,6 @@ export function ContentDetail(props: ContentDetailProps) {
           title={`Definitions - May contain spoilers (Total ${props.totalTokens.toLocaleString()} token(s). Permanent: ${props.permanentTokens.toLocaleString()} token(s))`}
         >
           {props.definitions}
-        </DetailSection>
-
-        <DetailSection title="Discussion">
-          <p class="text-muted-foreground">
-            No discussion yet. Comments will appear here once this page opens
-            for discussion.
-          </p>
-        </DetailSection>
-
-        <DetailSection title="Shared public chats">
-          <p class="text-muted-foreground">
-            No public chats have been shared yet.
-          </p>
-        </DetailSection>
-
-        <DetailSection title="Gallery">
-          <Show
-            when={props.avatarUrl}
-            fallback={
-              <p class="text-muted-foreground">No gallery images yet.</p>
-            }
-          >
-            {(src) => (
-              <div class="flex flex-wrap gap-3">
-                <img
-                  src={src()}
-                  alt={`${props.title} artwork`}
-                  class="border-border size-28 rounded-lg border object-cover"
-                />
-              </div>
-            )}
-          </Show>
-        </DetailSection>
-
-        <DetailSection title="Forks">
-          <p class="text-muted-foreground">No forks yet.</p>
-        </DetailSection>
-
-        <DetailSection title="Version history">
-          <Show
-            when={history().length > 0}
-            fallback={
-              <p class="text-muted-foreground">No version history yet.</p>
-            }
-          >
-            <ul class="space-y-2">
-              <For each={history()}>
-                {(entry) => (
-                  <li class="flex flex-wrap items-baseline justify-between gap-2">
-                    <span class="font-medium">{entry.label}</span>
-                    <span class="text-muted-foreground text-xs">
-                      {formatDateTime(entry.timestamp)}
-                    </span>
-                  </li>
-                )}
-              </For>
-            </ul>
-          </Show>
         </DetailSection>
       </div>
 
