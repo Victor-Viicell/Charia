@@ -22,7 +22,6 @@ import {
 } from "~/components/icons";
 import { Badge } from "~/components/ui/badge";
 import { Button, buttonVariants } from "~/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -202,6 +201,9 @@ export function ContentDetail(props: ContentDetailProps) {
   const [disliked, setDisliked] = createSignal(false);
   const [copied, setCopied] = createSignal(false);
   const [fitCount, setFitCount] = createSignal(Number.POSITIVE_INFINITY);
+  const [detailTab, setDetailTab] = createSignal<"recommendations" | "comments">(
+    "recommendations",
+  );
   let copyTimer: number | undefined;
   let actionsRow: HTMLDivElement | undefined;
   let measureRow: HTMLDivElement | undefined;
@@ -588,38 +590,56 @@ export function ContentDetail(props: ContentDetailProps) {
       </div>
 
       <section class="space-y-4">
-        <Tabs defaultValue="recommendations" class="gap-4">
-          <TabsList class="mx-auto">
-            <TabsTrigger value="recommendations">Recommendations</TabsTrigger>
-            <TabsTrigger value="comments">Comments</TabsTrigger>
-          </TabsList>
+        <div class="bg-muted mx-auto flex w-fit max-w-full flex-wrap gap-1 overflow-x-auto rounded-lg p-[3px]">
+          <Button
+            size="sm"
+            variant={
+              detailTab() === "recommendations" ? "secondary" : "ghost"
+            }
+            class={cn(
+              detailTab() === "recommendations" && "bg-background shadow-sm",
+            )}
+            onClick={() => setDetailTab("recommendations")}
+          >
+            Recommendations
+          </Button>
+          <Button
+            size="sm"
+            variant={detailTab() === "comments" ? "secondary" : "ghost"}
+            class={cn(
+              detailTab() === "comments" && "bg-background shadow-sm",
+            )}
+            onClick={() => setDetailTab("comments")}
+          >
+            Comments
+          </Button>
+        </div>
 
-          <TabsContent value="recommendations" class="space-y-4">
-            <Show
-              when={props.related.length > 0}
-              fallback={
-                <p class="text-muted-foreground text-center text-sm">
-                  No results.
-                </p>
-              }
-            >
-              <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <For each={props.related}>
-                  {(entry) => <CatalogCard item={entry} kind={props.kind} />}
-                </For>
-              </div>
-            </Show>
-          </TabsContent>
-
-          <TabsContent value="comments">
-            <div class="border-border overflow-hidden rounded-xl border">
-              <CommentsSection
-                targetType={props.kind === "bots" ? "bot" : "lorebook"}
-                targetId={props.contentId}
-              />
+        <Show when={detailTab() === "recommendations"}>
+          <Show
+            when={props.related.length > 0}
+            fallback={
+              <p class="text-muted-foreground text-center text-sm">
+                No results.
+              </p>
+            }
+          >
+            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <For each={props.related}>
+                {(entry) => <CatalogCard item={entry} kind={props.kind} />}
+              </For>
             </div>
-          </TabsContent>
-        </Tabs>
+          </Show>
+        </Show>
+
+        <Show when={detailTab() === "comments"}>
+          <div class="border-border overflow-hidden rounded-xl border">
+            <CommentsSection
+              targetType={props.kind === "bots" ? "bot" : "lorebook"}
+              targetId={props.contentId}
+            />
+          </div>
+        </Show>
       </section>
     </div>
   );
