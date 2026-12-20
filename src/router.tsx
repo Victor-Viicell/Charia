@@ -11,7 +11,6 @@ import {
   BotDetailPage,
   LorebookDetailPage,
   TagDetailPage,
-  UserDetailPage,
 } from "~/pages/detail";
 import { HomePage, IndexPage } from "~/pages/home";
 import { LeaderboardPage } from "~/pages/leaderboard";
@@ -27,6 +26,7 @@ import { NotificationsPage } from "~/pages/notifications";
 import { ProfilePage } from "~/pages/profile";
 import { SearchPage } from "~/pages/search";
 import { SubscriptionPage } from "~/pages/subscription";
+import { UserDetailPage } from "~/pages/user-detail";
 
 export const routes = defineRoutes([
   // Public entry points

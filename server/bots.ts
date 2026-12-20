@@ -22,6 +22,7 @@ type BotSummary = {
   nsfw: boolean;
   avatarUrl: string | null;
   byline: string;
+  ownerUsername: string | null;
   createdAt: number;
 };
 
@@ -52,7 +53,18 @@ async function uniqueSlug(base: string): Promise<string> {
   }
 }
 
-function toSummary(row: BotRow, ownerName: string | null): BotSummary {
+function ownerHandle(
+  ownerName: string | null,
+  ownerUsername: string | null,
+): string {
+  return ownerUsername ?? ownerName ?? "creator";
+}
+
+function toSummary(
+  row: BotRow,
+  ownerName: string | null,
+  ownerUsername: string | null,
+): BotSummary {
   return {
     id: row.id,
     slug: row.slug,
@@ -64,7 +76,10 @@ function toSummary(row: BotRow, ownerName: string | null): BotSummary {
     visibility: row.visibility,
     nsfw: row.nsfw,
     avatarUrl: row.avatarUrl,
-    byline: row.anonymous ? "Anonymous" : `@${ownerName ?? "creator"}`,
+    byline: row.anonymous
+      ? "Anonymous"
+      : `@${ownerHandle(ownerName, ownerUsername)}`,
+    ownerUsername: row.anonymous ? null : ownerUsername,
     createdAt: row.createdAt.getTime(),
   };
 }
@@ -85,7 +100,7 @@ export async function listBots(request: Request): Promise<Response> {
   }
 
   const rows = await db
-    .select({ bot: bots, ownerName: user.name })
+    .select({ bot: bots, ownerName: user.name, ownerUsername: user.username })
     .from(bots)
     .leftJoin(user, eq(bots.ownerId, user.id))
     .where(
@@ -101,13 +116,17 @@ export async function listBots(request: Request): Promise<Response> {
     .orderBy(desc(bots.createdAt))
     .limit(100);
 
-  return json({ bots: rows.map((row) => toSummary(row.bot, row.ownerName)) });
+  return json({
+    bots: rows.map((row) =>
+      toSummary(row.bot, row.ownerName, row.ownerUsername),
+    ),
+  });
 }
 
 /** `GET /api/bots/:slug` — full bot record. */
 export async function getBot(request: Request, slug: string): Promise<Response> {
   const [row] = await db
-    .select({ bot: bots, ownerName: user.name })
+    .select({ bot: bots, ownerName: user.name, ownerUsername: user.username })
     .from(bots)
     .leftJoin(user, eq(bots.ownerId, user.id))
     .where(eq(bots.slug, slug))
@@ -127,7 +146,10 @@ export async function getBot(request: Request, slug: string): Promise<Response> 
   return json({
     bot: {
       ...row.bot,
-      byline: row.bot.anonymous ? "Anonymous" : `@${row.ownerName ?? "creator"}`,
+      byline: row.bot.anonymous
+        ? "Anonymous"
+        : `@${ownerHandle(row.ownerName, row.ownerUsername)}`,
+      ownerUsername: row.bot.anonymous ? null : row.ownerUsername,
     },
   });
 }
@@ -205,14 +227,20 @@ export async function createBot(request: Request): Promise<Response> {
   }
 
   const [row] = await db
-    .select({ bot: bots, ownerName: user.name })
+    .select({ bot: bots, ownerName: user.name, ownerUsername: user.username })
     .from(bots)
     .leftJoin(user, eq(bots.ownerId, user.id))
     .where(and(eq(bots.id, id), eq(bots.ownerId, ownerId)))
     .limit(1);
 
   return json(
-    { bot: { ...row.bot, byline: `@${row.ownerName ?? "creator"}` } },
+    {
+      bot: {
+        ...row.bot,
+        byline: `@${ownerHandle(row.ownerName, row.ownerUsername)}`,
+        ownerUsername: row.ownerUsername,
+      },
+    },
     201,
   );
 }

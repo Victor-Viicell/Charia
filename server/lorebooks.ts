@@ -20,6 +20,7 @@ type LorebookSummary = {
   nsfw: boolean;
   avatarUrl: string | null;
   byline: string;
+  ownerUsername: string | null;
   entryCount: number;
   createdAt: number;
 };
@@ -49,9 +50,17 @@ async function uniqueSlug(base: string): Promise<string> {
   }
 }
 
+function ownerHandle(
+  ownerName: string | null,
+  ownerUsername: string | null,
+): string {
+  return ownerUsername ?? ownerName ?? "creator";
+}
+
 function toSummary(
   row: LorebookRow,
   ownerName: string | null,
+  ownerUsername: string | null,
 ): LorebookSummary {
   return {
     id: row.id,
@@ -63,7 +72,10 @@ function toSummary(
     visibility: row.visibility,
     nsfw: row.nsfw,
     avatarUrl: row.avatarUrl,
-    byline: row.anonymous ? "Anonymous" : `@${ownerName ?? "creator"}`,
+    byline: row.anonymous
+      ? "Anonymous"
+      : `@${ownerHandle(ownerName, ownerUsername)}`,
+    ownerUsername: row.anonymous ? null : ownerUsername,
     entryCount: row.entries?.length ?? 0,
     createdAt: row.createdAt.getTime(),
   };
@@ -85,7 +97,11 @@ export async function listLorebooks(request: Request): Promise<Response> {
   }
 
   const rows = await db
-    .select({ book: lorebooks, ownerName: user.name })
+    .select({
+      book: lorebooks,
+      ownerName: user.name,
+      ownerUsername: user.username,
+    })
     .from(lorebooks)
     .leftJoin(user, eq(lorebooks.ownerId, user.id))
     .where(
@@ -101,7 +117,9 @@ export async function listLorebooks(request: Request): Promise<Response> {
     .limit(100);
 
   return json({
-    lorebooks: rows.map((row) => toSummary(row.book, row.ownerName)),
+    lorebooks: rows.map((row) =>
+      toSummary(row.book, row.ownerName, row.ownerUsername),
+    ),
   });
 }
 
@@ -111,7 +129,11 @@ export async function getLorebook(
   slug: string,
 ): Promise<Response> {
   const [row] = await db
-    .select({ book: lorebooks, ownerName: user.name })
+    .select({
+      book: lorebooks,
+      ownerName: user.name,
+      ownerUsername: user.username,
+    })
     .from(lorebooks)
     .leftJoin(user, eq(lorebooks.ownerId, user.id))
     .where(eq(lorebooks.slug, slug))
@@ -136,7 +158,8 @@ export async function getLorebook(
       },
       byline: row.book.anonymous
         ? "Anonymous"
-        : `@${row.ownerName ?? "creator"}`,
+        : `@${ownerHandle(row.ownerName, row.ownerUsername)}`,
+      ownerUsername: row.book.anonymous ? null : row.ownerUsername,
     },
   });
 }
@@ -215,7 +238,11 @@ export async function createLorebook(request: Request): Promise<Response> {
   }
 
   const [row] = await db
-    .select({ book: lorebooks, ownerName: user.name })
+    .select({
+      book: lorebooks,
+      ownerName: user.name,
+      ownerUsername: user.username,
+    })
     .from(lorebooks)
     .leftJoin(user, eq(lorebooks.ownerId, user.id))
     .where(and(eq(lorebooks.id, id), eq(lorebooks.ownerId, ownerId)))
@@ -230,7 +257,8 @@ export async function createLorebook(request: Request): Promise<Response> {
           tokenBudget: row.book.tokenBudget,
           recursive: row.book.recursive,
         },
-        byline: `@${row.ownerName ?? "creator"}`,
+        byline: `@${ownerHandle(row.ownerName, row.ownerUsername)}`,
+        ownerUsername: row.ownerUsername,
       },
     },
     201,

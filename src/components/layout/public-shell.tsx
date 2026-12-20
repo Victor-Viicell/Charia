@@ -14,6 +14,8 @@ const PUBLIC_LINKS = [
 export interface PublicShellProps {
   /** Render children edge-to-edge (the landing page supplies its own container). */
   bleed?: boolean;
+  /** Skip the centered max-width wrapper while keeping the page padding. */
+  fullWidth?: boolean;
   /**
    * Keep the header's **identity** — the logo, the name, the theme button — and drop its
    * **navigation** (the section links and the two account buttons). The landing page is a poster: its
@@ -92,7 +94,14 @@ export const PublicShell: ParentComponent<PublicShellProps> = (props) => (
     </header>
 
     <main class={cn("flex-1", !props.bleed && "px-4 py-6 md:px-6 lg:px-8")}>
-      <div class={cn(!props.bleed && "mx-auto w-full max-w-6xl")}>
+      <div
+        class={cn(
+          !props.bleed &&
+            (props.fullWidth
+              ? "w-full"
+              : "mx-auto w-full max-w-6xl"),
+        )}
+      >
         {props.children}
       </div>
     </main>

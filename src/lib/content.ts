@@ -28,6 +28,7 @@ export interface BotSummary {
   nsfw: boolean;
   avatarUrl: string | null;
   byline: string;
+  ownerUsername: string | null;
   createdAt: number;
 }
 
@@ -59,6 +60,7 @@ export interface LorebookSummary {
   nsfw: boolean;
   avatarUrl: string | null;
   byline: string;
+  ownerUsername: string | null;
   entryCount: number;
   createdAt: number;
 }

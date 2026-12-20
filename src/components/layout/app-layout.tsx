@@ -36,6 +36,11 @@ function isProtectedPath(pathname: string): boolean {
   );
 }
 
+/** Bot, lorebook, user, and tag detail routes fill the full content width. */
+function isDetailPath(pathname: string): boolean {
+  return /^\/(?:bots|lorebooks|users|tags)\/[^/]+\/?$/.test(pathname);
+}
+
 /**
  * Root route wrapper. Chooses public vs. application chrome and asks a
  * signed-out visitor to sign in before a members-only page renders.
@@ -46,6 +51,7 @@ export const AppLayout: ParentComponent = (props) => {
   const navigate = useNavigate();
 
   const isLogin = () => location.pathname === "/login";
+  const isDetail = createMemo(() => isDetailPath(location.pathname));
 
   /** Signed-out visitor trying to open a members-only page. */
   const requiresAuth = createMemo(
@@ -81,17 +87,18 @@ export const AppLayout: ParentComponent = (props) => {
                 fallback={
                   <PublicShell
                     bleed={location.pathname === "/"}
+                    fullWidth={isDetail()}
                     noNav={location.pathname === "/"}
                   >
                     {props.children}
                   </PublicShell>
                 }
               >
-                <AppShell>{props.children}</AppShell>
+                <AppShell fullWidth={isDetail()}>{props.children}</AppShell>
               </Show>
             }
           >
-            <PublicShell>
+            <PublicShell fullWidth={isDetail()}>
               <div class="grid place-items-center py-24 text-center">
                 <p class="text-muted-foreground text-sm">
                   Sign in to view this page.

@@ -459,7 +459,12 @@ function CreateMenu() {
 }
 
 /** Persistent application shell with sidebar, search, and account controls. */
-export const AppShell: ParentComponent = (props) => {
+export interface AppShellProps {
+  /** Skip the centered max-width wrapper while keeping the page padding. */
+  fullWidth?: boolean;
+}
+
+export const AppShell: ParentComponent<AppShellProps> = (props) => {
   const SIDEBAR_ANIMATION_MS = 200;
   const [menuOpen, setMenuOpen] = createSignal(false);
   // Kept mounted through the exit animation, then removed.
@@ -555,7 +560,9 @@ export const AppShell: ParentComponent = (props) => {
 
       <div class="relative flex min-h-0 flex-1">
         <main class="min-w-0 flex-1 overflow-y-auto px-4 py-6 md:px-6 lg:px-8">
-          <div class="mx-auto w-full max-w-6xl">{props.children}</div>
+          <div class={cn("w-full", !props.fullWidth && "mx-auto max-w-6xl")}>
+            {props.children}
+          </div>
         </main>
 
         <Show when={renderSidebar()}>

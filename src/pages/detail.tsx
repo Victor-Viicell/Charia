@@ -4,7 +4,11 @@ import { type JSX } from "@solidjs/web";
 
 import { CatalogCard } from "~/components/catalog-card";
 import {
-  ArrowLeftIcon,
+  ContentDetail,
+  DefinitionList,
+  type DefinitionBlock,
+} from "~/components/content-detail";
+import {
   ArrowRightIcon,
   BookIcon,
   BotIcon,
@@ -43,6 +47,13 @@ import {
   type LorebookRecord,
 } from "~/lib/content";
 import { downloadBotFile } from "~/lib/bot-file";
+import {
+  BEHAVIOR_GROUPS,
+  DEFAULT_BEHAVIOR,
+  behaviorSchema,
+  buildSystemPrompt,
+} from "~/lib/behavior";
+import { loadCatalogItems } from "~/lib/catalog-source";
 import { downloadLorebookFile } from "~/lib/lorebook-file";
 import { loadPersonas, personas } from "~/lib/personas";
 import { profilePreferences } from "~/lib/profile-preferences";
@@ -50,6 +61,8 @@ import {
   DEFAULT_LOREBOOK_SETTINGS,
   botFormSchema,
   lorebookFormSchema,
+  type LorebookEntry,
+  type LorebookSettings,
 } from "~/lib/schemas";
 import { cn } from "~/lib/utils";
 
@@ -167,14 +180,6 @@ export function EntityDetail(props: EntityDetailProps) {
     >
       {(current) => (
         <div class="space-y-6">
-          <a
-            href={DETAIL_BASE[props.kind]}
-            class="text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 text-sm transition-colors"
-          >
-            <ArrowLeftIcon class="size-4" />
-            Back to {meta().title}
-          </a>
-
           <div class="grid gap-6 lg:grid-cols-3">
             <div class="space-y-6 lg:col-span-2">
               <Card>
@@ -460,50 +465,433 @@ export function EntityDetail(props: EntityDetailProps) {
   );
 }
 
+interface BotDetail {
+  slug: string;
+  title: string;
+  tagline: string;
+  description: string;
+  creatorNote: string;
+  inChatName: string;
+  avatarUrl: string | null;
+  tags: string[];
+  languages: string[];
+  visibility: string;
+  nsfw: boolean;
+  byline: string;
+  ownerUsername: string | null;
+  anonymous: boolean;
+  createdAt: number | null;
+  updatedAt: number | null;
+  scenario: string;
+  greetings: BotRecord["greetings"];
+  behavior: Record<string, string>;
+  customInstruction: string;
+  systemPrompt: string;
+}
+
+interface LorebookDetail {
+  slug: string;
+  title: string;
+  summary: string;
+  creatorNote: string;
+  avatarUrl: string | null;
+  tags: string[];
+  languages: string[];
+  visibility: string;
+  nsfw: boolean;
+  byline: string;
+  ownerUsername: string | null;
+  anonymous: boolean;
+  createdAt: number | null;
+  updatedAt: number | null;
+  settings: LorebookSettings;
+  entries: LorebookEntry[];
+}
+
+function toMillis(value: string | number | null | undefined): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string") {
+    const parsed = Date.parse(value);
+    return Number.isNaN(parsed) ? null : parsed;
+  }
+  return null;
+}
+
+function handleFromByline(byline: string): string | null {
+  return byline.startsWith("@") ? byline.slice(1) : null;
+}
+
+function botDetail(record: BotRecord): BotDetail {
+  return {
+    slug: record.slug,
+    title: record.name,
+    tagline: record.tagline ?? "",
+    description: record.description ?? "",
+    creatorNote: record.creatorNote ?? "",
+    inChatName: record.inChatName ?? "",
+    avatarUrl: record.avatarUrl,
+    tags: record.tags ?? [],
+    languages: record.languages?.length ? record.languages : ["English"],
+    visibility: record.visibility,
+    nsfw: record.nsfw,
+    byline: record.byline,
+    ownerUsername: record.ownerUsername ?? handleFromByline(record.byline),
+    anonymous: record.anonymous,
+    createdAt: toMillis(record.createdAt),
+    updatedAt: toMillis(record.updatedAt),
+    scenario: record.scenario ?? "",
+    greetings: record.greetings ?? {},
+    behavior: record.behavior ?? {},
+    customInstruction: record.customInstruction ?? "",
+    systemPrompt: record.systemPrompt ?? "",
+  };
+}
+
+function fixtureBotDetail(item: CatalogItem): BotDetail {
+  return {
+    slug: item.id,
+    title: item.title,
+    tagline: "",
+    description: item.description,
+    creatorNote: "",
+    inChatName: "",
+    avatarUrl: null,
+    tags: item.tags,
+    languages: item.languages,
+    visibility: "public",
+    nsfw: Boolean(item.nsfw),
+    byline: item.byline,
+    ownerUsername: handleFromByline(item.byline),
+    anonymous: false,
+    createdAt: null,
+    updatedAt: null,
+    scenario: "",
+    greetings: {},
+    behavior: {},
+    customInstruction: "",
+    systemPrompt: "",
+  };
+}
+
+function estimateTokens(text: string): number {
+  const trimmed = text.trim();
+  return trimmed ? Math.ceil(trimmed.length / 4) : 0;
+}
+
+function botDefinitionBlocks(bot: BotDetail): DefinitionBlock[] {
+  const blocks: DefinitionBlock[] = [];
+  if (bot.description) {
+    blocks.push({ label: "Description", value: bot.description });
+  }
+  if (bot.scenario) {
+    blocks.push({ label: "Scenario", value: bot.scenario });
+  }
+  if (bot.creatorNote) {
+    blocks.push({ label: "Creator's note", value: bot.creatorNote });
+  }
+  for (const [language, entry] of Object.entries(bot.greetings)) {
+    entry.greetings.forEach((greeting, index) => {
+      const name = greeting.label.trim() || `Greeting ${index + 1}`;
+      blocks.push({
+        label: `${language} · ${name}${index === entry.default ? " (default)" : ""}`,
+        value: greeting.text,
+      });
+    });
+  }
+  const behaviorLines = BEHAVIOR_GROUPS.flatMap((group) => {
+    const value = bot.behavior[group.id];
+    const choice = group.choices.find((entry) => entry.value === value);
+    return value && choice ? [`${group.label}: ${choice.label}`] : [];
+  });
+  if (behaviorLines.length > 0) {
+    blocks.push({ label: "Behavior", value: behaviorLines.join("\n") });
+  }
+  if (bot.customInstruction) {
+    blocks.push({ label: "Custom instruction", value: bot.customInstruction });
+  }
+  if (bot.systemPrompt) {
+    blocks.push({ label: "System prompt", value: bot.systemPrompt });
+  }
+  return blocks;
+}
+
+function botTokenCounts(bot: BotDetail): {
+  totalTokens: number;
+  permanentTokens: number;
+} {
+  const hasRecordData = Boolean(
+    bot.systemPrompt ||
+      bot.scenario ||
+      Object.keys(bot.behavior ?? {}).length > 0,
+  );
+  const parsedBehavior = behaviorSchema.safeParse(bot.behavior ?? {});
+  const permanentSource =
+    bot.systemPrompt ||
+    (hasRecordData
+      ? buildSystemPrompt({
+          description: bot.description,
+          scenario: bot.scenario,
+          behavior: parsedBehavior.success
+            ? parsedBehavior.data
+            : DEFAULT_BEHAVIOR,
+          customInstruction: bot.customInstruction,
+        })
+      : "");
+  const greetingText = Object.values(bot.greetings ?? {})
+    .flatMap((entry) => entry.greetings.map((greeting) => greeting.text))
+    .join("\n");
+  const permanentTokens = estimateTokens(permanentSource);
+  return {
+    totalTokens:
+      permanentTokens +
+      estimateTokens(greetingText) +
+      (hasRecordData ? 0 : estimateTokens(bot.description)),
+    permanentTokens,
+  };
+}
+
+function exportBotRecord(bot: BotRecord) {
+  const languages = bot.languages?.length
+    ? bot.languages
+    : Object.keys(bot.greetings ?? {}).length
+      ? Object.keys(bot.greetings)
+      : ["English"];
+  const parsed = botFormSchema.safeParse({
+    name: bot.name,
+    tagline: bot.tagline,
+    creatorNote: bot.creatorNote,
+    inChatName: bot.inChatName,
+    tags: bot.tags,
+    languages,
+    visibility: bot.visibility,
+    anonymous: bot.anonymous,
+    nsfw: bot.nsfw,
+    description: bot.description,
+    scenario: bot.scenario,
+    greetings: bot.greetings,
+    behavior: bot.behavior,
+    customInstruction: bot.customInstruction,
+  });
+  if (parsed.success) downloadBotFile(parsed.data);
+}
+
+function resolvedEntries(book: LorebookRecord): LorebookEntry[] {
+  if (book.entries?.length) return book.entries;
+  if (!book.body) return [];
+  return [
+    {
+      title: book.name,
+      keywords: [],
+      secondaryKeywords: [],
+      content: book.body,
+      enabled: true,
+      insertionOrder: 10,
+      caseSensitive: false,
+      priority: 10,
+      selective: false,
+      selectiveLogic: "and",
+      constant: false,
+      probability: 100,
+    },
+  ];
+}
+
+function lorebookDetail(record: LorebookRecord): LorebookDetail {
+  return {
+    slug: record.slug,
+    title: record.name,
+    summary: record.summary ?? "",
+    creatorNote: record.creatorNote ?? "",
+    avatarUrl: record.avatarUrl,
+    tags: record.tags ?? [],
+    languages: record.languages?.length ? record.languages : ["English"],
+    visibility: record.visibility,
+    nsfw: record.nsfw,
+    byline: record.byline,
+    ownerUsername: record.ownerUsername ?? handleFromByline(record.byline),
+    anonymous: record.anonymous,
+    createdAt: toMillis(record.createdAt),
+    updatedAt: toMillis(record.updatedAt),
+    settings: record.settings ?? DEFAULT_LOREBOOK_SETTINGS,
+    entries: resolvedEntries(record),
+  };
+}
+
+function fixtureLorebookDetail(item: CatalogItem): LorebookDetail {
+  return {
+    slug: item.id,
+    title: item.title,
+    summary: item.description,
+    creatorNote: "",
+    avatarUrl: null,
+    tags: item.tags,
+    languages: item.languages,
+    visibility: "public",
+    nsfw: Boolean(item.nsfw),
+    byline: item.byline,
+    ownerUsername: handleFromByline(item.byline),
+    anonymous: false,
+    createdAt: null,
+    updatedAt: null,
+    settings: DEFAULT_LOREBOOK_SETTINGS,
+    entries: [],
+  };
+}
+
+function lorebookTokens(entries: LorebookEntry[]): {
+  totalTokens: number;
+  permanentTokens: number;
+} {
+  let totalTokens = 0;
+  let permanentTokens = 0;
+  for (const entry of entries) {
+    const tokens = estimateTokens(entry.content);
+    totalTokens += tokens;
+    if (entry.constant) permanentTokens += tokens;
+  }
+  return { totalTokens, permanentTokens };
+}
+
+function LorebookDefinitionPanel(props: { book: LorebookDetail }) {
+  const settings = () => props.book.settings ?? DEFAULT_LOREBOOK_SETTINGS;
+  return (
+    <div class="space-y-4">
+      <Show when={props.book.creatorNote}>
+        <DefinitionList
+          blocks={[
+            { label: "Creator's note", value: props.book.creatorNote },
+          ]}
+        />
+      </Show>
+
+      <dl class="grid gap-2 text-xs sm:grid-cols-3">
+        <div class="bg-muted/40 border-border rounded-lg border px-3 py-2">
+          <dt class="text-muted-foreground">Scan depth</dt>
+          <dd class="font-medium">{settings().scanDepth}</dd>
+        </div>
+        <div class="bg-muted/40 border-border rounded-lg border px-3 py-2">
+          <dt class="text-muted-foreground">Token budget</dt>
+          <dd class="font-medium">{settings().tokenBudget}</dd>
+        </div>
+        <div class="bg-muted/40 border-border rounded-lg border px-3 py-2">
+          <dt class="text-muted-foreground">Recursive scanning</dt>
+          <dd class="font-medium">{settings().recursive ? "On" : "Off"}</dd>
+        </div>
+      </dl>
+
+      <Show
+        when={props.book.entries.length > 0}
+        fallback={<p class="text-muted-foreground">No entries yet.</p>}
+      >
+        <div class="space-y-3">
+          <For each={props.book.entries}>
+            {(entry, index) => (
+              <div class="border-border bg-muted/30 space-y-1.5 rounded-lg border p-3">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-medium">
+                    {index() + 1}. {entry.title}
+                  </span>
+                  <Show when={!entry.enabled}>
+                    <Badge variant="outline">Disabled</Badge>
+                  </Show>
+                  <Show when={entry.constant}>
+                    <Badge variant="secondary">Constant</Badge>
+                  </Show>
+                  <Show when={entry.selective}>
+                    <Badge variant="secondary">Selective</Badge>
+                  </Show>
+                </div>
+                <Show when={entry.keywords.length > 0}>
+                  <p class="text-muted-foreground text-xs">
+                    Keywords: {entry.keywords.join(", ")}
+                  </p>
+                </Show>
+                <Show when={entry.secondaryKeywords.length > 0}>
+                  <p class="text-muted-foreground text-xs">
+                    Secondary keywords: {entry.secondaryKeywords.join(", ")}
+                  </p>
+                </Show>
+                <p class="leading-relaxed whitespace-pre-line">
+                  {entry.content}
+                </p>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
+function exportLorebookRecord(book: LorebookRecord) {
+  const parsed = lorebookFormSchema.safeParse({
+    name: book.name,
+    summary: book.summary,
+    creatorNote: book.creatorNote,
+    tags: book.tags,
+    languages: book.languages?.length ? book.languages : ["English"],
+    visibility: book.visibility,
+    anonymous: book.anonymous,
+    nsfw: book.nsfw,
+    settings: book.settings ?? DEFAULT_LOREBOOK_SETTINGS,
+    entries: resolvedEntries(book),
+  });
+  if (parsed.success) downloadLorebookFile(parsed.data);
+}
+
+async function loadRelated(
+  kind: "bots" | "lorebooks",
+  slug: string,
+): Promise<CatalogItem[]> {
+  try {
+    const items = await loadCatalogItems(kind);
+    return items.filter((item) => item.id !== slug).slice(0, 3);
+  } catch {
+    return [];
+  }
+}
+
 export function BotDetailPage() {
   const params = useParams();
-  let record: BotRecord | null = null;
-  const item = createMemo(async () => {
+  const data = createMemo(async () => {
+    const slug = params.bot_id ?? "";
+    const relatedPromise = loadRelated("bots", slug);
+    let fetched: BotRecord | null = null;
     try {
-      record = await fetchBot(params.bot_id ?? "");
-      return botToItem(record);
+      fetched = await fetchBot(slug);
     } catch {
-      record = null;
-      return findCatalogItem("bots", params.bot_id ?? "");
+      fetched = null;
     }
-  });
+    const record = fetched;
+    const related = await relatedPromise;
 
-  const exportBot = () => {
-    if (!record) return;
-    const bot = record;
-    const languages = bot.languages?.length
-      ? bot.languages
-      : Object.keys(bot.greetings ?? {}).length
-        ? Object.keys(bot.greetings)
-        : ["English"];
-    const parsed = botFormSchema.safeParse({
-      name: bot.name,
-      tagline: bot.tagline,
-      creatorNote: bot.creatorNote,
-      inChatName: bot.inChatName,
-      tags: bot.tags,
-      languages,
-      visibility: bot.visibility,
-      anonymous: bot.anonymous,
-      nsfw: bot.nsfw,
-      description: bot.description,
-      scenario: bot.scenario,
-      greetings: bot.greetings,
-      behavior: bot.behavior,
-      customInstruction: bot.customInstruction,
-    });
-    if (parsed.success) downloadBotFile(parsed.data);
-  };
+    if (!record) {
+      const fixture = findCatalogItem("bots", slug);
+      if (!fixture) return null;
+      const bot = fixtureBotDetail(fixture);
+      return {
+        bot,
+        blocks: botDefinitionBlocks(bot),
+        totals: botTokenCounts(bot),
+        related: related.filter((item) => item.id !== fixture.id),
+        onDownload: undefined as (() => void) | undefined,
+      };
+    }
+
+    const bot = botDetail(record);
+    return {
+      bot,
+      blocks: botDefinitionBlocks(bot),
+      totals: botTokenCounts(bot),
+      related: related.filter((item) => item.id !== bot.slug),
+      onDownload: () => exportBotRecord(record),
+    };
+  });
 
   return (
     <Loading fallback={<DetailLoading />}>
       <Show
-        when={item()}
+        when={data()}
         fallback={
           <NotFoundPanel
             title="Bot not found"
@@ -513,14 +901,34 @@ export function BotDetailPage() {
           />
         }
       >
-        {(resolved) => (
-          <EntityDetail
-            kind="bots"
-            id={params.bot_id ?? ""}
-            item={resolved()}
-            onExport={exportBot}
-          />
-        )}
+        {(resolved) => {
+          const view = () => resolved();
+          return (
+            <ContentDetail
+              kind="bots"
+              title={view().bot.title}
+              tagline={view().bot.tagline}
+              description={view().bot.description}
+              creatorNote={view().bot.creatorNote}
+              avatarUrl={view().bot.avatarUrl}
+              tags={view().bot.tags}
+              languages={view().bot.languages}
+              visibility={view().bot.visibility}
+              nsfw={view().bot.nsfw}
+              byline={view().bot.byline}
+              ownerUsername={view().bot.ownerUsername}
+              createdAt={view().bot.createdAt}
+              updatedAt={view().bot.updatedAt}
+              actionHref="/my_sessions"
+              actionLabel={`Chat with ${view().bot.title}`}
+              onDownload={view().onDownload}
+              definitions={<DefinitionList blocks={view().blocks} />}
+              totalTokens={view().totals.totalTokens}
+              permanentTokens={view().totals.permanentTokens}
+              related={view().related}
+            />
+          );
+        }}
       </Show>
     </Loading>
   );
@@ -528,59 +936,43 @@ export function BotDetailPage() {
 
 export function LorebookDetailPage() {
   const params = useParams();
-  let record: LorebookRecord | null = null;
-  const item = createMemo(async () => {
+  const data = createMemo(async () => {
+    const slug = params.lorebook_id ?? "";
+    const relatedPromise = loadRelated("lorebooks", slug);
+    let fetched: LorebookRecord | null = null;
     try {
-      record = await fetchLorebook(params.lorebook_id ?? "");
-      return lorebookToItem(record);
+      fetched = await fetchLorebook(slug);
     } catch {
-      record = null;
-      return findCatalogItem("lorebooks", params.lorebook_id ?? "");
+      fetched = null;
     }
-  });
+    const record = fetched;
+    const related = await relatedPromise;
 
-  const exportLorebook = () => {
-    if (!record) return;
-    const book = record;
-    const entries = book.entries?.length
-      ? book.entries
-      : book.body
-        ? [
-            {
-              title: book.name,
-              keywords: [] as string[],
-              secondaryKeywords: [] as string[],
-              content: book.body,
-              enabled: true,
-              insertionOrder: 10,
-              caseSensitive: false,
-              priority: 10,
-              selective: false,
-              selectiveLogic: "and" as const,
-              constant: false,
-              probability: 100,
-            },
-          ]
-        : [];
-    const parsed = lorebookFormSchema.safeParse({
-      name: book.name,
-      summary: book.summary,
-      creatorNote: book.creatorNote,
-      tags: book.tags,
-      languages: book.languages?.length ? book.languages : ["English"],
-      visibility: book.visibility,
-      anonymous: book.anonymous,
-      nsfw: book.nsfw,
-      settings: book.settings ?? DEFAULT_LOREBOOK_SETTINGS,
-      entries,
-    });
-    if (parsed.success) downloadLorebookFile(parsed.data);
-  };
+    if (!record) {
+      const fixture = findCatalogItem("lorebooks", slug);
+      if (!fixture) return null;
+      const book = fixtureLorebookDetail(fixture);
+      return {
+        book,
+        totals: lorebookTokens(book.entries),
+        related: related.filter((item) => item.id !== fixture.id),
+        onDownload: undefined as (() => void) | undefined,
+      };
+    }
+
+    const book = lorebookDetail(record);
+    return {
+      book,
+      totals: lorebookTokens(book.entries),
+      related: related.filter((item) => item.id !== book.slug),
+      onDownload: () => exportLorebookRecord(record),
+    };
+  });
 
   return (
     <Loading fallback={<DetailLoading />}>
       <Show
-        when={item()}
+        when={data()}
         fallback={
           <NotFoundPanel
             title="Lorebook not found"
@@ -590,48 +982,37 @@ export function LorebookDetailPage() {
           />
         }
       >
-        {(resolved) => (
-          <EntityDetail
-            kind="lorebooks"
-            id={params.lorebook_id ?? ""}
-            item={resolved()}
-            onExport={exportLorebook}
-          />
-        )}
+        {(resolved) => {
+          const view = () => resolved();
+          return (
+            <ContentDetail
+              kind="lorebooks"
+              title={view().book.title}
+              tagline=""
+              description={view().book.summary}
+              creatorNote={view().book.creatorNote}
+              avatarUrl={view().book.avatarUrl}
+              tags={view().book.tags}
+              languages={view().book.languages}
+              visibility={view().book.visibility}
+              nsfw={view().book.nsfw}
+              byline={view().book.byline}
+              ownerUsername={view().book.ownerUsername}
+              createdAt={view().book.createdAt}
+              updatedAt={view().book.updatedAt}
+              actionHref="/my_sessions"
+              actionLabel="Use in a session"
+              onDownload={view().onDownload}
+              definitions={<LorebookDefinitionPanel book={view().book} />}
+              totalTokens={view().totals.totalTokens}
+              permanentTokens={view().totals.permanentTokens}
+              related={view().related}
+            />
+          );
+        }}
       </Show>
     </Loading>
   );
-}
-
-/** Map a stored bot onto the card/detail `CatalogItem` shape. */
-function botToItem(bot: BotRecord): CatalogItem {
-  return {
-    id: bot.slug,
-    title: bot.name,
-    description: bot.description,
-    byline: bot.byline,
-    tags: bot.tags,
-    languages: bot.languages?.length ? bot.languages : ["English"],
-    meta: bot.nsfw ? "NSFW" : "New",
-  };
-}
-
-/** Map a stored lorebook onto the `CatalogItem` shape. */
-function lorebookToItem(book: LorebookRecord): CatalogItem {
-  const firstEntry = book.entries?.[0]?.content ?? book.body ?? "";
-  return {
-    id: book.slug,
-    title: book.name,
-    description: book.summary || firstEntry.slice(0, 160),
-    byline: book.byline,
-    tags: book.tags,
-    languages: book.languages?.length ? book.languages : ["English"],
-    meta: book.nsfw
-      ? "NSFW"
-      : book.entryCount > 0
-        ? `${book.entryCount} entries`
-        : "New",
-  };
 }
 
 function DetailLoading() {
@@ -640,10 +1021,6 @@ function DetailLoading() {
   );
 }
 
-export function UserDetailPage() {
-  const params = useParams();
-  return <EntityDetail kind="users" id={params.user_username ?? ""} />;
-}
 
 export function TagDetailPage() {
   const params = useParams();
