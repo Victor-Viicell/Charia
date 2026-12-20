@@ -17,7 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
-import { Button } from "~/components/ui/button";
+import { Button, buttonVariants } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
 import { getInitials } from "~/components/layout/app-shell";
 import { useAuth } from "~/lib/auth";
@@ -32,6 +32,11 @@ import {
 import { cn } from "~/lib/utils";
 
 type SortOrder = "top" | "recent";
+
+const SORT_OPTIONS: { id: SortOrder; label: string }[] = [
+  { id: "top", label: "Top" },
+  { id: "recent", label: "Newest" },
+];
 
 /** Compact relative timestamp, e.g. "just now", "5m", "3h", "2d". */
 function timeAgo(timestamp: number): string {
@@ -87,6 +92,8 @@ export function CommentsSection(props: CommentsSectionProps) {
   const [composerError, setComposerError] = createSignal<string | null>(null);
   const [collapsed, setCollapsed] = createSignal<Record<string, boolean>>({});
   const [busyVotes, setBusyVotes] = createSignal<Record<string, boolean>>({});
+
+  let composerInput: HTMLTextAreaElement | undefined;
 
   const load = async () => {
     setLoading(true);
@@ -231,8 +238,6 @@ export function CommentsSection(props: CommentsSectionProps) {
     }
   };
 
-  let composerInput: HTMLTextAreaElement | undefined;
-
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
@@ -242,14 +247,9 @@ export function CommentsSection(props: CommentsSectionProps) {
 
   const renderComment = (
     comment: CommentItem,
-    options: { isReply: boolean; rootId: string },
+    options: { isReply: boolean },
   ): JSX.Element => (
-    <article
-      class={cn(
-        "flex gap-3 px-4 py-3",
-        options.isReply && "py-2",
-      )}
-    >
+    <article class={cn("flex gap-3 px-4 py-3", options.isReply && "py-2")}>
       <Avatar size="sm" class="mt-0.5 size-8 shrink-0">
         <Show when={comment.author.avatarUrl}>
           {(src) => <AvatarImage src={src() ?? ""} alt="" />}
@@ -280,14 +280,15 @@ export function CommentsSection(props: CommentsSectionProps) {
             >
               <DropdownMenuTrigger
                 render={(partProps) => (
-                  <button
+                  <Button
                     {...partProps}
-                    type="button"
-                    class="text-muted-foreground hover:text-foreground -mr-1 rounded-md p-1 transition-colors"
+                    variant="ghost"
+                    size="icon-sm"
+                    class="-mr-2 -mt-1"
                     aria-label="Comment actions"
                   >
                     <MoreHorizontalIcon class="size-4" />
-                  </button>
+                  </Button>
                 )}
               />
               <DropdownMenuContent align="end">
@@ -304,45 +305,47 @@ export function CommentsSection(props: CommentsSectionProps) {
           {comment.body}
         </p>
 
-        <div class="text-muted-foreground -ml-1 flex flex-wrap items-center gap-1 text-xs font-medium">
-          <button
+        <div class="-ml-2.5 flex flex-wrap items-center gap-0.5">
+          <Button
             type="button"
-            onClick={() => void handleVote(comment, 1)}
-            aria-pressed={comment.myVote === 1 ? "true" : "false"}
+            variant={comment.myVote === 1 ? "secondary" : "ghost"}
+            size="xs"
+            class="text-muted-foreground"
             aria-label="Like comment"
-            class={cn(
-              "hover:bg-muted hover:text-foreground inline-flex items-center gap-1.5 rounded-full px-2 py-1 transition-colors",
-              comment.myVote === 1 && "text-primary hover:text-primary",
-            )}
+            onClick={() => void handleVote(comment, 1)}
           >
-            <ThumbsUpIcon class="size-4" />
+            <ThumbsUpIcon
+              class={cn("size-3.5", comment.myVote === 1 && "fill-current")}
+            />
             <span>{comment.likes}</span>
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
-            onClick={() => void handleVote(comment, -1)}
-            aria-pressed={comment.myVote === -1 ? "true" : "false"}
+            variant={comment.myVote === -1 ? "secondary" : "ghost"}
+            size="xs"
+            class="text-muted-foreground"
             aria-label="Dislike comment"
-            class={cn(
-              "hover:bg-muted hover:text-foreground inline-flex items-center gap-1.5 rounded-full px-2 py-1 transition-colors",
-              comment.myVote === -1 && "text-destructive hover:text-destructive",
-            )}
+            onClick={() => void handleVote(comment, -1)}
           >
-            <ThumbsDownIcon class="size-4" />
+            <ThumbsDownIcon
+              class={cn("size-3.5", comment.myVote === -1 && "fill-current")}
+            />
             <Show when={comment.dislikes > 0}>
               <span>{comment.dislikes}</span>
             </Show>
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="xs"
+            class="text-muted-foreground"
             onClick={() => startReply(comment)}
-            class="hover:bg-muted hover:text-foreground inline-flex items-center gap-1.5 rounded-full px-2 py-1 transition-colors"
           >
-            <MessageIcon class="size-4" />
+            <MessageIcon class="size-3.5" />
             Reply
-          </button>
+          </Button>
         </div>
       </div>
     </article>
@@ -357,33 +360,22 @@ export function CommentsSection(props: CommentsSectionProps) {
             {total()}
           </span>
         </h3>
-        <div class="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setSort("top")}
-            aria-pressed={sort() === "top" ? "true" : "false"}
-            class={cn(
-              "rounded-full px-3 py-1 text-sm font-medium transition-colors",
-              sort() === "top"
-                ? "bg-foreground text-background"
-                : "bg-muted text-muted-foreground hover:text-foreground",
+
+        <div class="bg-muted flex w-fit gap-1 rounded-lg p-[3px]">
+          <For each={SORT_OPTIONS}>
+            {(option) => (
+              <Button
+                size="sm"
+                variant={sort() === option.id ? "secondary" : "ghost"}
+                class={cn(
+                  sort() === option.id && "bg-background shadow-sm",
+                )}
+                onClick={() => setSort(option.id)}
+              >
+                {option.label}
+              </Button>
             )}
-          >
-            Top
-          </button>
-          <button
-            type="button"
-            onClick={() => setSort("recent")}
-            aria-pressed={sort() === "recent" ? "true" : "false"}
-            class={cn(
-              "rounded-full px-3 py-1 text-sm font-medium transition-colors",
-              sort() === "recent"
-                ? "bg-foreground text-background"
-                : "bg-muted text-muted-foreground hover:text-foreground",
-            )}
-          >
-            Newest
-          </button>
+          </For>
         </div>
       </div>
 
@@ -413,10 +405,7 @@ export function CommentsSection(props: CommentsSectionProps) {
             <For each={threads()}>
               {({ comment, replies }) => (
                 <div>
-                  {renderComment(comment, {
-                    isReply: false,
-                    rootId: comment.id,
-                  })}
+                  {renderComment(comment, { isReply: false })}
 
                   <Show when={replies.length > 0}>
                     <div class="pl-7 sm:pl-9">
@@ -424,28 +413,29 @@ export function CommentsSection(props: CommentsSectionProps) {
                         <div class="border-border ml-4 border-l">
                           <For each={replies}>
                             {(reply) =>
-                              renderComment(reply, {
-                                isReply: true,
-                                rootId: comment.id,
-                              })
+                              renderComment(reply, { isReply: true })
                             }
                           </For>
                         </div>
                       </Show>
-                      <button
-                        type="button"
-                        onClick={() => toggleCollapsed(comment.id)}
-                        class="text-muted-foreground hover:text-foreground mb-3 ml-4 inline-flex items-center gap-1 text-xs font-medium transition-colors"
-                      >
-                        <ChevronDownIcon
-                          class={cn(
-                            "size-3.5 transition-transform",
-                            !collapsed()[comment.id] && "rotate-180",
-                          )}
-                        />
-                        {replies.length}{" "}
-                        {replies.length === 1 ? "reply" : "replies"}
-                      </button>
+                      <div class="mt-1 mb-2 ml-4">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          class="text-muted-foreground"
+                          onClick={() => toggleCollapsed(comment.id)}
+                        >
+                          <ChevronDownIcon
+                            class={cn(
+                              "size-3 transition-transform",
+                              !collapsed()[comment.id] && "rotate-180",
+                            )}
+                          />
+                          {replies.length}{" "}
+                          {replies.length === 1 ? "reply" : "replies"}
+                        </Button>
+                      </div>
                     </div>
                   </Show>
                 </div>
@@ -469,10 +459,7 @@ export function CommentsSection(props: CommentsSectionProps) {
               <p class="text-muted-foreground text-sm">
                 Sign in to join the conversation.
               </p>
-              <a
-                href="/login"
-                class="bg-primary text-primary-foreground hover:bg-primary/80 inline-flex h-8 items-center rounded-md px-3 text-sm font-medium transition-colors"
-              >
+              <a href="/login" class={buttonVariants({ size: "sm" })}>
                 Sign in
               </a>
             </div>
@@ -481,21 +468,22 @@ export function CommentsSection(props: CommentsSectionProps) {
           <div class="space-y-2">
             <Show when={replyTo()}>
               {(target) => (
-                <div class="text-muted-foreground flex items-center gap-2 px-1 text-xs">
+                <div class="text-muted-foreground flex items-center gap-1 px-1 text-xs">
                   <span>
                     Replying to{" "}
                     <span class="text-foreground font-medium">
                       @{target().author.username}
                     </span>
                   </span>
-                  <button
+                  <Button
                     type="button"
-                    onClick={() => setReplyTo(null)}
-                    class="hover:text-foreground inline-flex items-center"
+                    variant="ghost"
+                    size="icon-xs"
                     aria-label="Cancel reply"
+                    onClick={() => setReplyTo(null)}
                   >
                     <XIcon class="size-3.5" />
-                  </button>
+                  </Button>
                 </div>
               )}
             </Show>
@@ -531,7 +519,7 @@ export function CommentsSection(props: CommentsSectionProps) {
                 <Button
                   type="button"
                   size="sm"
-                  class="mb-0.5 rounded-full px-4"
+                  class="mb-0.5"
                   disabled={submitting() || draft().trim().length === 0}
                   onClick={() => void submit()}
                 >
