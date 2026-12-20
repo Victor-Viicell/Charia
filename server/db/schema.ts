@@ -1,5 +1,11 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  index,
+  integer,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 
 import { user } from "./auth-schema.js";
 
@@ -180,3 +186,56 @@ export const lorebooks = sqliteTable(
 
 export type BotRow = typeof bots.$inferSelect;
 export type LorebookRow = typeof lorebooks.$inferSelect;
+
+/** What a comment is attached to: a bot or a lorebook, keyed by slug. */
+export type CommentTargetType = "bot" | "lorebook";
+
+/** A comment on a bot or lorebook. Replies point at their root thread via `parentId`. */
+export const comments = sqliteTable(
+  "comments",
+  {
+    id: text("id").primaryKey(),
+    targetType: text("target_type").notNull(),
+    targetId: text("target_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** Root comment this replies to; null for top-level comments. */
+    parentId: text("parent_id"),
+    content: text("content").notNull(),
+    createdAt: timestamp("created_at"),
+  },
+  (table) => [
+    index("comments_target_idx").on(table.targetType, table.targetId),
+    index("comments_parentId_idx").on(table.parentId),
+    index("comments_userId_idx").on(table.userId),
+  ],
+);
+
+export type CommentRow = typeof comments.$inferSelect;
+
+/** One signed-in user's like (+1) or dislike (-1) on a comment. */
+export const commentVotes = sqliteTable(
+  "comment_votes",
+  {
+    id: text("id").primaryKey(),
+    commentId: text("comment_id")
+      .notNull()
+      .references(() => comments.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** +1 for a like, -1 for a dislike. */
+    value: integer("value").notNull(),
+    createdAt: timestamp("created_at"),
+  },
+  (table) => [
+    uniqueIndex("comment_votes_comment_user_idx").on(
+      table.commentId,
+      table.userId,
+    ),
+    index("comment_votes_commentId_idx").on(table.commentId),
+  ],
+);
+
+export type CommentVoteRow = typeof commentVotes.$inferSelect;

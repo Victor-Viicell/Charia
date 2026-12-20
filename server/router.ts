@@ -128,6 +128,33 @@ async function dispatch(request: Request): Promise<Response> {
     return methodNotAllowed();
   }
 
+  if (path === "/api/comments") {
+    const { createComment, listComments } = await import("./comments.js");
+    if (req.method === "GET") return listComments(req);
+    if (req.method === "POST") return createComment(req);
+    return methodNotAllowed();
+  }
+
+  if (path.startsWith("/api/comments/")) {
+    const rest = path.slice("/api/comments/".length);
+    const [rawId, action] = rest.split("/");
+    const id = decodeURIComponent(rawId ?? "");
+    if (!id) return json({ error: "Missing comment id." }, 400);
+    if (action === "vote") {
+      if (req.method !== "POST") return methodNotAllowed();
+      const { voteComment } = await import("./comments.js");
+      return voteComment(req, id);
+    }
+    if (!action) {
+      if (req.method === "DELETE") {
+        const { deleteComment } = await import("./comments.js");
+        return deleteComment(req, id);
+      }
+      return methodNotAllowed();
+    }
+    return json({ error: "Not found" }, 404);
+  }
+
   if (path === "/api/tags") {
     if (req.method !== "GET") return methodNotAllowed();
     const { listTags } = await import("./tags.js");

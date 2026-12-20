@@ -2,6 +2,7 @@ import { For, Show, createEffect, createSignal, onCleanup, onSettled } from "sol
 import { type JSX } from "@solidjs/web";
 
 import { CatalogCard } from "~/components/catalog-card";
+import { CommentsSection } from "~/components/comments-section";
 import {
   BookIcon,
   BotIcon,
@@ -21,6 +22,7 @@ import {
 } from "~/components/icons";
 import { Badge } from "~/components/ui/badge";
 import { Button, buttonVariants } from "~/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -78,6 +80,8 @@ export function DefinitionList(props: {
 
 export interface ContentDetailProps {
   kind: "bots" | "lorebooks";
+  /** Slug the item is stored under; comments are attached to it. */
+  contentId: string;
   title: string;
   tagline: string;
   description: string;
@@ -584,23 +588,38 @@ export function ContentDetail(props: ContentDetailProps) {
       </div>
 
       <section class="space-y-4">
-        <h2 class="text-center text-lg font-bold tracking-tight">
-          You May Also Like
-        </h2>
-        <Show
-          when={props.related.length > 0}
-          fallback={
-            <p class="text-muted-foreground text-center text-sm">
-              No results.
-            </p>
-          }
-        >
-          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <For each={props.related}>
-              {(entry) => <CatalogCard item={entry} kind={props.kind} />}
-            </For>
-          </div>
-        </Show>
+        <Tabs defaultValue="recommendations" class="gap-4">
+          <TabsList class="mx-auto">
+            <TabsTrigger value="recommendations">Recommendations</TabsTrigger>
+            <TabsTrigger value="comments">Comments</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="recommendations" class="space-y-4">
+            <Show
+              when={props.related.length > 0}
+              fallback={
+                <p class="text-muted-foreground text-center text-sm">
+                  No results.
+                </p>
+              }
+            >
+              <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <For each={props.related}>
+                  {(entry) => <CatalogCard item={entry} kind={props.kind} />}
+                </For>
+              </div>
+            </Show>
+          </TabsContent>
+
+          <TabsContent value="comments">
+            <div class="border-border overflow-hidden rounded-xl border">
+              <CommentsSection
+                targetType={props.kind === "bots" ? "bot" : "lorebook"}
+                targetId={props.contentId}
+              />
+            </div>
+          </TabsContent>
+        </Tabs>
       </section>
     </div>
   );

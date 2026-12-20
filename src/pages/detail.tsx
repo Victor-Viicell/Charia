@@ -905,7 +905,7 @@ export function BotDetailPage() {
           const view = () => resolved();
           return (
             <ContentDetail
-              kind="bots"
+              kind="bots"               contentId={view().bot.slug}
               title={view().bot.title}
               tagline={view().bot.tagline}
               description={view().bot.description}
@@ -986,7 +986,7 @@ export function LorebookDetailPage() {
           const view = () => resolved();
           return (
             <ContentDetail
-              kind="lorebooks"
+              kind="lorebooks"               contentId={view().book.slug}
               title={view().book.title}
               tagline=""
               description={view().book.summary}
