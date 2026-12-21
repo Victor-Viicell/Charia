@@ -784,14 +784,6 @@ function LorebookDefinitionPanel(props: { book: LorebookDetail }) {
   const settings = () => props.book.settings ?? DEFAULT_LOREBOOK_SETTINGS;
   return (
     <div class="space-y-4">
-      <Show when={props.book.creatorNote}>
-        <DefinitionList
-          blocks={[
-            { label: "Creator's note", value: props.book.creatorNote },
-          ]}
-        />
-      </Show>
-
       <dl class="grid gap-2 text-xs sm:grid-cols-3">
         <div class="bg-muted/40 border-border rounded-lg border px-3 py-2">
           <dt class="text-muted-foreground">Scan depth</dt>
