@@ -1008,8 +1008,8 @@ export function LorebookDetailPage() {
             <ContentDetail
               kind="lorebooks"               contentId={view().book.slug}
               title={view().book.title}
-              tagline=""
-              description={view().book.summary}
+              tagline={view().book.summary}
+              description=""
               creatorNote={view().book.creatorNote}
               avatarUrl={view().book.avatarUrl}
               tags={view().book.tags}
