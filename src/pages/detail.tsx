@@ -614,9 +614,6 @@ function botDefinitionBlocks(bot: BotDetail): DefinitionBlock[] {
   if (bot.scenario) {
     blocks.push({ label: "Scenario", value: bot.scenario });
   }
-  if (bot.creatorNote) {
-    blocks.push({ label: "Creator's note", value: bot.creatorNote });
-  }
   for (const [language, entry] of Object.entries(bot.greetings)) {
     entry.greetings.forEach((greeting, index) => {
       const name = greeting.label.trim() || `Greeting ${index + 1}`;
