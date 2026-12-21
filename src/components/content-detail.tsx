@@ -3,6 +3,7 @@ import { type JSX } from "@solidjs/web";
 
 import { CatalogCard } from "~/components/catalog-card";
 import { CommentsSection } from "~/components/comments-section";
+import { ReportDialog } from "~/components/report-dialog";
 import {
   BookIcon,
   BotIcon,
@@ -204,6 +205,7 @@ export function ContentDetail(props: ContentDetailProps) {
   const [detailTab, setDetailTab] = createSignal<"recommendations" | "comments">(
     "recommendations",
   );
+  const [reportOpen, setReportOpen] = createSignal(false);
   let copyTimer: number | undefined;
   let actionsRow: HTMLDivElement | undefined;
   let measureRow: HTMLDivElement | undefined;
@@ -275,6 +277,7 @@ export function ContentDetail(props: ContentDetailProps) {
       label: "Report",
       icon: <FlagIcon class="size-4" />,
       variant: "outline",
+      onClick: () => setReportOpen(true),
     },
   ];
 
@@ -641,6 +644,15 @@ export function ContentDetail(props: ContentDetailProps) {
           </div>
         </Show>
       </section>
+
+      <ReportDialog
+        open={reportOpen()}
+        onOpenChange={setReportOpen}
+        targetType={props.kind === "bots" ? "bot" : "lorebook"}
+        targetId={props.contentId}
+        targetName={props.title}
+        targetLabel={props.kind === "bots" ? "bot" : "lorebook"}
+      />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { type JSX } from "@solidjs/web";
 
 import {
   ChevronDownIcon,
+  FlagIcon,
   MessageIcon,
   MoreHorizontalIcon,
   ThumbsDownIcon,
@@ -19,6 +20,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
+import { ReportDialog } from "~/components/report-dialog";
 import { getInitials } from "~/components/layout/app-shell";
 import { useAuth } from "~/lib/auth";
 import {
@@ -92,6 +94,7 @@ export function CommentsSection(props: CommentsSectionProps) {
   const [composerError, setComposerError] = createSignal<string | null>(null);
   const [collapsed, setCollapsed] = createSignal<Record<string, boolean>>({});
   const [busyVotes, setBusyVotes] = createSignal<Record<string, boolean>>({});
+  const [reportTarget, setReportTarget] = createSignal<CommentItem | null>(null);
 
   let composerInput: HTMLTextAreaElement | undefined;
 
@@ -272,33 +275,42 @@ export function CommentsSection(props: CommentsSectionProps) {
             </Show>
           </p>
 
-          <Show when={comment.mine}>
-            <DropdownMenu
-              onAction={(key) => {
-                if (key === "delete") void handleDelete(comment);
-              }}
-            >
-              <DropdownMenuTrigger
-                render={(partProps) => (
-                  <Button
-                    {...partProps}
-                    variant="ghost"
-                    size="icon-sm"
-                    class="-mr-2 -mt-1"
-                    aria-label="Comment actions"
-                  >
-                    <MoreHorizontalIcon class="size-4" />
-                  </Button>
-                )}
-              />
-              <DropdownMenuContent align="end">
+          <DropdownMenu
+            onAction={(key) => {
+              if (key === "delete") void handleDelete(comment);
+              if (key === "report") setReportTarget(comment);
+            }}
+          >
+            <DropdownMenuTrigger
+              render={(partProps) => (
+                <Button
+                  {...partProps}
+                  variant="ghost"
+                  size="icon-sm"
+                  class="-mr-2 -mt-1"
+                  aria-label="Comment actions"
+                >
+                  <MoreHorizontalIcon class="size-4" />
+                </Button>
+              )}
+            />
+            <DropdownMenuContent align="end">
+              <Show
+                when={comment.mine}
+                fallback={
+                  <DropdownMenuItem value="report">
+                    <FlagIcon class="size-4" />
+                    Report
+                  </DropdownMenuItem>
+                }
+              >
                 <DropdownMenuItem value="delete">
                   <TrashIcon class="size-4" />
                   Delete
                 </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </Show>
+              </Show>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
 
         <p class="text-sm leading-relaxed break-words whitespace-pre-line">
@@ -530,6 +542,17 @@ export function CommentsSection(props: CommentsSectionProps) {
           </div>
         </Show>
       </div>
+
+      <ReportDialog
+        open={reportTarget() !== null}
+        onOpenChange={(open) => {
+          if (!open) setReportTarget(null);
+        }}
+        targetType="comment"
+        targetId={reportTarget()?.id ?? ""}
+        targetName={`a comment by @${reportTarget()?.author.username ?? "unknown"}`}
+        targetLabel="comment"
+      />
     </div>
   );
 }

@@ -14,11 +14,13 @@ import {
   BotIcon,
   ChevronRightIcon,
   DownloadIcon,
+  FlagIcon,
   HeartIcon,
   TagIcon,
   UserIcon,
   type IconProps,
 } from "~/components/icons";
+import { ReportDialog } from "~/components/report-dialog";
 import { NotFoundPanel } from "~/pages/not-found";
 import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
 import { Badge } from "~/components/ui/badge";
@@ -130,6 +132,7 @@ export function EntityDetail(props: EntityDetailProps) {
     () => props.item ?? findCatalogItem(props.kind, props.id) ?? selfItem(),
   );
   const [favorited, setFavorited] = createSignal(false);
+  const [reportOpen, setReportOpen] = createSignal(false);
   const KindIcon = KIND_ICON[props.kind];
 
   createEffect(
@@ -323,6 +326,14 @@ export function EntityDetail(props: EntityDetailProps) {
                       />
                       {favorited() ? "Favorited" : "Add to favorites"}
                     </Button>
+                    <Button
+                      variant="outline"
+                      class="w-full sm:w-auto"
+                      onClick={() => setReportOpen(true)}
+                    >
+                      <FlagIcon class="size-4" />
+                      Report
+                    </Button>
                     <Show when={props.onExport}>
                       <Button
                         variant="outline"
@@ -459,6 +470,23 @@ export function EntityDetail(props: EntityDetailProps) {
               </div>
             </section>
           </Show>
+
+          <ReportDialog
+            open={reportOpen()}
+            onOpenChange={setReportOpen}
+            targetType={
+              props.kind === "bots"
+                ? "bot"
+                : props.kind === "lorebooks"
+                  ? "lorebook"
+                  : props.kind === "users"
+                    ? "user"
+                    : "tag"
+            }
+            targetId={props.id}
+            targetName={current().title}
+            targetLabel={singular()}
+          />
         </div>
       )}
     </Show>

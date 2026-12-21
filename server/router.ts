@@ -128,6 +128,12 @@ async function dispatch(request: Request): Promise<Response> {
     return methodNotAllowed();
   }
 
+  if (path === "/api/reports") {
+    if (req.method !== "POST") return methodNotAllowed();
+    const { createReport } = await import("./reports.js");
+    return createReport(req);
+  }
+
   if (path === "/api/comments") {
     const { createComment, listComments } = await import("./comments.js");
     if (req.method === "GET") return listComments(req);

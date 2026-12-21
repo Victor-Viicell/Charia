@@ -239,3 +239,33 @@ export const commentVotes = sqliteTable(
 );
 
 export type CommentVoteRow = typeof commentVotes.$inferSelect;
+
+/** What kind of thing a report is about. */
+export type ReportTargetType = "bot" | "lorebook" | "user" | "tag" | "comment";
+
+/** A user-submitted moderation report. Mirrors the existing `reports` table. */
+export const reports = sqliteTable(
+  "reports",
+  {
+    id: text("id").primaryKey(),
+    reporterId: text("reporter_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** Owner of the reported target; falls back to the reporter for ownerless targets. */
+    targetUserId: text("target_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    targetType: text("target_type").notNull().default("user"),
+    targetId: text("target_id"),
+    reason: text("reason").notNull(),
+    details: text("details").notNull().default(""),
+    status: text("status").notNull().default("open"),
+    createdAt: timestamp("created_at"),
+  },
+  (table) => [
+    index("reports_reporterId_idx").on(table.reporterId),
+    index("reports_targetUserId_idx").on(table.targetUserId),
+  ],
+);
+
+export type ReportRow = typeof reports.$inferSelect;

@@ -7,6 +7,7 @@ import {
   BotIcon,
   ChevronRightIcon,
   CircleXIcon,
+  FlagIcon,
   PencilIcon,
   SearchIcon,
   TagIcon,
@@ -14,6 +15,7 @@ import {
   UserPlusIcon,
   type IconProps,
 } from "~/components/icons";
+import { ReportDialog } from "~/components/report-dialog";
 import { NotFoundPanel } from "~/pages/not-found";
 import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
 import { Badge } from "~/components/ui/badge";
@@ -218,6 +220,7 @@ export function UserDetailPage() {
 
   const [following, setFollowing] = createSignal(false);
   const [blocked, setBlocked] = createSignal(false);
+  const [reportOpen, setReportOpen] = createSignal(false);
   const followerCount = () => (following() ? 1 : 0);
 
   const [botList, setBotList] = createSignal<BotSummary[]>([]);
@@ -471,15 +474,25 @@ export function UserDetailPage() {
             </div>
 
             <Show when={!isSelf()}>
-              <Button
-                variant={blocked() ? "destructive" : "outline"}
-                size="sm"
-                aria-pressed={blocked() ? "true" : "false"}
-                onClick={() => setBlocked((value) => !value)}
-              >
-                <CircleXIcon class="size-4" />
-                {blocked() ? "Unblock creator" : "Block this creator"}
-              </Button>
+              <div class="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setReportOpen(true)}
+                >
+                  <FlagIcon class="size-4" />
+                  Report
+                </Button>
+                <Button
+                  variant={blocked() ? "destructive" : "outline"}
+                  size="sm"
+                  aria-pressed={blocked() ? "true" : "false"}
+                  onClick={() => setBlocked((value) => !value)}
+                >
+                  <CircleXIcon class="size-4" />
+                  {blocked() ? "Unblock creator" : "Block this creator"}
+                </Button>
+              </div>
             </Show>
 
             <p class="text-sm leading-relaxed">{bio()}</p>
@@ -711,6 +724,15 @@ export function UserDetailPage() {
           </div>
         </div>
       </Show>
+
+      <ReportDialog
+        open={reportOpen()}
+        onOpenChange={setReportOpen}
+        targetType="user"
+        targetId={username()}
+        targetName={`@${username()}`}
+        targetLabel="user"
+      />
     </Show>
   );
 }
