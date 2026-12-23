@@ -63,6 +63,12 @@ export function CatalogResults(props: CatalogResultsProps) {
           </Card>
         }
       >
+        <Pagination
+          page={props.page}
+          pageCount={props.pageCount}
+          onPageChange={props.onPageChange}
+        />
+
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <For each={props.entries}>
             {(entry) => <CatalogCard item={entry.item} kind={entry.kind} />}

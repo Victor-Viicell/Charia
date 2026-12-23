@@ -7,7 +7,7 @@ import {
 } from "~/components/icons";
 import { SortSelect, type SortDirection } from "~/components/sort-select";
 import { SectionLabel } from "~/components/section-label";
-import { Pagination } from "~/components/pagination";
+import { PaginatedList } from "~/components/pagination";
 import { buttonVariants } from "~/components/ui/button";
 import { useAuth } from "~/lib/auth";
 import { CATALOG, type CatalogItem } from "~/lib/catalog";
@@ -51,8 +51,6 @@ const FEED_DIRECTION: Record<FeedOption, SortDirection> = {
   latest: "desc",
 };
 
-const PAGE_SIZE = 3;
-
 /** Strip the unit so "18.2k chats" sorts as 18.2. */
 function popularity(item: CatalogItem): number {
   const match = item.meta.match(/[\d.]+/);
@@ -94,10 +92,6 @@ export function HomeContent() {
     if (direction() === "desc") items.reverse();
     return items;
   });
-
-  const pageCount = () => Math.max(1, Math.ceil(bots().length / PAGE_SIZE));
-  const pageBots = () =>
-    bots().slice((page() - 1) * PAGE_SIZE, page() * PAGE_SIZE);
 
   return (
     <div class="space-y-8">
@@ -149,17 +143,15 @@ export function HomeContent() {
           onDirectionChange={setDirection}
         />
 
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <For each={pageBots()}>
-            {(item) => <CatalogCard item={item} kind="bots" />}
-          </For>
-        </div>
-
-        <Pagination
-          page={page()}
-          pageCount={pageCount()}
-          onPageChange={setPage}
-        />
+        <PaginatedList items={bots()} page={page()} onPageChange={setPage}>
+          {(pageBots) => (
+            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <For each={pageBots}>
+                {(item) => <CatalogCard item={item} kind="bots" />}
+              </For>
+            </div>
+          )}
+        </PaginatedList>
       </section>
     </div>
   );

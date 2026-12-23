@@ -5,7 +5,6 @@ import { type JSX } from "@solidjs/web";
 import {
   BookIcon,
   BotIcon,
-  ChevronRightIcon,
   CircleXIcon,
   FlagIcon,
   PencilIcon,
@@ -16,6 +15,7 @@ import {
   type IconProps,
 } from "~/components/icons";
 import { ReportDialog } from "~/components/report-dialog";
+import { PaginatedList } from "~/components/pagination";
 import { NotFoundPanel } from "~/pages/not-found";
 import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
 import { Badge } from "~/components/ui/badge";
@@ -57,7 +57,6 @@ const SORT_ITEMS: { value: SortId; label: string }[] = [
   { value: "alphabetical", label: "A–Z" },
 ];
 
-const PAGE_SIZE = 5;
 const DAY = 24 * 60 * 60 * 1000;
 
 /** "Today", "3 days ago", "5 weeks ago" — the card's right-hand metadata. */
@@ -375,15 +374,6 @@ export function UserDetailPage() {
     return [...list].sort((a, b) => b.createdAt - a.createdAt);
   });
 
-  const pageCount = () =>
-    Math.max(1, Math.ceil(filteredItems().length / PAGE_SIZE));
-  const currentPage = () => Math.min(page(), pageCount());
-  const pagedItems = () =>
-    filteredItems().slice(
-      (currentPage() - 1) * PAGE_SIZE,
-      currentPage() * PAGE_SIZE,
-    );
-
   const clearFilters = () => {
     setSearch("");
     setIncludedTags([]);
@@ -637,44 +627,16 @@ export function UserDetailPage() {
                   </p>
                 }
               >
-                <div class="flex flex-wrap items-center gap-3">
-                  <p class="text-muted-foreground text-sm">
-                    {filteredItems().length} result
-                    {filteredItems().length === 1 ? "" : "s"}
-                  </p>
+                <p class="text-muted-foreground text-sm">
+                  {filteredItems().length} result
+                  {filteredItems().length === 1 ? "" : "s"}
+                </p>
 
-                  <div class="flex items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Previous page"
-                      disabled={currentPage() === 1}
-                      onClick={() =>
-                        setPage(Math.max(1, currentPage() - 1))
-                      }
-                    >
-                      <ChevronRightIcon class="size-4 rotate-180" />
-                    </Button>
-                    <span class="grid size-7 place-items-center rounded-md border text-sm font-medium tabular-nums">
-                      {currentPage()}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Next page"
-                      disabled={currentPage() === pageCount()}
-                      onClick={() =>
-                        setPage(Math.min(pageCount(), currentPage() + 1))
-                      }
-                    >
-                      <ChevronRightIcon class="size-4" />
-                    </Button>
-                  </div>
-                </div>
-
-                <Show
-                  when={pagedItems().length > 0}
-                  fallback={
+                <PaginatedList
+                  items={filteredItems()}
+                  page={page()}
+                  onPageChange={setPage}
+                  empty={
                     <Card>
                       <CardContent class="flex flex-col items-center gap-3 py-10 text-center">
                         <span class="bg-muted text-muted-foreground grid size-10 place-items-center rounded-full">
@@ -709,16 +671,18 @@ export function UserDetailPage() {
                     </Card>
                   }
                 >
-                  <ul class="space-y-3">
-                    <For each={pagedItems()}>
-                      {(item) => (
-                        <li>
-                          <UserContentCard item={item} />
-                        </li>
-                      )}
-                    </For>
-                  </ul>
-                </Show>
+                  {(pagedItems) => (
+                    <ul class="space-y-3">
+                      <For each={pagedItems}>
+                        {(item) => (
+                          <li>
+                            <UserContentCard item={item} />
+                          </li>
+                        )}
+                      </For>
+                    </ul>
+                  )}
+                </PaginatedList>
               </Show>
             </Show>
           </div>

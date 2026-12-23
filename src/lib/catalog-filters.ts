@@ -1,12 +1,13 @@
 import { useSearchParams } from "@solidjs/router";
 import { createEffect, createSignal } from "solid-js";
 
+import { MAX_PAGE_SIZE } from "~/components/pagination";
 import type { SortDirection } from "~/components/sort-select";
 import type { CatalogItem } from "~/lib/catalog";
 import { profilePreferences } from "~/lib/profile-preferences";
 import { tagKey } from "~/lib/tag-format";
 
-export const PAGE_SIZE = 3;
+export const PAGE_SIZE = MAX_PAGE_SIZE;
 
 /**
  * Orders a reader can actually trust. "Trending" is gone: the content API has no
