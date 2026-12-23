@@ -5,6 +5,7 @@ import { AvatarField } from "~/components/avatar-field";
 import { BehaviorSettingsFields } from "~/components/behavior-settings";
 import { EntryList, createEntryDraft, type LorebookEntryDraft } from "~/components/entry-list";
 import { FieldError, LabeledField } from "~/components/form-field";
+import { TokenHint } from "~/components/token-count";
 import {
   GreetingList,
   createGreetingDraft,
@@ -926,7 +927,9 @@ export function CreateBotPage() {
               hint="Start from a character or world template, then keep only the lines you need."
               error={errors().description}
               action={
-                <Select
+                <div class="flex items-center gap-2">
+                  <TokenHint text={description()} />
+                  <Select
                   value={templateId()}
                   onValueChange={(value) => {
                     if (typeof value === "string") applyTemplate(value);
@@ -953,6 +956,7 @@ export function CreateBotPage() {
                     </For>
                   </SelectContent>
                 </Select>
+                </div>
               }
             >
               <Textarea
@@ -972,6 +976,7 @@ export function CreateBotPage() {
               label="Scenario (optional)"
               hint="Where and when it happens, the situation, and what the user is doing there."
               error={errors().scenario}
+              action={<TokenHint text={scenario()} />}
             >
               <Textarea
                 id="bot-scenario"
@@ -1085,6 +1090,7 @@ export function CreateBotPage() {
               label="Custom instruction"
               hint="Free-form rules appended to the end of the hidden system prompt."
               error={errors().customInstruction}
+              action={<TokenHint text={customInstruction()} />}
             >
               <Textarea
                 id="bot-custom-instruction"

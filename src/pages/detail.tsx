@@ -67,6 +67,7 @@ import {
   type LorebookSettings,
 } from "~/lib/schemas";
 import { cn } from "~/lib/utils";
+import { countTokens } from "~/lib/tokenizer";
 
 const DETAIL_BASE: Record<CatalogKind, string> = {
   bots: "/bots",
@@ -601,18 +602,25 @@ function fixtureBotDetail(item: CatalogItem): BotDetail {
   };
 }
 
-function estimateTokens(text: string): number {
-  const trimmed = text.trim();
-  return trimmed ? Math.ceil(trimmed.length / 4) : 0;
+function tokenMeta(text: string): string {
+  return `${countTokens(text).toLocaleString()} token(s)`;
 }
 
 function botDefinitionBlocks(bot: BotDetail): DefinitionBlock[] {
   const blocks: DefinitionBlock[] = [];
   if (bot.description) {
-    blocks.push({ label: "Description", value: bot.description });
+    blocks.push({
+      label: "Description",
+      value: bot.description,
+      meta: tokenMeta(bot.description),
+    });
   }
   if (bot.scenario) {
-    blocks.push({ label: "Scenario", value: bot.scenario });
+    blocks.push({
+      label: "Scenario",
+      value: bot.scenario,
+      meta: tokenMeta(bot.scenario),
+    });
   }
   for (const [language, entry] of Object.entries(bot.greetings)) {
     entry.greetings.forEach((greeting, index) => {
@@ -620,6 +628,7 @@ function botDefinitionBlocks(bot: BotDetail): DefinitionBlock[] {
       blocks.push({
         label: `${language} · ${name}${index === entry.default ? " (default)" : ""}`,
         value: greeting.text,
+        meta: tokenMeta(greeting.text),
       });
     });
   }
@@ -629,13 +638,26 @@ function botDefinitionBlocks(bot: BotDetail): DefinitionBlock[] {
     return value && choice ? [`${group.label}: ${choice.label}`] : [];
   });
   if (behaviorLines.length > 0) {
-    blocks.push({ label: "Behavior", value: behaviorLines.join("\n") });
+    const behavior = behaviorLines.join("\n");
+    blocks.push({
+      label: "Behavior",
+      value: behavior,
+      meta: tokenMeta(behavior),
+    });
   }
   if (bot.customInstruction) {
-    blocks.push({ label: "Custom instruction", value: bot.customInstruction });
+    blocks.push({
+      label: "Custom instruction",
+      value: bot.customInstruction,
+      meta: tokenMeta(bot.customInstruction),
+    });
   }
   if (bot.systemPrompt) {
-    blocks.push({ label: "System prompt", value: bot.systemPrompt });
+    blocks.push({
+      label: "System prompt",
+      value: bot.systemPrompt,
+      meta: tokenMeta(bot.systemPrompt),
+    });
   }
   return blocks;
 }
@@ -665,12 +687,12 @@ function botTokenCounts(bot: BotDetail): {
   const greetingText = Object.values(bot.greetings ?? {})
     .flatMap((entry) => entry.greetings.map((greeting) => greeting.text))
     .join("\n");
-  const permanentTokens = estimateTokens(permanentSource);
+  const permanentTokens = countTokens(permanentSource);
   return {
     totalTokens:
       permanentTokens +
-      estimateTokens(greetingText) +
-      (hasRecordData ? 0 : estimateTokens(bot.description)),
+      countTokens(greetingText) +
+      (hasRecordData ? 0 : countTokens(bot.description)),
     permanentTokens,
   };
 }
@@ -770,7 +792,7 @@ function lorebookTokens(entries: LorebookEntry[]): {
   let totalTokens = 0;
   let permanentTokens = 0;
   for (const entry of entries) {
-    const tokens = estimateTokens(entry.content);
+    const tokens = countTokens(entry.content);
     totalTokens += tokens;
     if (entry.constant) permanentTokens += tokens;
   }
@@ -817,6 +839,9 @@ function LorebookDefinitionPanel(props: { book: LorebookDetail }) {
                   <Show when={entry.selective}>
                     <Badge variant="secondary">Selective</Badge>
                   </Show>
+                  <span class="text-muted-foreground ml-auto text-xs tabular-nums">
+                    {countTokens(entry.content).toLocaleString()} token(s)
+                  </span>
                 </div>
                 <Show when={entry.keywords.length > 0}>
                   <p class="text-muted-foreground text-xs">
@@ -888,8 +913,6 @@ export function BotDetailPage() {
       const bot = fixtureBotDetail(fixture);
       return {
         bot,
-        blocks: botDefinitionBlocks(bot),
-        totals: botTokenCounts(bot),
         related: related.filter((item) => item.id !== fixture.id),
         onDownload: undefined as (() => void) | undefined,
       };
@@ -898,8 +921,6 @@ export function BotDetailPage() {
     const bot = botDetail(record);
     return {
       bot,
-      blocks: botDefinitionBlocks(bot),
-      totals: botTokenCounts(bot),
       related: related.filter((item) => item.id !== bot.slug),
       onDownload: () => exportBotRecord(record),
     };
@@ -920,9 +941,12 @@ export function BotDetailPage() {
       >
         {(resolved) => {
           const view = () => resolved();
+          const blocks = () => botDefinitionBlocks(view().bot);
+          const totals = () => botTokenCounts(view().bot);
           return (
             <ContentDetail
-              kind="bots"               contentId={view().bot.slug}
+              kind="bots"
+              contentId={view().bot.slug}
               title={view().bot.title}
               tagline={view().bot.tagline}
               description={view().bot.description}
@@ -939,9 +963,9 @@ export function BotDetailPage() {
               actionHref="/my_sessions"
               actionLabel={`Chat with ${view().bot.title}`}
               onDownload={view().onDownload}
-              definitions={<DefinitionList blocks={view().blocks} />}
-              totalTokens={view().totals.totalTokens}
-              permanentTokens={view().totals.permanentTokens}
+              definitions={<DefinitionList blocks={blocks()} />}
+              totalTokens={totals().totalTokens}
+              permanentTokens={totals().permanentTokens}
               related={view().related}
             />
           );
@@ -971,7 +995,6 @@ export function LorebookDetailPage() {
       const book = fixtureLorebookDetail(fixture);
       return {
         book,
-        totals: lorebookTokens(book.entries),
         related: related.filter((item) => item.id !== fixture.id),
         onDownload: undefined as (() => void) | undefined,
       };
@@ -980,7 +1003,6 @@ export function LorebookDetailPage() {
     const book = lorebookDetail(record);
     return {
       book,
-      totals: lorebookTokens(book.entries),
       related: related.filter((item) => item.id !== book.slug),
       onDownload: () => exportLorebookRecord(record),
     };
@@ -1001,9 +1023,11 @@ export function LorebookDetailPage() {
       >
         {(resolved) => {
           const view = () => resolved();
+          const totals = () => lorebookTokens(view().book.entries);
           return (
             <ContentDetail
-              kind="lorebooks"               contentId={view().book.slug}
+              kind="lorebooks"
+              contentId={view().book.slug}
               title={view().book.title}
               tagline={view().book.summary}
               description=""
@@ -1021,8 +1045,8 @@ export function LorebookDetailPage() {
               actionLabel="Use in a session"
               onDownload={view().onDownload}
               definitions={<LorebookDefinitionPanel book={view().book} />}
-              totalTokens={view().totals.totalTokens}
-              permanentTokens={view().totals.permanentTokens}
+              totalTokens={totals().totalTokens}
+              permanentTokens={totals().permanentTokens}
               related={view().related}
             />
           );

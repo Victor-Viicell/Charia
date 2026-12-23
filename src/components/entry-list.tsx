@@ -19,6 +19,7 @@ import {
 import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
+import { countTokens } from "~/lib/tokenizer";
 import { cn } from "~/lib/utils";
 
 /** A lorebook entry while it is being edited in the form. */
@@ -65,12 +66,6 @@ export function createEntryDraft(): LorebookEntryDraft {
   };
 }
 
-/** Rough token estimate: ~4 characters per token. */
-function estimateTokens(text: string): number {
-  const trimmed = text.trim();
-  return trimmed ? Math.ceil(trimmed.length / 4) : 0;
-}
-
 /** Clamp a raw number input into a valid range, falling back when empty. */
 function clampNumber(raw: string, fallback: number, min: number, max: number): number {
   const value = Number.parseInt(raw, 10);
@@ -94,6 +89,8 @@ export interface EntryListProps {
 export function EntryList(props: EntryListProps) {
   const [editing, setEditing] = createSignal<LorebookEntryDraft | null>(null);
   const [dialogOpen, setDialogOpen] = createSignal(false);
+  const totalTokens = () =>
+    props.value.reduce((sum, entry) => sum + countTokens(entry.content), 0);
 
   const openEditor = (entry: LorebookEntryDraft) => {
     setEditing({ ...entry });
@@ -147,7 +144,7 @@ export function EntryList(props: EntryListProps) {
       <div class="flex items-center justify-between gap-2">
         <span class="text-sm font-medium">Entries</span>
         <span class="text-muted-foreground text-xs tabular-nums">
-          {props.value.length}
+          {props.value.length} entries · {totalTokens().toLocaleString()} token(s)
         </span>
       </div>
 
@@ -275,7 +272,7 @@ export function EntryList(props: EntryListProps) {
                 <LabeledField
                   id="entry-content"
                   label="Content"
-                  hint={`The content that gets activated. ~${estimateTokens(entry().content)} token(s)`}
+                  hint={`The content that gets activated. ${countTokens(entry().content).toLocaleString()} token(s)`}
                 >
                   <Textarea
                     id="entry-content"

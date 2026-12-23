@@ -11,6 +11,7 @@ import {
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
+import { countTokens } from "~/lib/tokenizer";
 import { cn } from "~/lib/utils";
 
 /** A greeting while it is being edited in the form. */
@@ -190,6 +191,7 @@ export function GreetingList(props: GreetingListProps) {
                     }
                   />
                   <span class="text-muted-foreground text-xs tabular-nums">
+                    {countTokens(greeting().text).toLocaleString()} token(s) ·{" "}
                     {greeting().text.length} / 1000
                   </span>
                 </div>
