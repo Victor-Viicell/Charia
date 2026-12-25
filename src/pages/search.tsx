@@ -7,7 +7,6 @@ import {
 } from "~/components/catalog-results";
 import { KindSwitcher, type KindFilter } from "~/components/kind-switcher";
 import {
-  CATALOG_KINDS,
   CATALOG_META,
   searchCatalog,
   type CatalogKind,
@@ -33,11 +32,19 @@ export function SearchPage() {
 
   const setKind = (next: KindFilter) => {
     filters.setPage(1);
-    filters.setParam({ kind: next === "all" ? undefined : next });
+    const patch: Record<string, string | undefined> = {
+      kind: next === "all" ? undefined : next,
+    };
+    if (next === "users" || next === "tags") {
+      patch.tags = undefined;
+      patch.exclude = undefined;
+      patch.languages = undefined;
+    }
+    filters.setParam(patch);
   };
 
   const scopedKinds = (): CatalogKind[] =>
-    kind() === "all" ? CATALOG_KINDS : [kind() as CatalogKind];
+    kind() === "all" ? ["bots", "lorebooks"] : [kind() as CatalogKind];
 
   const results = createMemo((): CatalogResultEntry[] =>
     filters.applyFilters(
@@ -60,12 +67,13 @@ export function SearchPage() {
     kind() === "all" ? "Results" : CATALOG_META[kind() as CatalogKind].title;
 
   const scopedLabel = () =>
-    kind() === "all" ? "everything on Charia" : title().toLowerCase();
+    kind() === "all" ? "bots and lorebooks" : title().toLowerCase();
 
   return (
     <div class="space-y-6">
       <CatalogFilterPanel
         filters={filters}
+        kind={kind()}
         idPrefix="page"
         placeholder={`Search ${scopedLabel()}…`}
         ariaLabel="Search everything"

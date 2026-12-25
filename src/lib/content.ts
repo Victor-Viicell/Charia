@@ -30,6 +30,7 @@ export interface BotSummary {
   byline: string;
   ownerUsername: string | null;
   createdAt: number;
+  totalTokens?: number;
 }
 
 export interface BotRecord extends Omit<BotSummary, "createdAt"> {
@@ -63,6 +64,7 @@ export interface LorebookSummary {
   ownerUsername: string | null;
   entryCount: number;
   createdAt: number;
+  totalTokens?: number;
 }
 
 export interface LorebookRecord extends Omit<LorebookSummary, "createdAt"> {

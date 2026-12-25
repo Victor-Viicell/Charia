@@ -428,7 +428,7 @@ export function ContentDetail(props: ContentDetailProps) {
               {props.title}
             </h1>
             <Show when={props.tagline}>
-              <p class="text-primary text-base font-semibold">
+              <p class="text-primary max-h-24 overflow-y-auto pr-1 text-base font-semibold whitespace-pre-line scrollbar-thin">
                 {props.tagline}
               </p>
             </Show>
@@ -627,7 +627,7 @@ export function ContentDetail(props: ContentDetailProps) {
               </p>
             }
           >
-            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
               <For each={props.related}>
                 {(entry) => <CatalogCard item={entry} kind={props.kind} />}
               </For>

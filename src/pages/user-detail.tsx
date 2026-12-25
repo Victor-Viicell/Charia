@@ -1,10 +1,7 @@
 import { useParams } from "@solidjs/router";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
-import { type JSX } from "@solidjs/web";
 
 import {
-  BookIcon,
-  BotIcon,
   CircleXIcon,
   FlagIcon,
   PencilIcon,
@@ -12,49 +9,46 @@ import {
   TagIcon,
   UserIcon,
   UserPlusIcon,
-  type IconProps,
 } from "~/components/icons";
 import { ReportDialog } from "~/components/report-dialog";
 import { PaginatedList } from "~/components/pagination";
+import { CatalogCard } from "~/components/catalog-card";
 import { NotFoundPanel } from "~/pages/not-found";
-import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
 import { Badge } from "~/components/ui/badge";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "~/components/ui/select";
 import { SearchField } from "~/components/search-field";
+import { SectionLabel } from "~/components/section-label";
+import { SortSelect, type SortDirection } from "~/components/sort-select";
 import { TagField } from "~/components/tag-field";
-import { getInitials } from "~/components/layout/app-shell";
 import { useAuth } from "~/lib/auth";
-import { findCatalogItem } from "~/lib/catalog";
+import {
+  findCatalogItem,
+  getCatalog,
+  type CatalogItem,
+} from "~/lib/catalog";
 import {
   fetchBots,
   fetchLorebooks,
   type BotSummary,
   type LorebookSummary,
 } from "~/lib/content";
-import { loadPersonas, personas } from "~/lib/personas";
 import { profilePreferences } from "~/lib/profile-preferences";
 import { cn } from "~/lib/utils";
 
-type UserTab = "characters" | "lorebooks" | "personas";
+type UserTab = "bots" | "lorebooks" | "followers" | "following";
 type SortId = "latest" | "alphabetical";
 
 const TABS: readonly { id: UserTab; label: string }[] = [
-  { id: "characters", label: "Characters" },
+  { id: "bots", label: "Bots" },
   { id: "lorebooks", label: "Lorebooks" },
-  { id: "personas", label: "Personas" },
+  { id: "followers", label: "Followers" },
+  { id: "following", label: "Following" },
 ];
 
-const SORT_ITEMS: { value: SortId; label: string }[] = [
-  { value: "latest", label: "Creation Time" },
-  { value: "alphabetical", label: "A–Z" },
+const SORT_ITEMS: { id: SortId; label: string }[] = [
+  { id: "latest", label: "Creation Time" },
+  { id: "alphabetical", label: "A–Z" },
 ];
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -76,99 +70,6 @@ function sinceLabel(timestamp: number): string {
   }
   const years = Math.floor(days / 365);
   return `${years} year${years === 1 ? "" : "s"} ago`;
-}
-
-type CardKind = "characters" | "lorebooks" | "personas";
-
-interface UserCardItem {
-  id: string;
-  href?: string;
-  title: string;
-  description: string;
-  tags: string[];
-  avatarUrl: string | null;
-  createdAt: number;
-  nsfw: boolean;
-  meta?: string;
-  kind: CardKind;
-}
-
-const KIND_FALLBACK_ICON: Record<CardKind, (props: IconProps) => JSX.Element> = {
-  characters: BotIcon,
-  lorebooks: BookIcon,
-  personas: UserIcon,
-};
-
-function UserContentCard(props: { item: UserCardItem }) {
-  const FallbackIcon = KIND_FALLBACK_ICON[props.item.kind];
-  const cardClass =
-    "group block rounded-xl border border-border bg-card p-3 transition-colors hover:border-primary/40 hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
-
-  const body = (
-    <div class="flex gap-3">
-      <div class="bg-muted text-muted-foreground grid size-20 shrink-0 place-items-center overflow-hidden rounded-lg">
-        <Show
-          when={props.item.avatarUrl}
-          fallback={<FallbackIcon class="size-8" />}
-        >
-          {(src) => (
-            <img
-              src={src() ?? ""}
-              alt=""
-              loading="lazy"
-              class="size-full object-cover"
-            />
-          )}
-        </Show>
-      </div>
-
-      <div class="min-w-0 flex-1 space-y-1.5">
-        <div class="flex items-start justify-between gap-2">
-          <h3 class="min-w-0 truncate text-base leading-tight font-semibold transition-colors group-hover:text-primary">
-            {props.item.title}
-          </h3>
-          <div class="flex shrink-0 items-center gap-1.5">
-            <Show when={props.item.nsfw}>
-              <Badge variant="destructive">NSFW</Badge>
-            </Show>
-            <Show when={props.item.meta}>
-              <span class="text-muted-foreground text-xs whitespace-nowrap">
-                {props.item.meta}
-              </span>
-            </Show>
-          </div>
-        </div>
-
-        <Show when={props.item.description}>
-          <p class="text-muted-foreground line-clamp-2 text-sm leading-relaxed">
-            {props.item.description}
-          </p>
-        </Show>
-
-        <Show when={props.item.tags.length > 0}>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <For each={props.item.tags.slice(0, 4)}>
-              {(tag) => (
-                <Badge variant="secondary" class="font-normal">
-                  {tag}
-                </Badge>
-              )}
-            </For>
-          </div>
-        </Show>
-      </div>
-    </div>
-  );
-
-  return (
-    <Show when={props.item.href} fallback={<div class={cardClass}>{body}</div>}>
-      {(href) => (
-        <a href={href()} class={cardClass}>
-          {body}
-        </a>
-      )}
-    </Show>
-  );
 }
 
 export function UserDetailPage() {
@@ -211,22 +112,50 @@ export function UserDetailPage() {
     });
   };
 
-  const [tab, setTab] = createSignal<UserTab>("characters");
+  const [tab, setTab] = createSignal<UserTab>("bots");
   const [search, setSearch] = createSignal("");
   const [includedTags, setIncludedTags] = createSignal<string[]>([]);
   const [sort, setSort] = createSignal<SortId>("latest");
+  const [direction, setDirection] = createSignal<SortDirection>("desc");
   const [page, setPage] = createSignal(1);
 
   const [following, setFollowing] = createSignal(false);
   const [blocked, setBlocked] = createSignal(false);
   const [reportOpen, setReportOpen] = createSignal(false);
-  const followerCount = () => (following() ? 1 : 0);
+
+  const directory = () =>
+    getCatalog("users").filter(
+      (user) => user.id.toLowerCase() !== handleKey(),
+    );
+  const peopleFollowers = () => directory().slice(0, 3);
+  const peopleFollowing = () => directory().slice(1, 4);
+  const viewerCard = (): CatalogItem | null => {
+    if (!following()) return null;
+    const user = auth.user();
+    if (!user) return null;
+    const name = user.username || "you";
+    return {
+      id: name,
+      title: user.displayName || name,
+      description: "",
+      byline: `@${name}`,
+      tags: [],
+      languages: [],
+      meta: "",
+      avatarUrl: user.avatarUrl ?? null,
+    };
+  };
+  const followerItems = () => {
+    const viewer = viewerCard();
+    return viewer ? [viewer, ...peopleFollowers()] : peopleFollowers();
+  };
+  const followerCount = () => followerItems().length;
+  const followingCount = () => peopleFollowing().length;
 
   const [botList, setBotList] = createSignal<BotSummary[]>([]);
   const [lorebookList, setLorebookList] = createSignal<LorebookSummary[]>([]);
   const [contentLoading, setContentLoading] = createSignal(true);
   const [contentError, setContentError] = createSignal<string | null>(null);
-  const [personasLoading, setPersonasLoading] = createSignal(false);
   let contentSeq = 0;
 
   createEffect(
@@ -269,78 +198,64 @@ export function UserDetailPage() {
     },
   );
 
-  createEffect(
-    () => (isSelf() ? auth.user()?.email : undefined),
-    (email) => {
-      if (!email) return;
-      setPersonasLoading(true);
-      void loadPersonas(email, true)
-        .catch(() => undefined)
-        .finally(() => setPersonasLoading(false));
-    },
-  );
-
   // Any change to the tab or a filter starts again from page one.
   createEffect(
-    () => [tab(), search(), includedTags().join(","), sort()] as const,
+    () =>
+      [tab(), search(), includedTags().join(","), sort(), direction()] as const,
     () => {
       setPage(1);
     },
   );
 
-  const characterItems = createMemo<UserCardItem[]>(() =>
+  const botItems = createMemo<CatalogItem[]>(() =>
     botList().map((bot) => ({
       id: bot.slug,
-      href: `/bots/${encodeURIComponent(bot.slug)}`,
       title: bot.name,
       description: bot.tagline || bot.description,
+      byline: bot.byline,
       tags: bot.tags,
+      languages: bot.languages,
       avatarUrl: bot.avatarUrl,
       createdAt: Number(bot.createdAt),
       nsfw: bot.nsfw,
       meta: sinceLabel(Number(bot.createdAt)),
-      kind: "characters",
+      stats: { totalTokens: bot.totalTokens ?? 0 },
     })),
   );
 
-  const lorebookItems = createMemo<UserCardItem[]>(() =>
+  const lorebookItems = createMemo<CatalogItem[]>(() =>
     lorebookList().map((book) => ({
       id: book.slug,
-      href: `/lorebooks/${encodeURIComponent(book.slug)}`,
       title: book.name,
       description: book.summary,
+      byline: book.byline,
       tags: book.tags,
+      languages: book.languages,
       avatarUrl: book.avatarUrl,
       createdAt: Number(book.createdAt),
       nsfw: book.nsfw,
       meta: sinceLabel(Number(book.createdAt)),
-      kind: "lorebooks",
+      stats: {
+        totalTokens: book.totalTokens ?? 0,
+        entries: book.entryCount,
+      },
     })),
   );
 
-  const personaItems = createMemo<UserCardItem[]>(() =>
-    personas().map((persona) => ({
-      id: persona.id,
-      title: persona.name,
-      description: persona.description,
-      tags: [],
-      avatarUrl: null,
-      createdAt: 0,
-      nsfw: false,
-      kind: "personas",
-    })),
-  );
+  const sourceItems = createMemo<CatalogItem[]>(() => {
+    if (tab() === "lorebooks") return lorebookItems();
+    return botItems();
+  });
 
-  const sourceItems = createMemo<UserCardItem[]>(() => {
-    switch (tab()) {
-      case "lorebooks":
-        return lorebookItems();
-      case "personas":
-        return isSelf() ? personaItems() : [];
-      case "characters":
-      default:
-        return characterItems();
-    }
+  const isPeopleTab = () => tab() === "followers" || tab() === "following";
+
+  const peopleItems = createMemo<CatalogItem[]>(() => {
+    const base = tab() === "followers" ? followerItems() : peopleFollowing();
+    const needle = search().trim().toLowerCase();
+    if (!needle) return base;
+    return base.filter((user) =>
+      `${user.title} ${user.byline} ${user.id}`.toLowerCase().includes(needle),
+    );
   });
 
   const filtersActive = () =>
@@ -368,19 +283,25 @@ export function UserDetailPage() {
       return true;
     });
 
-    if (sort() === "alphabetical") {
-      return [...list].sort((a, b) => a.title.localeCompare(b.title));
-    }
-    return [...list].sort((a, b) => b.createdAt - a.createdAt);
+    const sorted =
+      sort() === "alphabetical"
+        ? [...list].sort((a, b) => a.title.localeCompare(b.title))
+        : [...list].sort(
+            (a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0),
+          );
+    return direction() === "desc" ? sorted.reverse() : sorted;
   });
+
+  const filterCount = () =>
+    (search().trim() ? 1 : 0) +
+    (isPeopleTab() ? 0 : includedTags().length);
 
   const clearFilters = () => {
     setSearch("");
     setIncludedTags([]);
   };
 
-  const activeLoading = () =>
-    tab() === "personas" ? personasLoading() : contentLoading();
+  const activeLoading = () => contentLoading();
 
   return (
     <Show
@@ -399,132 +320,130 @@ export function UserDetailPage() {
         }
       >
         <div class="w-full space-y-5">
-          <header class="space-y-4">
-            <Avatar class="size-20 rounded-2xl after:rounded-2xl">
-              <Show when={avatarUrl()}>
-                {(src) => (
-                  <AvatarImage
-                    src={src() ?? ""}
-                    alt=""
-                    class="rounded-2xl"
-                  />
-                )}
-              </Show>
-              <AvatarFallback class="rounded-2xl text-2xl">
-                {getInitials(displayName())}
-              </AvatarFallback>
-            </Avatar>
-
-            <div class="space-y-1">
-              <p class="text-muted-foreground text-sm">@{username()}</p>
-
-              <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-                <span class="text-muted-foreground">
-                  <strong class="text-foreground font-semibold">
-                    {followerCount()}
-                  </strong>{" "}
-                  Followers
-                </span>
-                <span class="text-muted-foreground">
-                  <strong class="text-foreground font-semibold">0</strong>{" "}
-                  Following
-                </span>
-
+          <header class="grid grid-cols-1 items-start gap-5 md:grid-cols-[minmax(0,clamp(180px,26vw,480px))_minmax(0,1fr)]">
+            <div class="flex w-full flex-col gap-2">
+              <div class="border-border bg-muted relative aspect-square overflow-hidden rounded-xl border">
                 <Show
-                  when={!isSelf()}
+                  when={avatarUrl()}
                   fallback={
-                    <a
-                      href="/profile"
-                      class={cn(
-                        buttonVariants({ variant: "outline", size: "sm" }),
-                        "ml-auto",
-                      )}
-                    >
-                      <PencilIcon class="size-4" />
-                      Edit profile
-                    </a>
+                    <div class="text-muted-foreground grid size-full place-items-center">
+                      <UserIcon class="size-12" />
+                    </div>
                   }
                 >
-                  <Button
-                    variant={following() ? "secondary" : "outline"}
-                    size="sm"
-                    class="ml-auto"
-                    aria-pressed={following() ? "true" : "false"}
-                    onClick={() => setFollowing((value) => !value)}
-                  >
-                    <UserPlusIcon class="size-4" />
-                    {following() ? "Following" : "Follow"}
-                  </Button>
+                  {(src) => (
+                    <img
+                      src={src() ?? ""}
+                      alt=""
+                      class="size-full object-cover"
+                    />
+                  )}
                 </Show>
               </div>
 
-              <h1 class="pt-1 text-2xl font-bold tracking-tight sm:text-3xl">
-                {displayName()}'s Profile
-              </h1>
+              <Show
+                when={!isSelf()}
+                fallback={
+                  <a
+                    href="/profile"
+                    class={cn(buttonVariants(), "w-full")}
+                  >
+                    <PencilIcon class="size-4" />
+                    Edit profile
+                  </a>
+                }
+              >
+                <Button
+                  variant={following() ? "secondary" : "default"}
+                  class="w-full"
+                  aria-pressed={following() ? "true" : "false"}
+                  onClick={() => setFollowing((value) => !value)}
+                >
+                  <UserPlusIcon class="size-4" />
+                  {following() ? "Following" : "Follow"}
+                </Button>
+              </Show>
+
+              <Show when={!isSelf()}>
+                <div class="flex gap-2">
+                  <Button
+                    variant="secondary"
+                    class="min-w-0 flex-1 px-2"
+                    onClick={() => setReportOpen(true)}
+                  >
+                    <FlagIcon class="size-4" />
+                    Report
+                  </Button>
+                  <Button
+                    variant={blocked() ? "destructive" : "secondary"}
+                    class="min-w-0 flex-1 px-2"
+                    aria-pressed={blocked() ? "true" : "false"}
+                    onClick={() => setBlocked((value) => !value)}
+                  >
+                    <CircleXIcon class="size-4" />
+                    {blocked() ? "Unblock" : "Block"}
+                  </Button>
+                </div>
+              </Show>
             </div>
 
-            <Show when={!isSelf()}>
-              <div class="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setReportOpen(true)}
-                >
-                  <FlagIcon class="size-4" />
-                  Report
-                </Button>
-                <Button
-                  variant={blocked() ? "destructive" : "outline"}
-                  size="sm"
-                  aria-pressed={blocked() ? "true" : "false"}
-                  onClick={() => setBlocked((value) => !value)}
-                >
-                  <CircleXIcon class="size-4" />
-                  {blocked() ? "Unblock creator" : "Block this creator"}
-                </Button>
-              </div>
-            </Show>
-
-            <p class="text-sm leading-relaxed">{bio()}</p>
-
-            <Show when={isSelf()}>
-              <div class="flex flex-wrap gap-1.5">
-                <Badge variant="secondary" class="capitalize">
-                  {auth.user()?.plan ?? "free"} plan
-                </Badge>
-                <Show when={joinedLabel()}>
-                  <Badge variant="outline">Joined {joinedLabel()}</Badge>
-                </Show>
+            <div class="min-w-0 flex-1 space-y-3">
+              <div class="space-y-1">
+                <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">
+                  {displayName()}
+                </h1>
+                <p class="text-primary text-base font-semibold">
+                  @{username()}
+                </p>
               </div>
 
-              <dl class="grid grid-cols-3 gap-2">
-                <div class="bg-muted/40 rounded-lg border px-2 py-2 text-center">
-                  <dt class="text-muted-foreground text-xs">Followed tags</dt>
-                  <dd class="text-lg font-semibold tabular-nums">
-                    {profilePreferences().followedTags.length}
-                  </dd>
+              <Show when={bio()}>
+                <p class="text-sm leading-relaxed whitespace-pre-line">
+                  {bio()}
+                </p>
+              </Show>
+
+              <div class="flex flex-wrap items-center gap-2 text-sm">
+                <button
+                  type="button"
+                  onClick={() => setTab("followers")}
+                  class="hover:bg-muted inline-flex items-baseline gap-1.5 rounded-lg border px-3 py-1.5 transition-colors"
+                >
+                  <strong class="font-semibold tabular-nums">
+                    {followerCount()}
+                  </strong>
+                  <span class="text-muted-foreground">Followers</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("following")}
+                  class="hover:bg-muted inline-flex items-baseline gap-1.5 rounded-lg border px-3 py-1.5 transition-colors"
+                >
+                  <strong class="font-semibold tabular-nums">
+                    {followingCount()}
+                  </strong>
+                  <span class="text-muted-foreground">Following</span>
+                </button>
+              </div>
+
+              <Show when={isSelf()}>
+                <div class="flex flex-wrap gap-1.5">
+                  <Badge variant="secondary" class="capitalize">
+                    {auth.user()?.plan ?? "free"} plan
+                  </Badge>
+                  <Show when={joinedLabel()}>
+                    <Badge variant="outline">Joined {joinedLabel()}</Badge>
+                  </Show>
                 </div>
-                <div class="bg-muted/40 rounded-lg border px-2 py-2 text-center">
-                  <dt class="text-muted-foreground text-xs">Blocked tags</dt>
-                  <dd class="text-lg font-semibold tabular-nums">
-                    {profilePreferences().blockedTags.length}
-                  </dd>
-                </div>
-                <div class="bg-muted/40 rounded-lg border px-2 py-2 text-center">
-                  <dt class="text-muted-foreground text-xs">Personas</dt>
-                  <dd class="text-lg font-semibold tabular-nums">
-                    {personas().length}
-                  </dd>
-                </div>
-              </dl>
-            </Show>
+              </Show>
+            </div>
           </header>
 
           <div class="space-y-4">
             <div
               role="tablist"
               aria-label="Profile content"
-              class="flex items-center gap-1 overflow-x-auto border-b"
+              class="flex items-center gap-1 overflow-x-auto overflow-y-hidden border-b"
             >
               <For each={TABS}>
                 {(entry) => {
@@ -546,7 +465,7 @@ export function UserDetailPage() {
                       <Show when={active()}>
                         <span
                           aria-hidden="true"
-                          class="bg-primary absolute inset-x-2 -bottom-px h-0.5 rounded-full"
+                          class="bg-primary absolute inset-x-2 bottom-0 h-0.5 rounded-full"
                         />
                       </Show>
                     </button>
@@ -555,51 +474,37 @@ export function UserDetailPage() {
               </For>
             </div>
 
-            <Show
-              when={!(tab() === "personas" && !isSelf())}
-              fallback={
-                <Card>
-                  <CardContent class="text-muted-foreground py-8 text-center text-sm">
-                    Personas are private to each account.
-                  </CardContent>
-                </Card>
-              }
-            >
-              <div class="space-y-3">
-                <Select
+            <div class="space-y-3">
+              <SectionLabel title="Search">
+                <span class="text-muted-foreground text-sm">
+                  {filterCount()} filter{filterCount() === 1 ? "" : "s"}
+                </span>
+              </SectionLabel>
+
+              <SearchField
+                id="user-profile-search"
+                value={search()}
+                onValueChange={setSearch}
+                ariaLabel={`Search ${username()}'s ${tab()}`}
+                placeholder="Search…"
+              />
+
+              <Show when={!isPeopleTab()}>
+                <SortSelect
+                  options={SORT_ITEMS}
                   value={sort()}
-                  onValueChange={(value) => {
-                    if (value === "latest" || value === "alphabetical") {
-                      setSort(value);
+                  onChange={(id) => {
+                    if (id === "latest" || id === "alphabetical") {
+                      setSort(id);
+                      setDirection(id === "alphabetical" ? "asc" : "desc");
                     }
                   }}
-                  items={SORT_ITEMS}
-                >
-                  <SelectTrigger
-                    id="user-profile-sort"
-                    class="h-10 w-full justify-between rounded-lg px-3 font-normal data-[size=default]:h-10 sm:w-auto sm:min-w-44"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <For each={SORT_ITEMS}>
-                      {(option) => (
-                        <SelectItem value={option.value} label={option.label}>
-                          {option.label}
-                        </SelectItem>
-                      )}
-                    </For>
-                  </SelectContent>
-                </Select>
-
-                <SearchField
-                  id="user-profile-search"
-                  value={search()}
-                  onValueChange={setSearch}
-                  ariaLabel={`Search ${username()}'s ${tab()}`}
-                  placeholder="Search…"
+                  direction={direction()}
+                  onDirectionChange={setDirection}
                 />
+              </Show>
 
+              <Show when={!isPeopleTab()}>
                 <TagField
                   id="user-profile-tags"
                   label="Includes Tags"
@@ -609,31 +514,95 @@ export function UserDetailPage() {
                   creatable={false}
                   placeholder="Filter by tags…"
                 />
-              </div>
-
-              <Show when={contentError() && tab() !== "personas"}>
-                {(message) => (
-                  <p class="text-destructive text-sm" role="alert">
-                    {message()}
-                  </p>
-                )}
               </Show>
+            </div>
 
+            <Show when={contentError()}>
+              {(message) => (
+                <p class="text-destructive text-sm" role="alert">
+                  {message()}
+                </p>
+              )}
+            </Show>
+
+            <Show
+              when={!activeLoading()}
+              fallback={
+                <p class="text-muted-foreground py-8 text-center text-sm">
+                  Loading…
+                </p>
+              }
+            >
               <Show
-                when={!activeLoading()}
+                when={isPeopleTab()}
                 fallback={
-                  <p class="text-muted-foreground py-8 text-center text-sm">
-                    Loading…
-                  </p>
+                  <>
+                    <p class="text-muted-foreground text-sm">
+                      {filteredItems().length} result
+                      {filteredItems().length === 1 ? "" : "s"}
+                    </p>
+
+                    <PaginatedList
+                      items={filteredItems()}
+                      page={page()}
+                      onPageChange={setPage}
+                      empty={
+                        <Card>
+                          <CardContent class="flex flex-col items-center gap-3 py-10 text-center">
+                            <span class="bg-muted text-muted-foreground grid size-10 place-items-center rounded-full">
+                              <SearchIcon class="size-5" />
+                            </span>
+                            <div class="space-y-1">
+                              <p class="font-medium">
+                                {filtersActive()
+                                  ? "No results found"
+                                  : tab() === "bots"
+                                    ? "No bots yet"
+                                    : "No lorebooks yet"}
+                              </p>
+                              <p class="text-muted-foreground text-sm">
+                                {filtersActive()
+                                  ? "Try a different search or clear the filters."
+                                  : tab() === "bots"
+                                    ? "This creator hasn't published any bots yet."
+                                    : "This creator hasn't published any lorebooks yet."}
+                              </p>
+                            </div>
+                            <Show when={filtersActive()}>
+                              <Button variant="outline" onClick={clearFilters}>
+                                Clear filters
+                              </Button>
+                            </Show>
+                          </CardContent>
+                        </Card>
+                      }
+                    >
+                      {(pagedItems) => (
+                        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                          <For each={pagedItems}>
+                            {(item) => (
+                              <CatalogCard
+                                item={item}
+                                kind={
+                                  tab() === "lorebooks" ? "lorebooks" : "bots"
+                                }
+                              />
+                            )}
+                          </For>
+                        </div>
+                      )}
+                    </PaginatedList>
+                  </>
                 }
               >
                 <p class="text-muted-foreground text-sm">
-                  {filteredItems().length} result
-                  {filteredItems().length === 1 ? "" : "s"}
+                  {peopleItems().length}{" "}
+                  {tab() === "followers" ? "follower" : "following"}
+                  {peopleItems().length === 1 ? "" : "s"}
                 </p>
 
                 <PaginatedList
-                  items={filteredItems()}
+                  items={peopleItems()}
                   page={page()}
                   onPageChange={setPage}
                   empty={
@@ -644,43 +613,32 @@ export function UserDetailPage() {
                         </span>
                         <div class="space-y-1">
                           <p class="font-medium">
-                            {filtersActive()
+                            {search().trim()
                               ? "No results found"
-                              : tab() === "characters"
-                                ? "No characters yet"
-                                : tab() === "lorebooks"
-                                  ? "No lorebooks yet"
-                                  : "No personas yet"}
+                              : tab() === "followers"
+                                ? "No followers yet"
+                                : "Not following anyone yet"}
                           </p>
                           <p class="text-muted-foreground text-sm">
-                            {filtersActive()
-                              ? "Try a different search or clear the filters."
-                              : tab() === "characters"
-                                ? "This creator hasn't published any characters yet."
-                                : tab() === "lorebooks"
-                                  ? "This creator hasn't published any lorebooks yet."
-                                  : "Added from your profile page."}
+                            {search().trim()
+                              ? "Try a different search."
+                              : tab() === "followers"
+                                ? "No one follows this creator yet."
+                                : "This creator isn't following anyone yet."}
                           </p>
                         </div>
-                        <Show when={filtersActive()}>
-                          <Button variant="outline" onClick={clearFilters}>
-                            Clear filters
-                          </Button>
-                        </Show>
                       </CardContent>
                     </Card>
                   }
                 >
-                  {(pagedItems) => (
-                    <ul class="space-y-3">
-                      <For each={pagedItems}>
-                        {(item) => (
-                          <li>
-                            <UserContentCard item={item} />
-                          </li>
+                  {(people) => (
+                    <div class="grid gap-3 sm:grid-cols-2 2xl:grid-cols-4">
+                      <For each={people}>
+                        {(person) => (
+                          <CatalogCard item={person} kind="users" />
                         )}
                       </For>
-                    </ul>
+                    </div>
                   )}
                 </PaginatedList>
               </Show>

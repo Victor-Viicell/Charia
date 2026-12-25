@@ -71,14 +71,13 @@ export function Pagination(props: PaginationProps) {
   const current = () => clampPage(props.page, pageCount());
 
   return (
-    <Show when={pageCount() > 1 || props.showSinglePage}>
-      <nav
-        aria-label="Pagination"
-        class={cn(
-          "flex flex-wrap items-center justify-center gap-1",
-          props.class,
-        )}
-      >
+    <nav
+      aria-label="Pagination"
+      class={cn(
+        "flex flex-wrap items-center justify-center gap-1",
+        props.class,
+      )}
+    >
         <Button
           type="button"
           variant="ghost"
@@ -130,7 +129,6 @@ export function Pagination(props: PaginationProps) {
           <ChevronRightIcon class="size-4" />
         </Button>
       </nav>
-    </Show>
   );
 }
 

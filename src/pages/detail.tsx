@@ -464,7 +464,7 @@ export function EntityDetail(props: EntityDetailProps) {
                   Browse all
                 </a>
               </div>
-              <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                 <For each={related()}>
                   {(entry) => <CatalogCard item={entry} kind={props.kind} />}
                 </For>

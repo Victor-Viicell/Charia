@@ -36,6 +36,18 @@ export interface CatalogItem {
   languages: string[];
   /** Supporting statistic shown in the card footer. */
   meta: string;
+  /** Square artwork for bots and lorebooks. */
+  avatarUrl?: string | null;
+  /** Engagement and size stats shown on content cards when known. */
+  stats?: {
+    likes?: number;
+    dislikes?: number;
+    favorites?: number;
+    totalTokens?: number;
+    sessions?: number;
+    messagesReceived?: number;
+    entries?: number;
+  };
   /** Whether the item is marked NSFW, so viewers can filter it out. */
   nsfw?: boolean;
   /**
@@ -77,6 +89,13 @@ export const CATALOG_META: Record<CatalogKind, CatalogMeta> = {
   },
 };
 
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+const WEEK = 7 * DAY;
+const MONTH = 30 * DAY;
+const YEAR = 365 * DAY;
+const NOW = Date.now();
+
 export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
   bots: [
     {
@@ -88,6 +107,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       tags: ["fantasy", "adventure", "mystic"],
       languages: ["English", "Spanish"],
       meta: "18.2k chats",
+      createdAt: NOW - 5 * DAY,
     },
     {
       id: "captain-vex",
@@ -98,6 +118,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       tags: ["sci-fi", "space", "rogue"],
       languages: ["English"],
       meta: "12.7k chats",
+      createdAt: NOW - 3 * HOUR,
     },
     {
       id: "professor-fern",
@@ -108,6 +129,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       tags: ["slice-of-life", "cozy", "mentor"],
       languages: ["English", "French"],
       meta: "9.4k chats",
+      createdAt: NOW - 2 * WEEK,
     },
     {
       id: "the-hollow-king",
@@ -118,6 +140,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       tags: ["dark-fantasy", "villain", "political"],
       languages: ["English", "German"],
       meta: "21.6k chats",
+      createdAt: NOW - 8 * MONTH,
     },
     {
       id: "mika-9",
@@ -128,6 +151,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       tags: ["sci-fi", "android", "emotional"],
       languages: ["English", "Japanese"],
       meta: "7.8k chats",
+      createdAt: NOW - YEAR,
     },
     {
       id: "sable-quill",
@@ -138,6 +162,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       tags: ["modern", "mystery", "dialogue"],
       languages: ["English", "Portuguese"],
       meta: "6.1k chats",
+      createdAt: NOW - 12 * HOUR,
     },
   ],
   lorebooks: [
@@ -150,6 +175,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       tags: ["fantasy", "worldbuilding", "sky"],
       languages: ["English", "Spanish"],
       meta: "142 entries",
+      createdAt: NOW - DAY,
     },
     {
       id: "neon-undercity",
@@ -160,6 +186,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       tags: ["cyberpunk", "noir", "city"],
       languages: ["English", "Japanese"],
       meta: "98 entries",
+      createdAt: NOW - 4 * HOUR,
     },
     {
       id: "the-long-winter",
@@ -170,6 +197,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       tags: ["survival", "dark", "post-apocalyptic"],
       languages: ["English", "Russian"],
       meta: "76 entries",
+      createdAt: NOW - 3 * WEEK,
     },
     {
       id: "courts-of-glass",
@@ -180,6 +208,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       tags: ["fae", "political", "romance"],
       languages: ["English", "French"],
       meta: "120 entries",
+      createdAt: NOW - 6 * MONTH,
     },
     {
       id: "stellar-frontier",
@@ -190,6 +219,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       tags: ["sci-fi", "hard-sf", "space"],
       languages: ["English"],
       meta: "64 entries",
+      createdAt: NOW - YEAR,
     },
     {
       id: "hollow-market",
@@ -200,6 +230,7 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
       tags: ["magic", "mystery", "urban-fantasy"],
       languages: ["English", "Portuguese"],
       meta: "53 entries",
+      createdAt: NOW - 2 * MONTH,
     },
   ],
   users: [

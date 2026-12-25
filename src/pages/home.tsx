@@ -145,7 +145,7 @@ export function HomeContent() {
 
         <PaginatedList items={bots()} page={page()} onPageChange={setPage}>
           {(pageBots) => (
-            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
               <For each={pageBots}>
                 {(item) => <CatalogCard item={item} kind="bots" />}
               </For>

@@ -7,6 +7,7 @@ import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
 import { lorebooks, user, type LorebookRow } from "./db/schema.js";
 import { json, readJson } from "./http.js";
+import { countTokens } from "./tokens.js";
 import { utapi } from "./uploadthing.js";
 
 type LorebookSummary = {
@@ -23,6 +24,7 @@ type LorebookSummary = {
   ownerUsername: string | null;
   entryCount: number;
   createdAt: number;
+  totalTokens: number;
 };
 
 function slugify(value: string): string {
@@ -57,11 +59,16 @@ function ownerHandle(
   return ownerUsername ?? ownerName ?? "creator";
 }
 
-function toSummary(
+async function toSummary(
   row: LorebookRow,
   ownerName: string | null,
   ownerUsername: string | null,
-): LorebookSummary {
+): Promise<LorebookSummary> {
+  const entries = row.entries ?? [];
+  const entryTokens = await Promise.all(
+    entries.map((entry) => countTokens(entry.content)),
+  );
+  const totalTokens = entryTokens.reduce((sum, value) => sum + value, 0);
   return {
     id: row.id,
     slug: row.slug,
@@ -76,8 +83,9 @@ function toSummary(
       ? "Anonymous"
       : `@${ownerHandle(ownerName, ownerUsername)}`,
     ownerUsername: row.anonymous ? null : ownerUsername,
-    entryCount: row.entries?.length ?? 0,
+    entryCount: entries.length,
     createdAt: row.createdAt.getTime(),
+    totalTokens,
   };
 }
 
@@ -117,8 +125,10 @@ export async function listLorebooks(request: Request): Promise<Response> {
     .limit(100);
 
   return json({
-    lorebooks: rows.map((row) =>
-      toSummary(row.book, row.ownerName, row.ownerUsername),
+    lorebooks: await Promise.all(
+      rows.map((row) =>
+        toSummary(row.book, row.ownerName, row.ownerUsername),
+      ),
     ),
   });
 }

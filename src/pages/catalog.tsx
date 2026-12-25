@@ -37,6 +37,7 @@ export function CatalogPage(props: CatalogPageProps) {
     <div class="space-y-6">
       <CatalogFilterPanel
         filters={filters}
+        kind={props.kind}
         idPrefix="catalog"
         placeholder={`Search ${meta().title.toLowerCase()}…`}
         ariaLabel={`Search ${meta().title.toLowerCase()}`}

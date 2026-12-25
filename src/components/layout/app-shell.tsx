@@ -1,9 +1,11 @@
 import {
   For,
   Show,
+  createEffect,
   createMemo,
   createSignal,
   onCleanup,
+  onSettled,
   type ParentComponent,
 } from "solid-js";
 import { type JSX } from "@solidjs/web";
@@ -45,7 +47,7 @@ import {
   type CatalogKind,
 } from "~/lib/catalog";
 import { cn } from "~/lib/utils";
-import { useNavigate } from "@solidjs/router";
+import { useLocation, useNavigate } from "@solidjs/router";
 
 type IconComponent = (props: IconProps) => JSX.Element;
 
@@ -466,12 +468,40 @@ export interface AppShellProps {
 
 export const AppShell: ParentComponent<AppShellProps> = (props) => {
   const SIDEBAR_ANIMATION_MS = 200;
-  const [menuOpen, setMenuOpen] = createSignal(false);
+  const DESKTOP_QUERY = "(min-width: 768px)";
+  const initialDesktop =
+    typeof window !== "undefined" && window.matchMedia(DESKTOP_QUERY).matches;
+  const [isDesktop, setIsDesktop] = createSignal(initialDesktop);
+  // Open by default on desktop, closed on mobile until the menu button opens it.
+  const [menuOpen, setMenuOpen] = createSignal(initialDesktop);
   // Kept mounted through the exit animation, then removed.
-  const [renderSidebar, setRenderSidebar] = createSignal(false);
+  const [renderSidebar, setRenderSidebar] = createSignal(initialDesktop);
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
   const auth = useAuth();
   const user = () => auth.user();
+  const location = useLocation();
+
+  onSettled(() => {
+    const query = window.matchMedia(DESKTOP_QUERY);
+    const onChange = (event: MediaQueryList | MediaQueryListEvent) => {
+      const desktop = event.matches;
+      setIsDesktop(desktop);
+      if (desktop) {
+        if (closeTimer) {
+          clearTimeout(closeTimer);
+          closeTimer = undefined;
+        }
+        setRenderSidebar(true);
+        setMenuOpen(true);
+      } else {
+        setMenuOpen(false);
+        setRenderSidebar(false);
+      }
+    };
+    setIsDesktop(query.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  });
 
   const openMenu = () => {
     if (closeTimer) {
@@ -492,6 +522,14 @@ export const AppShell: ParentComponent<AppShellProps> = (props) => {
 
   const toggleMenu = () => (menuOpen() ? closeMenu() : openMenu());
 
+  // Navigating from the mobile drawer closes it, regardless of how the link was followed.
+  createEffect(
+    () => location.pathname,
+    () => {
+      if (!isDesktop() && menuOpen()) closeMenu();
+    },
+  );
+
   // ⌘K / Ctrl+K focuses the global search field.
   const focusSearch = (event: KeyboardEvent) => {
     if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
@@ -510,7 +548,7 @@ export const AppShell: ParentComponent<AppShellProps> = (props) => {
 
   return (
     <div class="bg-background flex h-dvh flex-col overflow-hidden">
-      <header class="bg-background/80 z-30 shrink-0 border-b backdrop-blur">
+      <header class="bg-background/80 z-[60] shrink-0 border-b backdrop-blur">
         <div class="flex h-14 items-center gap-1.5 px-3 sm:px-4">
           <Button
             variant="ghost"
@@ -525,7 +563,13 @@ export const AppShell: ParentComponent<AppShellProps> = (props) => {
 
           <Brand />
 
-          <div class="flex-1" />
+          <div class="hidden min-w-0 flex-1 justify-center px-2 md:flex">
+            <div class="w-full max-w-2xl">
+              <GlobalSearch />
+            </div>
+          </div>
+
+          <div class="flex-1 md:hidden" />
 
           <CreateMenu />
 
@@ -553,39 +597,54 @@ export const AppShell: ParentComponent<AppShellProps> = (props) => {
           </Show>
         </div>
 
-        <div class="px-3 pb-2 sm:px-4">
+        <div class="px-3 pb-2 sm:px-4 md:hidden">
           <GlobalSearch />
         </div>
       </header>
 
       <div class="relative flex min-h-0 flex-1">
+        <Show when={isDesktop() || renderSidebar()}>
+          <Show when={!isDesktop()}>
+            <div
+              class={cn(
+                "bg-background/60 absolute inset-0 z-40 backdrop-blur-sm duration-200",
+                menuOpen()
+                  ? "animate-in fade-in-0"
+                  : "animate-out fade-out-0 fill-mode-forwards",
+              )}
+              onClick={closeMenu}
+            />
+          </Show>
+          <aside
+            aria-hidden={isDesktop() && !menuOpen() ? "true" : undefined}
+            class={cn(
+              "bg-sidebar flex flex-col overflow-hidden border-r",
+              isDesktop()
+                ? cn(
+                    "relative z-10 h-full w-72 shrink-0 transition-[width] duration-200 ease-out",
+                    !menuOpen() && "pointer-events-none w-0 border-r-0",
+                  )
+                : cn(
+                    "absolute inset-y-0 left-0 z-50 w-72 max-w-[calc(100%-3rem)] shadow-xl duration-200",
+                    menuOpen()
+                      ? "animate-in slide-in-from-left"
+                      : "animate-out slide-out-to-left fill-mode-forwards",
+                  ),
+            )}
+          >
+            <div class="flex h-full w-72 max-w-full flex-col">
+              <SidebarContent
+                onNavigate={isDesktop() ? undefined : closeMenu}
+              />
+            </div>
+          </aside>
+        </Show>
+
         <main class="min-w-0 flex-1 overflow-y-auto px-4 py-6 md:px-6 lg:px-8">
           <div class={cn("w-full", !props.fullWidth && "mx-auto max-w-6xl")}>
             {props.children}
           </div>
         </main>
-
-        <Show when={renderSidebar()}>
-          <div
-            class={cn(
-              "bg-background/60 absolute inset-0 z-40 backdrop-blur-sm duration-200",
-              menuOpen()
-                ? "animate-in fade-in-0"
-                : "animate-out fade-out-0 fill-mode-forwards",
-            )}
-            onClick={closeMenu}
-          />
-          <aside
-            class={cn(
-              "bg-sidebar absolute inset-y-0 left-0 z-50 flex w-72 max-w-[calc(100%-3rem)] flex-col overflow-hidden border-r shadow-xl duration-200",
-              menuOpen()
-                ? "animate-in slide-in-from-left"
-                : "animate-out slide-out-to-left fill-mode-forwards",
-            )}
-          >
-            <SidebarContent onNavigate={closeMenu} />
-          </aside>
-        </Show>
       </div>
     </div>
   );

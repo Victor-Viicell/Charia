@@ -1,13 +1,18 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { buildSystemPrompt } from "../src/lib/behavior.js";
+import {
+  DEFAULT_BEHAVIOR,
+  behaviorSchema,
+  buildSystemPrompt,
+} from "../src/lib/behavior.js";
 import { botFormSchema } from "../src/lib/schemas.js";
 import { formatTag } from "../src/lib/tag-format.js";
 import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
 import { bots, user, type BotRow } from "./db/schema.js";
 import { json, readJson } from "./http.js";
+import { countTokens } from "./tokens.js";
 import { utapi } from "./uploadthing.js";
 
 type BotSummary = {
@@ -24,6 +29,7 @@ type BotSummary = {
   byline: string;
   ownerUsername: string | null;
   createdAt: number;
+  totalTokens: number;
 };
 
 /** URL-safe slug, falling back to `untitled` for empty input. */
@@ -60,11 +66,41 @@ function ownerHandle(
   return ownerUsername ?? ownerName ?? "creator";
 }
 
-function toSummary(
+async function botTotalTokens(row: BotRow): Promise<number> {
+  const hasRecordData = Boolean(
+    row.systemPrompt ||
+      row.scenario ||
+      Object.keys(row.behavior ?? {}).length > 0,
+  );
+  const parsedBehavior = behaviorSchema.safeParse(row.behavior ?? {});
+  const permanentSource =
+    row.systemPrompt ||
+    (hasRecordData
+      ? buildSystemPrompt({
+          description: row.description,
+          scenario: row.scenario,
+          behavior: parsedBehavior.success
+            ? parsedBehavior.data
+            : DEFAULT_BEHAVIOR,
+          customInstruction: row.customInstruction,
+        })
+      : "");
+  const greetingText = Object.values(row.greetings ?? {})
+    .flatMap((entry) => entry.greetings.map((greeting) => greeting.text))
+    .join("\n");
+  const [permanent, greetings, description] = await Promise.all([
+    countTokens(permanentSource),
+    countTokens(greetingText),
+    hasRecordData ? Promise.resolve(0) : countTokens(row.description),
+  ]);
+  return permanent + greetings + description;
+}
+
+async function toSummary(
   row: BotRow,
   ownerName: string | null,
   ownerUsername: string | null,
-): BotSummary {
+): Promise<BotSummary> {
   return {
     id: row.id,
     slug: row.slug,
@@ -81,6 +117,7 @@ function toSummary(
       : `@${ownerHandle(ownerName, ownerUsername)}`,
     ownerUsername: row.anonymous ? null : ownerUsername,
     createdAt: row.createdAt.getTime(),
+    totalTokens: await botTotalTokens(row),
   };
 }
 
@@ -117,8 +154,10 @@ export async function listBots(request: Request): Promise<Response> {
     .limit(100);
 
   return json({
-    bots: rows.map((row) =>
-      toSummary(row.bot, row.ownerName, row.ownerUsername),
+    bots: await Promise.all(
+      rows.map((row) =>
+        toSummary(row.bot, row.ownerName, row.ownerUsername),
+      ),
     ),
   });
 }

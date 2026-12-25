@@ -36,9 +36,14 @@ function isProtectedPath(pathname: string): boolean {
   );
 }
 
-/** Bot, lorebook, user, and tag detail routes fill the full content width. */
-function isDetailPath(pathname: string): boolean {
-  return /^\/(?:bots|lorebooks|users|tags)\/[^/]+\/?$/.test(pathname);
+/**
+ * Full-width routes: bot/lorebook/user/tag details and every search or browse
+ * page (catalog roots and site search).
+ */
+function isFullWidthPath(pathname: string): boolean {
+  if (pathname === "/" || pathname === "/home") return true;
+  if (/^\/(?:bots|lorebooks|users|tags)\/[^/]+\/?$/.test(pathname)) return true;
+  return /^\/(?:search|bots|lorebooks|users|tags)\/?$/.test(pathname);
 }
 
 /**
@@ -51,7 +56,7 @@ export const AppLayout: ParentComponent = (props) => {
   const navigate = useNavigate();
 
   const isLogin = () => location.pathname === "/login";
-  const isDetail = createMemo(() => isDetailPath(location.pathname));
+  const isFullWidth = createMemo(() => isFullWidthPath(location.pathname));
 
   /** Signed-out visitor trying to open a members-only page. */
   const requiresAuth = createMemo(
@@ -87,18 +92,18 @@ export const AppLayout: ParentComponent = (props) => {
                 fallback={
                   <PublicShell
                     bleed={location.pathname === "/"}
-                    fullWidth={isDetail()}
+                    fullWidth={isFullWidth()}
                     noNav={location.pathname === "/"}
                   >
                     {props.children}
                   </PublicShell>
                 }
               >
-                <AppShell fullWidth={isDetail()}>{props.children}</AppShell>
+                <AppShell fullWidth={isFullWidth()}>{props.children}</AppShell>
               </Show>
             }
           >
-            <PublicShell fullWidth={isDetail()}>
+            <PublicShell fullWidth={isFullWidth()}>
               <div class="grid place-items-center py-24 text-center">
                 <p class="text-muted-foreground text-sm">
                   Sign in to view this page.
