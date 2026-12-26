@@ -39,7 +39,7 @@ const MenubarTrigger = (props: MenubarTriggerProps) => (
   <DropdownMenuTrigger
     {...props}
     class={cn(
-      "rounded-sm px-1.5 py-[2px] text-sm font-medium hover:bg-muted aria-expanded:bg-muted flex items-center outline-hidden select-none",
+      "rounded-sm px-1.5 py-0.5 flex items-center text-sm font-medium hover:bg-muted aria-expanded:bg-muted outline-hidden select-none",
       props.class
     )}
   />
@@ -121,7 +121,7 @@ const MenubarRadioItem = (props: MenubarRadioItemProps) => {
   return (
     <SdkMenuRadioItem
       class={cn(
-        "gap-1.5 rounded-md py-1 pr-1.5 pl-7 text-sm focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-7 data-disabled:opacity-50 [&_svg:not([class*='size-'])]:size-4 relative flex cursor-default items-center outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        "gap-1.5 rounded-md py-1 pr-1.5 pl-7 text-sm focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-7 [&_svg:not([class*='size-'])]:size-4 relative flex cursor-default items-center outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
         props.class
       )}
       {...others}

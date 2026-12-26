@@ -39,7 +39,7 @@ export const PublicShell: ParentComponent<PublicShellProps> = (props) => (
                 href={link.href}
                 class={cn(
                   buttonVariants({ variant: "ghost", size: "sm" }),
-                  "text-muted-foreground data-[active]:text-foreground",
+                  "text-muted-foreground data-active:text-foreground",
                 )}
               >
                 {link.label}
@@ -81,7 +81,7 @@ export const PublicShell: ParentComponent<PublicShellProps> = (props) => (
                 href={link.href}
                 class={cn(
                   buttonVariants({ variant: "ghost", size: "sm" }),
-                  "shrink-0 text-muted-foreground data-[active]:text-foreground",
+                  "shrink-0 data-active:text-foreground text-muted-foreground",
                 )}
               >
                 {link.label}

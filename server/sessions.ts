@@ -207,14 +207,14 @@ function greetingLanguage(
         entry.greetings.some((greeting) => greeting?.text?.trim()),
     );
   };
-  const candidates = [
+  const candidates: (string | undefined)[] = [
     preferredLanguage?.trim(),
     ...languages,
     ...Object.keys(byLanguage),
   ];
   return candidates.find(
     (language): language is string =>
-      Boolean(language) && hasGreetings(language),
+      typeof language === "string" && hasGreetings(language),
   );
 }
 
@@ -278,7 +278,7 @@ function greetingRows(
     picked.defaultText ? picked.texts.indexOf(picked.defaultText) : 0,
   );
 
-  const rows: ChatMessageRow[] = texts.map((text, index) => ({
+  const rows: ChatMessageRow[] = picked.texts.map((text, index) => ({
     id: crypto.randomUUID(),
     sessionId,
     parentId: null,
@@ -1374,6 +1374,7 @@ async function applyGreetingLanguage(
     parentId: null,
     role: "assistant",
     content: text,
+    attachments: null,
     createdAt: new Date(latest + index + 1),
   }));
 

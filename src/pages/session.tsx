@@ -1152,7 +1152,7 @@ export function SessionPage() {
                       id="session-message"
                       value={draft()}
                       rows={1}
-                      class="max-h-[50dvh] min-h-12 w-full resize-none border-0 bg-transparent px-1.5 pt-1 text-[15px] leading-relaxed [field-sizing:content] focus-visible:ring-0 dark:bg-transparent"
+                      class="max-h-[50dvh] min-h-12 w-full resize-none border-0 bg-transparent px-1.5 pt-1 text-[15px] leading-relaxed field-sizing-content focus-visible:ring-0 dark:bg-transparent"
                       placeholder={
                         hasProviderKey() === false
                           ? "Add a DeepSeek or OpenRouter key in Secrets to get replies"
