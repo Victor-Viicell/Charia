@@ -47,6 +47,11 @@ export const personas = sqliteTable(
       .references(() => user.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
+    avatarUrl: text("avatar_url"),
+    /** UploadThing file key, kept so the file can be cleaned up later. */
+    avatarKey: text("avatar_key"),
+    /** The persona used by default when a session does not pick one. */
+    isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
     createdAt: timestamp("created_at"),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" })
       .$onUpdate(() => /* @__PURE__ */ new Date())
@@ -400,6 +405,16 @@ export type NotificationRow = typeof notifications.$inferSelect;
 /** Who wrote a chat message. */
 export type ChatMessageRole = "user" | "assistant" | "system";
 
+/** A file or image uploaded alongside a chat message. */
+export interface ChatAttachment {
+  url: string;
+  name: string;
+  /** MIME type, e.g. `image/webp` or `text/plain`. */
+  type: string;
+  size?: number;
+  key?: string;
+}
+
 /**
  * A frozen copy of a bot taken when a session starts. A session reads from
  * this instead of the live row, so edits to the bot never leak into an
@@ -530,6 +545,8 @@ export const chatMessages = sqliteTable(
     parentId: text("parent_id"),
     role: text("role").$type<ChatMessageRole>().notNull(),
     content: text("content").notNull(),
+    /** Images and files attached to this message. */
+    attachments: text("attachments", { mode: "json" }).$type<ChatAttachment[] | null>(),
     createdAt: timestamp("created_at"),
   },
   (table) => [

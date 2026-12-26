@@ -157,11 +157,20 @@ export interface SessionLorebookSummary {
   avatarUrl: string | null;
 }
 
+export interface ChatAttachment {
+  url: string;
+  name: string;
+  type: string;
+  size?: number;
+  key?: string;
+}
+
 export interface SessionMessage {
   id: string;
   parentId: string | null;
-  role: ChatMessageRole;
+  role: "user" | "assistant" | "system";
   content: string;
+  attachments?: ChatAttachment[];
   createdAt: number;
 }
 
@@ -555,6 +564,7 @@ export async function updateSecrets(patch: {
 export async function sendSessionMessage(
   id: string,
   content: string,
+  attachments?: ChatAttachment[],
 ): Promise<{
   message: SessionMessage;
   session: SessionDetail;
@@ -566,8 +576,20 @@ export async function sendSessionMessage(
     generationError?: string;
   }>(`/api/sessions/${encodeURIComponent(id)}/messages`, {
     method: "POST",
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({
+      content,
+      ...(attachments && attachments.length > 0 ? { attachments } : {}),
+    }),
   });
+}
+
+/** Ask the configured provider to write the next user message as the persona. */
+export async function impersonateSession(id: string): Promise<string> {
+  const data = await request<{ text: string }>(
+    `/api/sessions/${encodeURIComponent(id)}/impersonate`,
+    { method: "POST" },
+  );
+  return data.text;
 }
 
 /** Rewrite a message's text, keeping its place in the tree. */

@@ -1,0 +1,161 @@
+import {
+  WRITING_STYLE,
+  behaviorSnippets,
+  type BehaviorSettings,
+} from "./behavior";
+
+export type PromptRole = "system" | "user" | "assistant";
+
+/**
+ * Prompt sections in the same order SillyTavern's Chat Completion prompt
+ * manager uses:
+ * main -> world info (before) -> persona -> character description ->
+ * character personality -> scenario -> summary -> chat history ->
+ * post-history instructions (their "jailbreak" slot).
+ */
+export type PromptSectionId =
+  | "main"
+  | "worldInfoBefore"
+  | "personaDescription"
+  | "charDescription"
+  | "charPersonality"
+  | "scenario"
+  | "summary"
+  | "chatHistory"
+  | "postHistory";
+
+export interface PromptSectionMeta {
+  id: PromptSectionId;
+  label: string;
+  hint: string;
+  /** Shown in previews when this section has no content yet. */
+  placeholder?: string;
+}
+
+export const PROMPT_SECTIONS: PromptSectionMeta[] = [
+  {
+    id: "main",
+    label: "Main prompt",
+    hint: "Opens every request and names the character and the user.",
+  },
+  {
+    id: "worldInfoBefore",
+    label: "World Info",
+    hint: "Lorebook entries matched by keywords or marked constant, in insertion order.",
+    placeholder:
+      "Matched lorebook entries appear here. Entries marked constant are always included; others activate when a keyword appears in the recent messages within the book's scan depth.",
+  },
+  {
+    id: "personaDescription",
+    label: "Persona",
+    hint: "The description of the persona you speak as in this session.",
+    placeholder: "Your selected persona's description appears here.",
+  },
+  {
+    id: "charDescription",
+    label: "Character description",
+    hint: "Who the character is.",
+    placeholder: "Describe the character to fill this section.",
+  },
+  {
+    id: "charPersonality",
+    label: "Behavior & writing style",
+    hint: "Behavior switches plus the house writing convention.",
+  },
+  {
+    id: "scenario",
+    label: "Scenario",
+    hint: "Where the scene opens.",
+    placeholder: "Add a scenario to give the chat a starting situation.",
+  },
+  {
+    id: "summary",
+    label: "Chat summary",
+    hint: "The session's long-term memory summary.",
+    placeholder:
+      "The session's memory summary appears here once one is saved.",
+  },
+  {
+    id: "chatHistory",
+    label: "Chat history",
+    hint: "Messages along the active branch.",
+    placeholder: "The active conversation branch appears here.",
+  },
+  {
+    id: "postHistory",
+    label: "Post-history instructions",
+    hint: "Custom instructions and reply language, placed after the chat history.",
+    placeholder:
+      "Custom instructions and the session language appear here when set.",
+  },
+];
+
+export interface PromptPreviewInput {
+  /** Character name used in the main prompt. */
+  speaker: string;
+  /** User name used in the main prompt; falls back to the persona name. */
+  userName?: string;
+  description?: string;
+  scenario?: string;
+  behavior: BehaviorSettings;
+  customInstruction?: string;
+  language?: string | null;
+  persona?: { name?: string; description?: string } | null;
+  memorySummary?: string | null;
+  /** Already-matched lorebook entries for the session. */
+  worldInfo?: string;
+}
+
+export interface BuiltPromptSection extends PromptSectionMeta {
+  role: PromptRole;
+  content: string;
+}
+
+/** "Write X's next reply in a fictional chat between X and Y." */
+export function mainPromptText(speaker: string, userName: string): string {
+  const char = speaker.trim() || "Assistant";
+  const user = userName.trim() || "User";
+  return `Write ${char}'s next reply in a fictional chat between ${char} and ${user}.`;
+}
+
+/** Behavior snippets followed by the house writing convention. */
+export function behaviorPromptText(behavior: BehaviorSettings): string {
+  return [...behaviorSnippets(behavior), WRITING_STYLE]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** Compose the ST-ordered prompt sections from plain definition fields. */
+export function buildPromptSections(
+  input: PromptPreviewInput,
+): BuiltPromptSection[] {
+  const userName =
+    input.userName?.trim() || input.persona?.name?.trim() || "User";
+  const contents: Record<PromptSectionId, string> = {
+    main: mainPromptText(input.speaker, userName),
+    worldInfoBefore: input.worldInfo?.trim() ?? "",
+    personaDescription: input.persona?.description?.trim() ?? "",
+    charDescription: input.description?.trim() ?? "",
+    charPersonality: behaviorPromptText(input.behavior),
+    scenario: input.scenario?.trim() ?? "",
+    summary: input.memorySummary?.trim()
+      ? `Summary of this chat so far:\n${input.memorySummary.trim()}`
+      : "",
+    chatHistory: "",
+    postHistory: [
+      input.customInstruction?.trim() ?? "",
+      input.language?.trim()
+        ? `Write the character's replies in ${input.language.trim()}.`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+  };
+
+  return PROMPT_SECTIONS.map((meta) => ({
+    ...meta,
+    role: "system" as const,
+    content: contents[meta.id],
+  }));
+}

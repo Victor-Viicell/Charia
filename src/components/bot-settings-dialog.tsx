@@ -330,9 +330,10 @@ export function BotSettingsDialog(props: BotSettingsDialogProps) {
                 size="sm"
                 disabled={busy() !== null}
                 onClick={() => void run("refresh")}
+                title="Update the bot and lorebooks from their current definitions"
               >
                 <RadioTowerIcon class="size-4" />
-                {busy() === "refresh" ? "Updating…" : "Update snapshot"}
+                {busy() === "refresh" ? "Updating…" : "Update bot"}
               </Button>
               <Button
                 type="button"

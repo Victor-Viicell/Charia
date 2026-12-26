@@ -152,6 +152,7 @@ export function SessionSettingsDialog(props: SessionSettingsDialogProps) {
                 {(persona) => (
                   <NativeSelectOption value={persona.id}>
                     {persona.name}
+                    {persona.isDefault ? " (default)" : ""}
                   </NativeSelectOption>
                 )}
               </For>

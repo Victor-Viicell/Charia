@@ -312,6 +312,11 @@ async function dispatch(request: Request): Promise<Response> {
       const { setActiveMessage } = await import("./sessions.js");
       return setActiveMessage(req, sessionId);
     }
+    if (action === "impersonate") {
+      if (req.method !== "POST") return methodNotAllowed();
+      const { impersonateSession } = await import("./sessions.js");
+      return impersonateSession(req, sessionId);
+    }
     if (action === "refresh") {
       if (req.method !== "POST") return methodNotAllowed();
       const { refreshSessionSnapshot } = await import("./sessions.js");

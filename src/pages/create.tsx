@@ -7,6 +7,7 @@ import { ConfirmDialog } from "~/components/confirm-dialog";
 import { EntryList, createEntryDraft, type LorebookEntryDraft } from "~/components/entry-list";
 import { FieldError, LabeledField } from "~/components/form-field";
 import { PromptSectionsPreview } from "~/components/prompt-sections-preview";
+import { SuggestionChips } from "~/components/suggestion-chips";
 import { TokenHint } from "~/components/token-count";
 import {
   GreetingList,
@@ -21,7 +22,6 @@ import {
   PlusIcon,
   SettingsIcon,
   SlidersIcon,
-  SparklesIcon,
   TriangleAlertIcon,
 } from "~/components/icons";
 import { ImageCropDialog } from "~/components/image-crop-dialog";
@@ -63,10 +63,9 @@ import {
 import { loadTags } from "~/lib/tags";
 import { LANGUAGES } from "~/lib/catalog";
 import {
-  CHARACTER_TEMPLATES,
   DEFAULT_TEMPLATE_ID,
+  DESCRIPTION_SUGGESTIONS,
   SIMPLE_TEMPLATE,
-  findTemplate,
 } from "~/lib/character-templates";
 import { createFormErrors } from "~/lib/forms";
 import { parseBotFile } from "~/lib/bot-file";
@@ -241,13 +240,22 @@ export function CreateBotPage() {
   const [templateId, setTemplateId] = createSignal(DEFAULT_TEMPLATE_ID);
   const [scenario, setScenario] = createSignal("");
 
-  const applyTemplate = (id: string) => {
-    const template = findTemplate(id);
-    if (!template) return;
-    setTemplateId(id);
-    setDescription(template.text);
+  const appendDescriptionSuggestion = (suggestion: string) => {
+    const current = description();
+    const next =
+      current.trim().length > 0
+        ? `${current.trimEnd()}\n\n${suggestion}`
+        : suggestion;
+    setDescription(next);
     clear("description");
   };
+  /** Hide sections already present in the description; they return if removed. */
+  const remainingDescriptionSuggestions = createMemo(() => {
+    const text = description().toLowerCase();
+    return DESCRIPTION_SUGGESTIONS.filter(
+      (suggestion) => !text.includes(`## ${suggestion.label.toLowerCase()}`),
+    );
+  });
   const initialGreeting = createGreetingDraft();
   const [languages, setLanguages] = createSignal<string[]>([DEFAULT_LANGUAGE]);
   const [activeLanguage, setActiveLanguage] = createSignal(DEFAULT_LANGUAGE);
@@ -959,40 +967,9 @@ export function CreateBotPage() {
             <LabeledField
               id="bot-description"
               label="Description"
-              hint="Start from a character or world template, then keep only the lines you need. Supports {{user}} and {{char}} macros."
+              hint="Pick a suggestion below to start, then keep only the lines you need. Supports {{user}} and {{char}} macros."
               error={errors().description}
-              action={
-                <div class="flex items-center gap-2">
-                  <TokenHint text={description()} />
-                  <Select
-                  value={templateId()}
-                  onValueChange={(value) => {
-                    if (typeof value === "string") applyTemplate(value);
-                  }}
-                  items={CHARACTER_TEMPLATES.map((template) => ({
-                    value: template.id,
-                    label: template.label,
-                  }))}
-                >
-                  <SelectTrigger
-                    aria-label="Description template"
-                    class="w-auto gap-1.5 px-2.5 text-xs"
-                  >
-                    <SparklesIcon class="text-muted-foreground size-3.5" />
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <For each={CHARACTER_TEMPLATES}>
-                      {(template) => (
-                        <SelectItem value={template.id} label={template.label}>
-                          {template.label}
-                        </SelectItem>
-                      )}
-                    </For>
-                  </SelectContent>
-                </Select>
-                </div>
-              }
+              action={<TokenHint text={description()} />}
             >
               <Textarea
                 id="bot-description"
@@ -1004,6 +981,18 @@ export function CreateBotPage() {
                 }}
                 rows={14}
               />
+              <Show when={remainingDescriptionSuggestions().length > 0}>
+                <SuggestionChips
+                  class="mt-2"
+                  ariaLabel="Description suggestions"
+                  suggestions={remainingDescriptionSuggestions().map(
+                    (suggestion) => ({
+                      label: suggestion.label,
+                      onSelect: () => appendDescriptionSuggestion(suggestion.text),
+                    }),
+                  )}
+                />
+              </Show>
             </LabeledField>
 
             <LabeledField

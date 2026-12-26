@@ -14,6 +14,7 @@ import {
   type BotRow,
   type BotDefinitionOverrides,
   type BotSnapshot,
+  type ChatAttachment,
   type ChatMessageRole,
   type ChatMessageRow,
   type ChatSessionRow,
@@ -47,6 +48,7 @@ export interface SessionMessage {
   parentId: string | null;
   role: ChatMessageRole;
   content: string;
+  attachments: ChatAttachment[];
   createdAt: number;
 }
 
@@ -130,12 +132,23 @@ function lorebooksSummary(session: ChatSessionRow): SessionLorebookSummary[] {
   }));
 }
 
+/** The reader's default persona, if they marked one. */
+async function defaultPersonaId(userId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ id: personas.id })
+    .from(personas)
+    .where(and(eq(personas.userId, userId), eq(personas.isDefault, true)))
+    .limit(1);
+  return row?.id ?? null;
+}
+
 function toMessage(row: ChatMessageRow): SessionMessage {
   return {
     id: row.id,
     parentId: row.parentId ?? null,
     role: row.role,
     content: row.content,
+    attachments: row.attachments ?? [],
     createdAt: row.createdAt.getTime(),
   };
 }
@@ -265,12 +278,13 @@ function greetingRows(
     picked.defaultText ? picked.texts.indexOf(picked.defaultText) : 0,
   );
 
-  const rows: ChatMessageRow[] = picked.texts.map((text, index) => ({
+  const rows: ChatMessageRow[] = texts.map((text, index) => ({
     id: crypto.randomUUID(),
     sessionId,
     parentId: null,
     role: "assistant",
     content: text,
+    attachments: null,
     createdAt: new Date(at.getTime() + index),
   }));
 
@@ -577,6 +591,10 @@ export async function openSession(request: Request): Promise<Response> {
   const snapshots = await captureSnapshots(bot, now);
   const id = crypto.randomUUID();
   const greetings = greetingRows(id, bot, now, parsed.data.language);
+  const initialSettings: SessionSettings = {};
+  if (greetings.language) initialSettings.language = greetings.language;
+  const defaultPersona = await defaultPersonaId(userId);
+  if (defaultPersona) initialSettings.personaId = defaultPersona;
   let created: ChatSessionRow | undefined;
   try {
     [created] = await db
@@ -588,7 +606,8 @@ export async function openSession(request: Request): Promise<Response> {
         botSnapshot: snapshots.botSnapshot,
         lorebookSnapshot: snapshots.lorebookSnapshot,
         lorebookSnapshots: snapshots.lorebookSnapshots,
-        settings: greetings.language ? { language: greetings.language } : null,
+        settings:
+          Object.keys(initialSettings).length > 0 ? initialSettings : null,
         activeLeafId: greetings.activeLeafId,
         createdAt: now,
         updatedAt: now,
@@ -691,10 +710,10 @@ export async function newSession(
     now,
     body.success ? body.data.language : undefined,
   );
+  const nextPersonaId =
+    current.settings?.personaId ?? (await defaultPersonaId(userId));
   const inheritedSettings: SessionSettings = {
-    ...(current.settings?.personaId
-      ? { personaId: current.settings.personaId }
-      : {}),
+    ...(nextPersonaId ? { personaId: nextPersonaId } : {}),
     ...(greetings.language ? { language: greetings.language } : {}),
   };
   const [created] = await db
@@ -749,9 +768,23 @@ export async function getSession(
   return json({ session: await sessionDetail(row.session, row.bot) });
 }
 
-const messageSchema = z.object({
-  content: z.string().trim().min(1).max(8000),
+const attachmentSchema = z.object({
+  url: z.url(),
+  name: z.string().trim().min(1).max(200),
+  type: z.string().trim().min(1).max(100),
+  size: z.number().int().nonnegative().optional(),
+  key: z.string().trim().max(512).optional(),
 });
+
+const messageSchema = z
+  .object({
+    content: z.string().trim().max(8000).default(""),
+    attachments: z.array(attachmentSchema).max(4).optional(),
+  })
+  .refine(
+    (data) => data.content.length > 0 || (data.attachments?.length ?? 0) > 0,
+    { message: "Write a message or attach a file." },
+  );
 
 /** `POST /api/sessions/:id/messages` — append a user message to the session. */
 export async function sendMessage(
@@ -790,6 +823,7 @@ export async function sendMessage(
     parentId,
     role: "user",
     content: parsed.data.content,
+    attachments: parsed.data.attachments ?? null,
     createdAt: now,
   };
 
@@ -1586,9 +1620,84 @@ async function generateAssistantReply(
       parentId,
       role: "assistant",
       content: result.text,
+      attachments: null,
       createdAt: new Date(),
     },
   };
+}
+
+/** `POST /api/sessions/:id/impersonate` — suggest a user message as the persona. */
+export async function impersonateSession(
+  request: Request,
+  id: string,
+): Promise<Response> {
+  const userId = await currentUserId(request);
+  if (!userId) return json({ error: "Sign in to write a message." }, 401);
+
+  const owned = await ownedSession(id, userId);
+  if (!owned) return json({ error: "Session not found." }, 404);
+
+  const provider = await providerForUser(userId);
+  if (!provider) {
+    return json(
+      {
+        error:
+          "Add a DeepSeek or OpenRouter API key in Secrets to get replies.",
+      },
+      400,
+    );
+  }
+
+  const rows = await messagesFor(owned.session.id);
+  const leafId = resolveActiveLeafId(rows, owned.session.activeLeafId ?? null);
+  const path = activePath(rows, leafId);
+
+  let persona: { name: string; description: string } | null = null;
+  const personaId = owned.session.settings?.personaId;
+  if (personaId) {
+    const [row] = await db
+      .select()
+      .from(personas)
+      .where(eq(personas.id, personaId))
+      .limit(1);
+    if (row && row.userId === userId) {
+      persona = { name: row.name, description: row.description ?? "" };
+    }
+  }
+
+  const [account] = await db
+    .select({ name: user.name, username: user.username })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  const accountName = (account?.name || account?.username || "User").trim();
+  const userName = persona?.name?.trim() || accountName;
+  const snapshot = owned.session.botSnapshot;
+  const overrides = owned.session.botOverrides ?? {};
+  const speaker =
+    (overrides.inChatName ?? snapshot?.inChatName ?? snapshot?.name ?? "Assistant")
+      .trim() || "Assistant";
+
+  const messages = await buildSessionPromptMessages({
+    session: owned.session,
+    path,
+    persona,
+    accountName,
+    memorySummary: normalizeMemory(owned.session.memory)?.summary ?? null,
+  });
+  messages.push({
+    role: "system",
+    content: `[Write your next reply from the point of view of ${userName}, using the chat history so far as a guideline for the writing style of ${userName}. Don't write as ${speaker} or system. Don't describe actions of ${speaker}.]`,
+  });
+
+  const result = await requestChatCompletion(
+    provider.provider,
+    provider.key,
+    messages,
+    { temperature: 0.9, maxTokens: 512 },
+  );
+  if ("error" in result) return json({ error: result.error }, 502);
+  return json({ text: result.text });
 }
 
 /**

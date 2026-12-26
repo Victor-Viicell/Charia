@@ -223,3 +223,53 @@ export const DEFAULT_TEMPLATE_ID = "simple";
 export function findTemplate(id: string): CharacterTemplate | undefined {
   return CHARACTER_TEMPLATES.find((template) => template.id === id);
 }
+
+export interface DescriptionSuggestion {
+  id: string;
+  group: "character" | "world";
+  label: string;
+  text: string;
+}
+
+/** Split a "## Section" template into one suggestion per section. */
+function parseSections(
+  template: string,
+  group: "character" | "world",
+  prefix: string,
+): DescriptionSuggestion[] {
+  const sections: DescriptionSuggestion[] = [];
+  let label: string | null = null;
+  let lines: string[] = [];
+
+  const flush = () => {
+    if (!label) return;
+    const body = lines.join("\n").trim();
+    sections.push({
+      id: `${prefix}-${label
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")}`,
+      group,
+      label,
+      text: `## ${label}${body ? `\n${body}` : ""}`,
+    });
+  };
+
+  for (const line of template.split("\n")) {
+    if (line.startsWith("## ")) {
+      flush();
+      label = line.slice(3).trim();
+      lines = [];
+    } else if (label !== null) {
+      lines.push(line);
+    }
+  }
+  flush();
+  return sections;
+}
+
+/** Character and world-building sections offered as quick-add suggestions. */
+export const DESCRIPTION_SUGGESTIONS: DescriptionSuggestion[] = [
+  ...parseSections(CHARACTER_PROFILE_TEMPLATE, "character", "char"),
+  ...parseSections(ROLEPLAY_WORLD_TEMPLATE, "world", "world"),
+];

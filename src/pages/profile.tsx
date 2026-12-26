@@ -669,13 +669,31 @@ export function ProfilePage() {
                         <For each={personas().slice(0, 4)}>
                           {(persona) => (
                             <div class="flex items-start gap-3 rounded-lg border p-3">
-                              <span class="bg-muted text-muted-foreground grid size-8 shrink-0 place-items-center rounded-full text-xs font-medium">
-                                {getInitials(persona.name)}
-                              </span>
+                              <Show
+                                when={persona.avatarUrl}
+                                fallback={
+                                  <span class="bg-muted text-muted-foreground grid size-8 shrink-0 place-items-center rounded-full text-xs font-medium">
+                                    {getInitials(persona.name)}
+                                  </span>
+                                }
+                              >
+                                {(src) => (
+                                  <img
+                                    src={src() ?? ""}
+                                    alt=""
+                                    class="size-8 shrink-0 rounded-full object-cover"
+                                  />
+                                )}
+                              </Show>
                               <div class="min-w-0 flex-1 space-y-0.5">
                                 <p class="truncate text-sm font-medium">
                                   {persona.name}
                                 </p>
+                                <Show when={persona.isDefault}>
+                                  <p class="text-muted-foreground text-[11px]">
+                                    Default persona
+                                  </p>
+                                </Show>
                                 <Show when={persona.description}>
                                   <p class="text-muted-foreground line-clamp-2 text-xs whitespace-pre-line">
                                     {persona.description}

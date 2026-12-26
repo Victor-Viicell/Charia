@@ -11,8 +11,8 @@ import { SessionSettingsDialog } from "~/components/session-settings-dialog";
 import { SessionTreeDialog } from "~/components/session-tree-dialog";
 import {
   ArrowLeftIcon,
-  BookIcon,
   BrainIcon,
+  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
@@ -22,13 +22,14 @@ import {
   MessageIcon,
   PencilIcon,
   PlusIcon,
-  RadioTowerIcon,
   ResetIcon,
   SendIcon,
   SettingsIcon,
   SlidersIcon,
+  SparklesIcon,
   TrashIcon,
   UserIcon,
+  XIcon,
 } from "~/components/icons";
 import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
 import { Button } from "~/components/ui/button";
@@ -47,11 +48,13 @@ import {
   editSessionMessage,
   fetchSecrets,
   fetchSession,
+  impersonateSession,
   newSession,
-  refreshSessionSnapshot,
   regenerateSessionMessage,
   sendSessionMessage,
   setActiveMessage,
+  updateSession,
+  type ChatAttachment,
   type SessionDetail,
   type SessionMessage,
 } from "~/lib/content";
@@ -61,6 +64,7 @@ import { copyText } from "~/lib/clipboard";
 import { substituteMacros, type MacroContext } from "~/lib/macros";
 import { loadPersonas, personas } from "~/lib/personas";
 import { profilePreferences } from "~/lib/profile-preferences";
+import { uploadFiles } from "~/lib/uploadthing";
 import { cn } from "~/lib/utils";
 
 /** Renders `*actions*` as italics and `**emphasis**` as bold, like the chat reference. */
@@ -122,6 +126,11 @@ interface SlashCommand {
   run: () => void;
 }
 
+interface PendingAttachment {
+  file: File;
+  previewUrl: string | null;
+}
+
 function SessionTopBar(props: {
   backHref: string;
   backLabel: string;
@@ -172,7 +181,6 @@ export function SessionPage() {
   const [switching, setSwitching] = createSignal(false);
   const [loading, setLoading] = createSignal(true);
   const [sending, setSending] = createSignal(false);
-  const [refreshing, setRefreshing] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [editingId, setEditingId] = createSignal<string | null>(null);
   const [editText, setEditText] = createSignal("");
@@ -183,12 +191,51 @@ export function SessionPage() {
   const [hasProviderKey, setHasProviderKey] = createSignal<boolean | null>(null);
   const [commandIndex, setCommandIndex] = createSignal(0);
   const [draftReady, setDraftReady] = createSignal(false);
+  const [pendingAttachments, setPendingAttachments] = createSignal<
+    PendingAttachment[]
+  >([]);
+  const [impersonating, setImpersonating] = createSignal(false);
+  const [personaBusy, setPersonaBusy] = createSignal(false);
   let endEl: HTMLDivElement | undefined;
+  let attachmentInput: HTMLInputElement | undefined;
   let loadSeq = 0;
 
   const transcript = () =>
     activePathOf(messages(), session()?.activeLeafId ?? null);
   const siblings = () => siblingInfoMap(messages());
+
+  const clearPendingAttachments = () => {
+    for (const item of pendingAttachments()) {
+      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    }
+    setPendingAttachments([]);
+    if (attachmentInput) attachmentInput.value = "";
+  };
+
+  const pickAttachments = (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    if (files.length === 0) return;
+    const room = Math.max(0, 4 - pendingAttachments().length);
+    setPendingAttachments((current) => [
+      ...current,
+      ...files.slice(0, room).map((file) => ({
+        file,
+        previewUrl: file.type.startsWith("image/")
+          ? URL.createObjectURL(file)
+          : null,
+      })),
+    ]);
+  };
+
+  const removePendingAttachment = (index: number) => {
+    setPendingAttachments((current) => {
+      const target = current[index];
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return current.filter((_, itemIndex) => itemIndex !== index);
+    });
+  };
 
   createEffect(
     () => sessionId(),
@@ -198,6 +245,7 @@ export function SessionPage() {
       setMessages([]);
       setDraft("");
       setDraftReady(false);
+      clearPendingAttachments();
       setError(null);
       setEditingId(null);
       setPendingDelete(null);
@@ -225,9 +273,9 @@ export function SessionPage() {
   );
 
   createEffect(
-    () => [auth.user()?.email, session()?.settings.personaId] as const,
-    ([email, personaId]) => {
-      if (email && personaId) {
+    () => auth.user()?.email,
+    (email) => {
+      if (email) {
         void loadPersonas(email).catch(() => undefined);
       }
     },
@@ -271,8 +319,9 @@ export function SessionPage() {
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     const content = draft().trim();
-    if (!content || sending() || !session()) return;
-    if (content.startsWith("/") && !/\s/.test(content)) {
+    const files = pendingAttachments();
+    if ((!content && files.length === 0) || sending() || !session()) return;
+    if (files.length === 0 && content.startsWith("/") && !/\s/.test(content)) {
       const match = slashCommands().find(
         (command) => command.name === content.toLowerCase(),
       );
@@ -285,10 +334,28 @@ export function SessionPage() {
     setSending(true);
     setError(null);
     try {
-      const result = await sendSessionMessage(sessionId(), content);
+      let attachments: ChatAttachment[] = [];
+      if (files.length > 0) {
+        const uploaded = await uploadFiles("chatAttachment", {
+          files: files.map((item) => item.file),
+        });
+        attachments = uploaded.map((file, index) => ({
+          url: file.ufsUrl,
+          name: files[index]?.file.name ?? file.name,
+          type: files[index]?.file.type || "application/octet-stream",
+          size: files[index]?.file.size,
+          key: file.key,
+        }));
+      }
+      const result = await sendSessionMessage(
+        sessionId(),
+        content,
+        attachments,
+      );
       setSession(result.session);
       setMessages(result.session.messages);
       setDraft("");
+      clearPendingAttachments();
       if (result.generationError) setError(result.generationError);
     } catch (caught) {
       setError(
@@ -296,25 +363,6 @@ export function SessionPage() {
       );
     } finally {
       setSending(false);
-    }
-  };
-
-  const refreshSnapshot = async () => {
-    if (refreshing() || !session()) return;
-    setRefreshing(true);
-    setError(null);
-    try {
-      const updated = await refreshSessionSnapshot(sessionId());
-      setSession(updated);
-      setMessages(updated.messages);
-    } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Could not update the session.",
-      );
-    } finally {
-      setRefreshing(false);
     }
   };
 
@@ -520,6 +568,51 @@ export function SessionPage() {
     setCommandIndex(0);
     setDraft("");
     command.run();
+  };
+
+  const changePersona = async (value: unknown) => {
+    const current = session();
+    if (!current || personaBusy()) return;
+    const nextId = value === "__none__" ? null : String(value);
+    if ((current.settings.personaId ?? null) === nextId) return;
+    setPersonaBusy(true);
+    setError(null);
+    try {
+      const updated = await updateSession(sessionId(), {
+        settings: {
+          title: current.settings.title,
+          language: current.settings.language,
+          personaId: nextId,
+        },
+      });
+      setSession(updated);
+      setMessages(updated.messages);
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "Could not change persona.",
+      );
+    } finally {
+      setPersonaBusy(false);
+    }
+  };
+
+  const impersonate = async () => {
+    if (impersonating() || !session()) return;
+    setImpersonating(true);
+    setError(null);
+    try {
+      const text = await impersonateSession(sessionId());
+      setDraft(text);
+      setCommandIndex(0);
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Could not generate a persona message.",
+      );
+    } finally {
+      setImpersonating(false);
+    }
   };
 
   return (
@@ -844,13 +937,65 @@ export function SessionPage() {
                                     <Show
                                       when={editingId() === message.id}
                                       fallback={
-                                        <div class="text-[15px] leading-relaxed whitespace-pre-line">
-                                          <MessageText
-                                            text={substituteMacros(
-                                              message.content,
-                                              macroContext(),
-                                            )}
-                                          />
+                                        <div class="space-y-2">
+                                          <Show
+                                            when={
+                                              message.attachments &&
+                                              message.attachments.length > 0
+                                            }
+                                          >
+                                            <div class="flex flex-wrap gap-2">
+                                              <For
+                                                each={
+                                                  message.attachments ?? []
+                                                }
+                                              >
+                                                {(attachment) => (
+                                                  <Show
+                                                    when={attachment.type.startsWith(
+                                                      "image/",
+                                                    )}
+                                                    fallback={
+                                                      <a
+                                                        href={attachment.url}
+                                                        target="_blank"
+                                                        rel="noreferrer"
+                                                        class="border-border bg-muted/40 hover:bg-muted inline-flex max-w-60 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs transition-colors"
+                                                      >
+                                                        <span class="truncate">
+                                                          {attachment.name}
+                                                        </span>
+                                                      </a>
+                                                    }
+                                                  >
+                                                    <a
+                                                      href={attachment.url}
+                                                      target="_blank"
+                                                      rel="noreferrer"
+                                                      class="block"
+                                                    >
+                                                      <img
+                                                        src={attachment.url}
+                                                        alt={attachment.name}
+                                                        loading="lazy"
+                                                        class="border-border max-h-56 max-w-full rounded-lg border object-cover"
+                                                      />
+                                                    </a>
+                                                  </Show>
+                                                )}
+                                              </For>
+                                            </div>
+                                          </Show>
+                                          <Show when={message.content.trim()}>
+                                            <div class="text-[15px] leading-relaxed whitespace-pre-line">
+                                              <MessageText
+                                                text={substituteMacros(
+                                                  message.content,
+                                                  macroContext(),
+                                                )}
+                                              />
+                                            </div>
+                                          </Show>
                                         </div>
                                       }
                                     >
@@ -954,105 +1099,195 @@ export function SessionPage() {
 
                   <form
                     onSubmit={submit}
-                    class="border-border bg-card mx-auto w-full max-w-5xl rounded-2xl border p-1.5 shadow-sm transition-colors focus-within:border-ring/60 focus-within:ring-2 focus-within:ring-ring/25"
+                    class="border-border bg-card mx-auto w-full max-w-5xl rounded-2xl border p-2.5 shadow-sm transition-colors focus-within:border-ring/60 focus-within:ring-2 focus-within:ring-ring/25"
                   >
                     <label class="sr-only" for="session-message">
                       Message {speaker()}
                     </label>
-                    <div class="flex items-end gap-1.5">
-                      <Textarea
-                        id="session-message"
-                        value={draft()}
-                        rows={1}
-                        class="max-h-[50dvh] min-h-10 w-full flex-1 resize-none border-0 bg-transparent px-2.5 py-2 text-[15px] leading-relaxed [field-sizing:content] focus-visible:ring-0 dark:bg-transparent"
-                        placeholder={
-                          hasProviderKey() === false
-                            ? "Add a DeepSeek or OpenRouter key in Secrets to get replies"
-                            : "Write a message… type / for commands"
-                        }
-                        title="Start with / for chat commands"
-                        onInput={(event) => {
-                          setDraft(event.currentTarget.value);
-                          setCommandIndex(0);
-                        }}
-                        onKeyDown={(event) => {
-                          if (commandMatches().length > 0) {
-                            if (event.key === "ArrowDown") {
-                              event.preventDefault();
-                              setCommandIndex(
-                                (current) =>
-                                  (current + 1) % commandMatches().length,
-                              );
-                              return;
-                            }
-                            if (event.key === "ArrowUp") {
-                              event.preventDefault();
-                              setCommandIndex(
-                                (current) =>
-                                  (current - 1 + commandMatches().length) %
-                                  commandMatches().length,
-                              );
-                              return;
-                            }
-                            if (event.key === "Tab" || event.key === "Enter") {
-                              event.preventDefault();
-                              const command =
-                                commandMatches()[activeCommandIndex()];
-                              if (command) runSlashCommand(command);
-                              return;
-                            }
-                            if (event.key === "Escape") {
-                              event.preventDefault();
-                              setDraft("");
-                              return;
-                            }
+
+                    <Show when={pendingAttachments().length > 0}>
+                      <div class="mb-2 flex flex-wrap gap-2">
+                        <For each={pendingAttachments()}>
+                          {(item, index) => (
+                            <div class="border-border bg-muted/40 relative flex items-center gap-2 rounded-lg border p-1.5 pr-7 text-xs">
+                              <Show
+                                when={item.previewUrl}
+                                fallback={
+                                  <span class="max-w-40 truncate px-1">
+                                    {item.file.name}
+                                  </span>
+                                }
+                              >
+                                {(src) => (
+                                  <img
+                                    src={src()}
+                                    alt=""
+                                    class="size-12 rounded object-cover"
+                                  />
+                                )}
+                              </Show>
+                              <Show when={item.previewUrl}>
+                                <span class="max-w-28 truncate">
+                                  {item.file.name}
+                                </span>
+                              </Show>
+                              <button
+                                type="button"
+                                class="text-muted-foreground hover:bg-muted hover:text-foreground absolute top-1 right-1 grid size-5 cursor-pointer place-items-center rounded-full"
+                                aria-label={`Remove ${item.file.name}`}
+                                title="Remove attachment"
+                                onClick={() => removePendingAttachment(index())}
+                              >
+                                <XIcon class="size-3" />
+                              </button>
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+
+                    <Textarea
+                      id="session-message"
+                      value={draft()}
+                      rows={1}
+                      class="max-h-[50dvh] min-h-12 w-full resize-none border-0 bg-transparent px-1.5 pt-1 text-[15px] leading-relaxed [field-sizing:content] focus-visible:ring-0 dark:bg-transparent"
+                      placeholder={
+                        hasProviderKey() === false
+                          ? "Add a DeepSeek or OpenRouter key in Secrets to get replies"
+                          : `Ask ${speaker()} anything`
+                      }
+                      title="Type / for chat commands; Enter makes a new line"
+                      onInput={(event) => {
+                        setDraft(event.currentTarget.value);
+                        setCommandIndex(0);
+                      }}
+                      onKeyDown={(event) => {
+                        if (commandMatches().length > 0) {
+                          if (event.key === "ArrowDown") {
+                            event.preventDefault();
+                            setCommandIndex(
+                              (current) =>
+                                (current + 1) % commandMatches().length,
+                            );
+                            return;
                           }
-                        }}
+                          if (event.key === "ArrowUp") {
+                            event.preventDefault();
+                            setCommandIndex(
+                              (current) =>
+                                (current - 1 + commandMatches().length) %
+                                commandMatches().length,
+                            );
+                            return;
+                          }
+                          if (event.key === "Tab" || event.key === "Enter") {
+                            event.preventDefault();
+                            const command =
+                              commandMatches()[activeCommandIndex()];
+                            if (command) runSlashCommand(command);
+                            return;
+                          }
+                          if (event.key === "Escape") {
+                            event.preventDefault();
+                            setDraft("");
+                            return;
+                          }
+                        }
+                      }}
+                    />
+
+                    <div class="mt-1 flex items-center gap-1">
+                      <input
+                        ref={attachmentInput}
+                        type="file"
+                        multiple
+                        accept="image/*,.pdf,.txt,.md,text/plain,application/pdf"
+                        class="sr-only"
+                        onChange={pickAttachments}
                       />
+                      <button
+                        type="button"
+                        class="text-muted-foreground hover:bg-muted hover:text-foreground grid size-9 cursor-pointer place-items-center rounded-full transition-colors"
+                        aria-label="Add files or photos"
+                        title="Add files or photos"
+                        onClick={() => attachmentInput?.click()}
+                      >
+                        <PlusIcon class="size-5" />
+                      </button>
+
+                      <DropdownMenu
+                        onAction={(value) => void changePersona(value)}
+                      >
+                        <DropdownMenuTrigger
+                          render={(partProps) => (
+                            <button
+                              {...partProps}
+                              type="button"
+                              class="text-foreground/90 hover:bg-muted inline-flex h-9 max-w-48 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-sm font-medium transition-colors disabled:opacity-50"
+                              disabled={personaBusy()}
+                              aria-label="Choose persona"
+                              title="Persona for this session"
+                            >
+                              <span class="truncate">
+                                {persona()?.name ??
+                                  (current().settings.personaId
+                                    ? "Persona"
+                                    : "No persona")}
+                              </span>
+                              <ChevronDownIcon class="text-muted-foreground size-3.5 shrink-0" />
+                            </button>
+                          )}
+                        />
+                        <DropdownMenuContent align="start" class="w-56">
+                          <DropdownMenuItem value="__none__">
+                            <span class="truncate">No persona</span>
+                          </DropdownMenuItem>
+                          <For each={personas()}>
+                            {(entry) => (
+                              <DropdownMenuItem value={entry.id}>
+                                <span class="truncate">
+                                  {entry.name}
+                                  {entry.isDefault ? " (default)" : ""}
+                                </span>
+                              </DropdownMenuItem>
+                            )}
+                          </For>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+
+                      <button
+                        type="button"
+                        class="text-muted-foreground hover:bg-muted hover:text-foreground grid size-9 cursor-pointer place-items-center rounded-full transition-colors disabled:opacity-50"
+                        aria-label="Generate persona impersonation"
+                        title="Write a message as your persona"
+                        disabled={impersonating() || sending()}
+                        onClick={() => void impersonate()}
+                      >
+                        <Show
+                          when={impersonating()}
+                          fallback={<SparklesIcon class="size-4" />}
+                        >
+                          <Spinner class="size-4" />
+                        </Show>
+                      </button>
+
+                      <span class="flex-1" />
+
                       <Button
                         type="submit"
                         size="icon"
                         class="size-10 shrink-0 rounded-full"
-                        disabled={sending() || !draft().trim()}
+                        disabled={
+                          sending() ||
+                          impersonating() ||
+                          (!draft().trim() &&
+                            pendingAttachments().length === 0)
+                        }
                         aria-label="Send message"
                         title="Send message"
                       >
                         <SendIcon class="size-4" />
                       </Button>
-                    </div>
-
-                    <div class="border-border/60 mt-1 flex items-center gap-2 border-t px-1 pt-1.5 pb-0.5">
-                      <Show when={current().lorebooks.length > 0}>
-                        <div class="scrollbar-none flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
-                          <For each={current().lorebooks}>
-                            {(lorebook) => (
-                              <a
-                                href={`/lorebooks/${encodeURIComponent(lorebook.slug)}`}
-                                class="border-border text-muted-foreground hover:bg-muted hover:text-foreground inline-flex max-w-40 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors"
-                                title={`Lorebook: ${lorebook.name}`}
-                              >
-                                <BookIcon class="size-3.5 shrink-0" />
-                                <span class="truncate">{lorebook.name}</span>
-                              </a>
-                            )}
-                          </For>
-                        </div>
-                      </Show>
-                      <button
-                        type="button"
-                        class="border-border text-muted-foreground hover:bg-muted hover:text-foreground ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors disabled:opacity-50"
-                        disabled={refreshing()}
-                        onClick={() => void refreshSnapshot()}
-                        title="Update bot from the current character and lorebooks"
-                      >
-                        <RadioTowerIcon
-                          class={cn(
-                            "size-3.5 shrink-0",
-                            refreshing() && "animate-pulse",
-                          )}
-                        />
-                        {refreshing() ? "Updating…" : "Update bot"}
-                      </button>
                     </div>
                   </form>
                 </div>

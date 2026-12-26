@@ -36,6 +36,25 @@ export const uploadRouter = {
       // Runs on the server after the file is stored.
       return { uploadedBy: metadata.userId, url: file.ufsUrl };
     }),
+  /** Images and files attached to chat messages. */
+  chatAttachment: f({
+    image: { maxFileSize: "4MB", maxFileCount: 4 },
+    text: { maxFileSize: "1MB", maxFileCount: 4 },
+    pdf: { maxFileSize: "4MB", maxFileCount: 4 },
+  })
+    .middleware(async ({ req }) => {
+      const user = await authenticate(req);
+      if (!user) {
+        throw new UploadThingError({
+          code: "FORBIDDEN",
+          message: "Unauthorized",
+        });
+      }
+      return { userId: user.userId };
+    })
+    .onUploadComplete(async ({ metadata, file }) => {
+      return { uploadedBy: metadata.userId, url: file.ufsUrl };
+    }),
 } satisfies FileRouter;
 
 export type UploadRouter = typeof uploadRouter;

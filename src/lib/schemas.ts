@@ -236,6 +236,8 @@ export const personaSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(1),
   description: z.string(),
+  avatarUrl: z.string().nullable().optional(),
+  isDefault: z.boolean().optional(),
 });
 export type Persona = z.infer<typeof personaSchema>;
 
@@ -249,7 +251,10 @@ export const personaFormSchema = z.object({
   description: z
     .string()
     .trim()
-    .max(1000, "Keep the description under 1000 characters."),
+    .max(625, "Keep the description under 625 characters."),
+  avatarUrl: z.string().nullable().optional(),
+  avatarKey: z.string().nullable().optional(),
+  isDefault: z.boolean().optional(),
 });
 export type PersonaFormValues = z.infer<typeof personaFormSchema>;
 
