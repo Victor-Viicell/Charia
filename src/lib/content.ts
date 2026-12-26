@@ -555,11 +555,56 @@ export async function updateSecrets(patch: {
 export async function sendSessionMessage(
   id: string,
   content: string,
-): Promise<{ message: SessionMessage; session: SessionDetail }> {
-  return request<{ message: SessionMessage; session: SessionDetail }>(
-    `/api/sessions/${encodeURIComponent(id)}/messages`,
-    { method: "POST", body: JSON.stringify({ content }) },
+): Promise<{
+  message: SessionMessage;
+  session: SessionDetail;
+  generationError?: string;
+}> {
+  return request<{
+    message: SessionMessage;
+    session: SessionDetail;
+    generationError?: string;
+  }>(`/api/sessions/${encodeURIComponent(id)}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ content }),
+  });
+}
+
+/** Rewrite a message's text, keeping its place in the tree. */
+export async function editSessionMessage(
+  id: string,
+  messageId: string,
+  content: string,
+): Promise<SessionDetail> {
+  const data = await request<{ session: SessionDetail }>(
+    `/api/sessions/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}`,
+    { method: "PATCH", body: JSON.stringify({ content }) },
   );
+  return data.session;
+}
+
+/** Delete a message and every reply that follows it. */
+export async function deleteSessionMessage(
+  id: string,
+  messageId: string,
+): Promise<SessionDetail> {
+  const data = await request<{ session: SessionDetail }>(
+    `/api/sessions/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}`,
+    { method: "DELETE" },
+  );
+  return data.session;
+}
+
+/** Generate a new character reply as a sibling of the given message. */
+export async function regenerateSessionMessage(
+  id: string,
+  messageId: string,
+): Promise<SessionDetail> {
+  const data = await request<{ session: SessionDetail }>(
+    `/api/sessions/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/regenerate`,
+    { method: "POST" },
+  );
+  return data.session;
 }
 
 /**

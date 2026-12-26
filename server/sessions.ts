@@ -1,7 +1,12 @@
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 
-import { behaviorSchema } from "../src/lib/behavior.js";
+import {
+  DEFAULT_BEHAVIOR,
+  behaviorSchema,
+  buildSystemPrompt,
+  type BehaviorSettings,
+} from "../src/lib/behavior.js";
 import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
 import {
@@ -9,6 +14,7 @@ import {
   chatMessages,
   chatSessions,
   lorebooks,
+  personas,
   type BotRow,
   type BotDefinitionOverrides,
   type BotSnapshot,
@@ -811,13 +817,193 @@ export async function sendMessage(
     return json({ error: "Could not update the session. Try again." }, 500);
   }
 
+  let generationError: string | undefined;
+  const generated = await generateAssistantReply(
+    userId,
+    session,
+    [...existingMessages, row],
+    row.id,
+  );
+  if ("row" in generated) {
+    try {
+      await db.insert(chatMessages).values(generated.row);
+      const [withReply] = await db
+        .update(chatSessions)
+        .set({
+          archivedAt: null,
+          updatedAt: generated.row.createdAt,
+          activeLeafId: generated.row.id,
+        })
+        .where(eq(chatSessions.id, session.id))
+        .returning();
+      if (withReply) updatedSession = withReply;
+    } catch {
+      generationError = "Could not save the character's reply. Try again.";
+    }
+  } else {
+    generationError = generated.error;
+  }
+
   return json(
     {
       message: toMessage(row),
       session: await sessionDetail(updatedSession, bot ?? null),
+      ...(generationError ? { generationError } : {}),
     },
     201,
   );
+}
+
+async function ownedSession(
+  id: string,
+  userId: string,
+): Promise<{ session: ChatSessionRow; bot: BotRow | null } | null> {
+  const [row] = await db
+    .select({ session: chatSessions, bot: bots })
+    .from(chatSessions)
+    .leftJoin(bots, eq(chatSessions.botId, bots.id))
+    .where(eq(chatSessions.id, id))
+    .limit(1);
+  if (!row || row.session.userId !== userId) return null;
+  return row;
+}
+
+const editMessageSchema = z.object({
+  content: z.string().trim().min(1).max(8000),
+});
+
+/** `PATCH /api/sessions/:id/messages/:messageId` — rewrite a message's text. */
+export async function editMessage(
+  request: Request,
+  id: string,
+  messageId: string,
+): Promise<Response> {
+  const userId = await currentUserId(request);
+  if (!userId) return json({ error: "Sign in to edit this message." }, 401);
+
+  const owned = await ownedSession(id, userId);
+  if (!owned) return json({ error: "Session not found." }, 404);
+
+  const parsed = editMessageSchema.safeParse(await readJson(request));
+  if (!parsed.success) {
+    return json(
+      { error: parsed.error.issues[0]?.message ?? "Message cannot be empty." },
+      400,
+    );
+  }
+
+  const [target] = await db
+    .select()
+    .from(chatMessages)
+    .where(
+      and(eq(chatMessages.id, messageId), eq(chatMessages.sessionId, owned.session.id)),
+    )
+    .limit(1);
+  if (!target) return json({ error: "Message not found." }, 404);
+
+  const now = new Date();
+  await db
+    .update(chatMessages)
+    .set({ content: parsed.data.content })
+    .where(eq(chatMessages.id, target.id));
+  const [updated] = await db
+    .update(chatSessions)
+    .set({ updatedAt: now })
+    .where(eq(chatSessions.id, owned.session.id))
+    .returning();
+
+  return json({
+    session: await sessionDetail(updated ?? owned.session, owned.bot),
+  });
+}
+
+/** `DELETE /api/sessions/:id/messages/:messageId` — drop a message and its replies. */
+export async function deleteMessage(
+  request: Request,
+  id: string,
+  messageId: string,
+): Promise<Response> {
+  const userId = await currentUserId(request);
+  if (!userId) return json({ error: "Sign in to delete this message." }, 401);
+
+  const owned = await ownedSession(id, userId);
+  if (!owned) return json({ error: "Session not found." }, 404);
+
+  const rows = await messagesFor(owned.session.id);
+  const target = rows.find((message) => message.id === messageId);
+  if (!target) return json({ error: "Message not found." }, 404);
+
+  const removed = new Set<string>([target.id]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const message of rows) {
+      if (message.parentId && removed.has(message.parentId) && !removed.has(message.id)) {
+        removed.add(message.id);
+        changed = true;
+      }
+    }
+  }
+
+  await db.delete(chatMessages).where(inArray(chatMessages.id, [...removed]));
+  const activeLeafId =
+    owned.session.activeLeafId && removed.has(owned.session.activeLeafId)
+      ? (target.parentId ?? null)
+      : (owned.session.activeLeafId ?? null);
+  const [updated] = await db
+    .update(chatSessions)
+    .set({ updatedAt: new Date(), activeLeafId })
+    .where(eq(chatSessions.id, owned.session.id))
+    .returning();
+
+  return json({
+    session: await sessionDetail(updated ?? owned.session, owned.bot),
+  });
+}
+
+/** `POST /api/sessions/:id/messages/:messageId/regenerate` — new assistant sibling. */
+export async function regenerateMessage(
+  request: Request,
+  id: string,
+  messageId: string,
+): Promise<Response> {
+  const userId = await currentUserId(request);
+  if (!userId) return json({ error: "Sign in to regenerate a reply." }, 401);
+
+  const owned = await ownedSession(id, userId);
+  if (!owned) return json({ error: "Session not found." }, 404);
+
+  const rows = await messagesFor(owned.session.id);
+  const target = rows.find((message) => message.id === messageId);
+  if (!target) return json({ error: "Message not found." }, 404);
+  if (target.role !== "assistant") {
+    return json({ error: "Only character replies can be regenerated." }, 400);
+  }
+
+  const generated = await generateAssistantReply(
+    userId,
+    owned.session,
+    rows,
+    target.parentId ?? null,
+  );
+  if ("error" in generated) {
+    return json({ error: generated.error }, 502);
+  }
+
+  await db.insert(chatMessages).values(generated.row);
+  const [updated] = await db
+    .update(chatSessions)
+    .set({
+      archivedAt: null,
+      updatedAt: generated.row.createdAt,
+      activeLeafId: generated.row.id,
+    })
+    .where(eq(chatSessions.id, owned.session.id))
+    .returning();
+
+  return json({
+    session: await sessionDetail(updated ?? owned.session, owned.bot),
+  });
 }
 
 const activeMessageSchema = z.object({
@@ -1227,11 +1413,19 @@ const SUMMARY_SYSTEM_PROMPT =
   "Capture important events, relationships, character details, promises, and the current situation. " +
   "Write in plain prose, no preamble or bullet list. Return only the summary, under 180 words.";
 
-async function requestSummaryCompletion(
+type ChatCompletionRole = "system" | "user" | "assistant";
+
+interface ChatCompletionMessage {
+  role: ChatCompletionRole;
+  content: string;
+}
+
+/** Send a chat completion request to the reader's configured provider. */
+async function requestChatCompletion(
   provider: "deepseek" | "openrouter",
   apiKey: string,
-  systemPrompt: string,
-  userPrompt: string,
+  messages: ChatCompletionMessage[],
+  options: { temperature?: number; maxTokens?: number } = {},
 ): Promise<{ text: string } | { error: string }> {
   const endpoint =
     provider === "deepseek"
@@ -1254,12 +1448,9 @@ async function requestSummaryCompletion(
       headers,
       body: JSON.stringify({
         model,
-        temperature: 0.4,
-        max_tokens: 400,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
+        temperature: options.temperature ?? 0.9,
+        max_tokens: options.maxTokens ?? 1024,
+        messages,
       }),
     });
   } catch {
@@ -1310,8 +1501,160 @@ async function requestSummaryCompletion(
       .join("");
   }
   text = text.trim();
-  if (!text) return { error: "The provider returned an empty summary." };
+  if (!text) return { error: "The provider returned an empty reply." };
   return { text };
+}
+
+async function requestSummaryCompletion(
+  provider: "deepseek" | "openrouter",
+  apiKey: string,
+  systemPrompt: string,
+  userPrompt: string,
+): Promise<{ text: string } | { error: string }> {
+  return requestChatCompletion(
+    provider,
+    apiKey,
+    [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt },
+    ],
+    { temperature: 0.4, maxTokens: 400 },
+  );
+}
+
+/** Pick the provider + key the reader has configured, DeepSeek first. */
+async function providerForUser(
+  userId: string,
+): Promise<{ provider: "deepseek" | "openrouter"; key: string } | null> {
+  const deepseekKey = await getUserProviderKey(userId, "deepseek");
+  if (deepseekKey) return { provider: "deepseek", key: deepseekKey };
+  const openrouterKey = await getUserProviderKey(userId, "openrouter");
+  return openrouterKey ? { provider: "openrouter", key: openrouterKey } : null;
+}
+
+/** Derive the effective character instructions for a session's snapshot. */
+async function sessionSystemPrompt(
+  session: ChatSessionRow,
+  path: ChatMessageRow[],
+  userId: string,
+): Promise<string> {
+  const snapshot = session.botSnapshot;
+  const overrides = session.botOverrides ?? {};
+  const speaker =
+    (overrides.inChatName ?? snapshot?.inChatName ?? snapshot?.name ?? "Assistant")
+      .trim() || "Assistant";
+  const behavior = {
+    ...DEFAULT_BEHAVIOR,
+    ...(snapshot?.behavior ?? {}),
+    ...(overrides.behavior ?? {}),
+  } as BehaviorSettings;
+  const parts: string[] = [`You are ${speaker}.`];
+  const prompt = buildSystemPrompt({
+    description: overrides.description ?? snapshot?.description ?? "",
+    scenario: overrides.scenario ?? snapshot?.scenario ?? "",
+    behavior,
+    customInstruction:
+      overrides.customInstruction ??
+      snapshot?.customInstruction ??
+      snapshot?.systemPrompt ??
+      "",
+  });
+  if (prompt.trim()) parts.push(prompt);
+
+  const language = session.settings?.language;
+  if (language) parts.push(`Write the character's replies in ${language}.`);
+
+  const memory = normalizeMemory(session.memory)?.summary.trim();
+  if (memory) {
+    parts.push(`Earlier in this chat (long-term memory):\n${memory}`);
+  }
+
+  const personaId = session.settings?.personaId;
+  if (personaId) {
+    const [persona] = await db
+      .select()
+      .from(personas)
+      .where(eq(personas.id, personaId))
+      .limit(1);
+    if (persona && persona.userId === userId) {
+      parts.push(
+        `The user roleplays as ${persona.name}.${
+          persona.description.trim() ? ` ${persona.description.trim()}` : ""
+        }`,
+      );
+    }
+  }
+
+  const recentRaw = path
+    .slice(-8)
+    .map((message) => message.content)
+    .join("\n");
+  const recentLower = recentRaw.toLowerCase();
+  for (const book of lorebookSnapshotsOf(session)) {
+    for (const entry of book.entries ?? []) {
+      if (!entry || entry.enabled === false) continue;
+      const content = entry.content?.trim();
+      if (!content) continue;
+      const keywords = [
+        ...(entry.keywords ?? []),
+        ...(entry.secondaryKeywords ?? []),
+      ]
+        .map((keyword) => keyword.trim())
+        .filter(Boolean);
+      const matches = keywords.some((keyword) =>
+        entry.caseSensitive
+          ? recentRaw.includes(keyword)
+          : recentLower.includes(keyword.toLowerCase()),
+      );
+      if (entry.constant || matches) parts.push(content);
+    }
+  }
+
+  return parts.join("\n\n");
+}
+
+function historyFromPath(path: ChatMessageRow[]): ChatCompletionMessage[] {
+  return path.map((message) => ({
+    role: message.role === "user" ? "user" : "assistant",
+    content: message.content,
+  }));
+}
+
+/** Ask the provider for an assistant message to append under `parentId`. */
+async function generateAssistantReply(
+  userId: string,
+  session: ChatSessionRow,
+  rows: ChatMessageRow[],
+  parentId: string | null,
+): Promise<{ row: ChatMessageRow } | { error: string }> {
+  const provider = await providerForUser(userId);
+  if (!provider) {
+    return {
+      error: "Add a DeepSeek or OpenRouter API key in Secrets to get replies.",
+    };
+  }
+  const path = parentId ? activePath(rows, parentId) : [];
+  const systemPrompt = await sessionSystemPrompt(session, path, userId);
+  const result = await requestChatCompletion(
+    provider.provider,
+    provider.key,
+    [
+      { role: "system", content: systemPrompt },
+      ...historyFromPath(path),
+    ],
+    { temperature: 0.9, maxTokens: 1024 },
+  );
+  if ("error" in result) return { error: result.error };
+  return {
+    row: {
+      id: crypto.randomUUID(),
+      sessionId: session.id,
+      parentId,
+      role: "assistant",
+      content: result.text,
+      createdAt: new Date(),
+    },
+  };
 }
 
 /**

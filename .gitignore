@@ -10,3 +10,6 @@ dist
 *.db-journal
 *.db-wal
 *.db-shm
+
+# Local reference clone (SillyTavern) kept while designing chat features
+.ref-sillytavern

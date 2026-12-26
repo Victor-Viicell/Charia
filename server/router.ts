@@ -264,18 +264,38 @@ async function dispatch(request: Request): Promise<Response> {
 
   if (path.startsWith("/api/sessions/")) {
     const rest = path.slice("/api/sessions/".length);
-    const [rawId, action, subAction] = rest.split("/");
+    const [rawId, action, third, fourth] = rest.split("/");
     const sessionId = decodeURIComponent(rawId ?? "");
     if (!sessionId) return json({ error: "Missing session id." }, 400);
-    if (action === "memory" && subAction === "generate") {
+    if (action === "memory" && third === "generate") {
       if (req.method !== "POST") return methodNotAllowed();
       const { generateSessionSummary } = await import("./sessions.js");
       return generateSessionSummary(req, sessionId);
     }
     if (action === "messages") {
-      if (req.method !== "POST") return methodNotAllowed();
-      const { sendMessage } = await import("./sessions.js");
-      return sendMessage(req, sessionId);
+      if (!third) {
+        if (req.method !== "POST") return methodNotAllowed();
+        const { sendMessage } = await import("./sessions.js");
+        return sendMessage(req, sessionId);
+      }
+      const messageId = decodeURIComponent(third);
+      if (!messageId) return json({ error: "Missing message id." }, 400);
+      if (fourth === "regenerate") {
+        if (req.method !== "POST") return methodNotAllowed();
+        const { regenerateMessage } = await import("./sessions.js");
+        return regenerateMessage(req, sessionId, messageId);
+      }
+      if (!fourth) {
+        if (req.method === "PATCH" || req.method === "PUT") {
+          const { editMessage } = await import("./sessions.js");
+          return editMessage(req, sessionId, messageId);
+        }
+        if (req.method === "DELETE") {
+          const { deleteMessage } = await import("./sessions.js");
+          return deleteMessage(req, sessionId, messageId);
+        }
+      }
+      return methodNotAllowed();
     }
     if (action === "archive") {
       if (req.method !== "POST") return methodNotAllowed();

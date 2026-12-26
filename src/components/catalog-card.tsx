@@ -1,20 +1,22 @@
 import { useNavigate } from "@solidjs/router";
-import { For, Show, createEffect, createSignal, onCleanup, onSettled } from "solid-js";
+import { For, Show, createEffect, createSignal, onSettled } from "solid-js";
 import { type JSX } from "@solidjs/web";
 
 import {
   BookIcon,
   BotIcon,
-  CheckIcon,
   CopyIcon,
   DownloadIcon,
+  GlobeIcon,
   HeartIcon,
   InboxIcon,
   LayersIcon,
+  LockIcon,
   MessageIcon,
   MoreHorizontalIcon,
   StarIcon,
   TagIcon,
+  UnlinkIcon,
   type IconProps,
 } from "~/components/icons";
 import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
@@ -97,6 +99,38 @@ function compactAge(timestamp?: number): string | undefined {
 
 function cardShellClass(): string {
   return "flex h-full flex-col overflow-hidden rounded-xl bg-card text-sm text-card-foreground ring-1 ring-foreground/10 transition-shadow group-hover:shadow-md group-focus-visible:ring-2 group-focus-visible:ring-ring/50";
+}
+
+/** Visibility marker shown before a bot or lorebook card's name. */
+function VisibilityIcon(props: { visibility?: string }) {
+  const kind = () => props.visibility ?? "public";
+  const label = () =>
+    kind() === "private"
+      ? "Private — only you"
+      : kind() === "unlisted"
+        ? "Unlisted — only people with the link"
+        : "Public — listed in the catalog";
+  return (
+    <span
+      class="text-muted-foreground inline-flex size-4 shrink-0 items-center justify-center"
+      title={label()}
+      aria-label={label()}
+    >
+      <Show
+        when={kind() === "private"}
+        fallback={
+          <Show
+            when={kind() === "unlisted"}
+            fallback={<GlobeIcon class="size-3.5" />}
+          >
+            <UnlinkIcon class="size-3.5" />
+          </Show>
+        }
+      >
+        <LockIcon class="size-3.5" />
+      </Show>
+    </span>
+  );
 }
 
 /**
@@ -236,19 +270,11 @@ function TagOverflow(props: { tags: string[] }) {
 /** Card linking to a catalog item's detail page. */
 export function CatalogCard(props: CatalogCardProps) {
   const navigate = useNavigate();
-  const [idCopied, setIdCopied] = createSignal(false);
-  let idCopyTimer: number | undefined;
-  onCleanup(() => {
-    if (idCopyTimer) window.clearTimeout(idCopyTimer);
-  });
   const copyId = async () => {
     try {
       await copyText(props.item.id);
-      setIdCopied(true);
-      if (idCopyTimer) window.clearTimeout(idCopyTimer);
-      idCopyTimer = window.setTimeout(() => setIdCopied(false), 1500);
     } catch {
-      // Clipboard access can be blocked; leave the icon unchanged.
+      // Clipboard access can be blocked; nothing to update.
     }
   };
   const auth = useAuth();
@@ -372,27 +398,10 @@ export function CatalogCard(props: CatalogCardProps) {
       <article class={cardShellClass()}>
         <div class="bg-muted/60 border-border flex items-center justify-between gap-2 border-b px-3 py-2">
           <div class="flex min-w-0 items-center gap-1.5">
+            <VisibilityIcon visibility={props.item.visibility} />
             <h3 class="min-w-0 truncate text-sm font-semibold transition-colors group-hover:text-primary">
               {props.item.title}
             </h3>
-            <button
-              type="button"
-              class="text-muted-foreground hover:text-foreground grid size-6 shrink-0 cursor-pointer place-items-center rounded-md transition-colors"
-              aria-label={idCopied() ? "ID copied" : "Copy ID"}
-              title={`Copy ID: ${props.item.id}`}
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                void copyId();
-              }}
-            >
-              <Show
-                when={idCopied()}
-                fallback={<CopyIcon class="size-3.5" />}
-              >
-                <CheckIcon class="size-3.5" />
-              </Show>
-            </button>
           </div>
           <span class="text-muted-foreground inline-flex shrink-0 items-center gap-2 text-xs tabular-nums">
             <Show when={props.kind === "bots"}>

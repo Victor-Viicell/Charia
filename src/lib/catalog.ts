@@ -1,5 +1,7 @@
 export type CatalogKind = "bots" | "lorebooks" | "users" | "tags";
 
+import type { Visibility } from "./schemas";
+
 /** Every catalog section, in display order. */
 export const CATALOG_KINDS: CatalogKind[] = [
   "bots",
@@ -50,6 +52,8 @@ export interface CatalogItem {
   };
   /** Whether the item is marked NSFW, so viewers can filter it out. */
   nsfw?: boolean;
+  /** Who can find and open the content. */
+  visibility?: Visibility;
   /**
    * When the item was published, in ms. Cards from the API carry it so "Latest" is a
    * real order; fixture rows leave it out and keep their list order.

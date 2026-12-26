@@ -63,9 +63,10 @@ function botToCard(bot: BotSummary): CatalogItem {
     byline: bot.byline,
     tags: bot.tags,
     languages: bot.languages?.length ? bot.languages : ["English"],
-    meta: bot.nsfw ? "NSFW" : bot.visibility === "public" ? "Public" : "Private",
+    meta: bot.nsfw ? "NSFW" : bot.visibility === "public" ? "Public" : bot.visibility === "unlisted" ? "Unlisted" : "Private",
     avatarUrl: bot.avatarUrl,
     nsfw: bot.nsfw,
+    visibility: bot.visibility as CatalogItem["visibility"],
     createdAt: Number(bot.createdAt),
     stats: {
       totalTokens: bot.totalTokens ?? 0,
@@ -92,9 +93,12 @@ function lorebookToCard(book: LorebookSummary): CatalogItem {
         ? `${book.entryCount} entries`
         : book.visibility === "public"
           ? "Public"
-          : "Private",
+          : book.visibility === "unlisted"
+            ? "Unlisted"
+            : "Private",
     avatarUrl: book.avatarUrl,
     nsfw: book.nsfw,
+    visibility: book.visibility as CatalogItem["visibility"],
     createdAt: Number(book.createdAt),
     stats: {
       totalTokens: book.totalTokens ?? 0,

@@ -3,6 +3,7 @@ import { For, Show, createEffect, createSignal } from "solid-js";
 
 import { AllSessionsDialog } from "~/components/all-sessions-dialog";
 import { BotSettingsDialog } from "~/components/bot-settings-dialog";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { getInitials } from "~/components/layout/app-shell";
 import { SessionMemoryDialog } from "~/components/session-memory-dialog";
 import { SessionSecretsDialog } from "~/components/session-secrets-dialog";
@@ -12,19 +13,21 @@ import {
   ArrowLeftIcon,
   BookIcon,
   BrainIcon,
-  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  CopyIcon,
   GitBranchIcon,
   KeyIcon,
-  LockIcon,
   MenuIcon,
   MessageIcon,
+  PencilIcon,
   PlusIcon,
   RadioTowerIcon,
+  ResetIcon,
   SendIcon,
   SettingsIcon,
   SlidersIcon,
+  TrashIcon,
   UserIcon,
 } from "~/components/icons";
 import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
@@ -40,17 +43,20 @@ import { Textarea } from "~/components/ui/textarea";
 import { NotFoundPanel } from "~/pages/not-found";
 import {
   archiveSession,
+  deleteSessionMessage,
+  editSessionMessage,
   fetchSession,
   newSession,
   refreshSessionSnapshot,
+  regenerateSessionMessage,
   sendSessionMessage,
   setActiveMessage,
   type SessionDetail,
   type SessionMessage,
 } from "~/lib/content";
 import { activePathOf, siblingInfoMap } from "~/lib/session-tree";
+import { copyText } from "~/lib/clipboard";
 import { profilePreferences } from "~/lib/profile-preferences";
-import { relativeTime } from "~/lib/time";
 import { cn } from "~/lib/utils";
 
 /** Renders `*actions*` as italics and `**emphasis**` as bold, like the chat reference. */
@@ -71,6 +77,14 @@ function MessageText(props: { text: string }) {
       }}
     </For>
   );
+}
+
+/** Short clock time shown next to a message's speaker name. */
+function messageTime(timestamp: number): string {
+  return new Date(timestamp).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function SessionTopBar(props: {
@@ -112,7 +126,6 @@ export function SessionPage() {
   const [session, setSession] = createSignal<SessionDetail | null>(null);
   const [messages, setMessages] = createSignal<SessionMessage[]>([]);
   const [draft, setDraft] = createSignal("");
-  const [bioOpen, setBioOpen] = createSignal(false);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [secretsOpen, setSecretsOpen] = createSignal(false);
   const [sessionSettingsOpen, setSessionSettingsOpen] = createSignal(false);
@@ -125,6 +138,12 @@ export function SessionPage() {
   const [sending, setSending] = createSignal(false);
   const [refreshing, setRefreshing] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  const [editingId, setEditingId] = createSignal<string | null>(null);
+  const [editText, setEditText] = createSignal("");
+  const [messageBusy, setMessageBusy] = createSignal<string | null>(null);
+  const [pendingDelete, setPendingDelete] = createSignal<SessionMessage | null>(
+    null,
+  );
   let endEl: HTMLDivElement | undefined;
   let loadSeq = 0;
 
@@ -139,8 +158,9 @@ export function SessionPage() {
       setSession(null);
       setMessages([]);
       setDraft("");
-      setBioOpen(false);
       setError(null);
+      setEditingId(null);
+      setPendingDelete(null);
       setLoading(true);
       if (!id) {
         setLoading(false);
@@ -186,6 +206,7 @@ export function SessionPage() {
       setSession(result.session);
       setMessages(result.session.messages);
       setDraft("");
+      if (result.generationError) setError(result.generationError);
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : "Could not send the message.",
@@ -270,6 +291,81 @@ export function SessionPage() {
     }
   };
 
+  const startEdit = (message: SessionMessage) => {
+    setEditingId(message.id);
+    setEditText(message.content);
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setEditText("");
+  };
+
+  const saveEdit = async (messageId: string) => {
+    const content = editText().trim();
+    if (!content || messageBusy()) return;
+    setMessageBusy(messageId);
+    setError(null);
+    try {
+      const updated = await editSessionMessage(
+        sessionId(),
+        messageId,
+        content,
+      );
+      setSession(updated);
+      setMessages(updated.messages);
+      cancelEdit();
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "Could not save the message.",
+      );
+    } finally {
+      setMessageBusy(null);
+    }
+  };
+
+  const removeMessage = async (messageId: string) => {
+    setMessageBusy(messageId);
+    setError(null);
+    try {
+      const updated = await deleteSessionMessage(sessionId(), messageId);
+      setSession(updated);
+      setMessages(updated.messages);
+      setPendingDelete(null);
+      if (editingId() === messageId) cancelEdit();
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Could not delete the message.",
+      );
+      throw caught instanceof Error
+        ? caught
+        : new Error("Could not delete the message.");
+    } finally {
+      setMessageBusy(null);
+    }
+  };
+
+  const regenerate = async (messageId: string) => {
+    if (messageBusy() || switching()) return;
+    setMessageBusy(messageId);
+    setError(null);
+    try {
+      const updated = await regenerateSessionMessage(sessionId(), messageId);
+      setSession(updated);
+      setMessages(updated.messages);
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Could not regenerate the reply.",
+      );
+    } finally {
+      setMessageBusy(null);
+    }
+  };
+
   return (
     <div class="bg-background flex h-dvh flex-col overflow-hidden">
       <Show
@@ -310,16 +406,6 @@ export function SessionPage() {
             const speaker = () =>
               (current().botOverrides?.inChatName ?? bot().inChatName ?? "").trim() ||
               bot().name;
-            const tagline = () => snapshot()?.tagline?.trim() ?? "";
-            const bio = () =>
-              (current().botOverrides?.description ??
-                snapshot()?.description ??
-                "").trim();
-            const scenario = () =>
-              (current().botOverrides?.scenario ??
-                snapshot()?.scenario ??
-                "").trim();
-            const hasBio = () => Boolean(tagline() || bio() || scenario());
             const languages = () => {
               const snap = snapshot();
               if (!snap) return [];
@@ -350,25 +436,26 @@ export function SessionPage() {
                   <div class="mx-auto flex w-full max-w-5xl items-center justify-between gap-2 px-3 py-2">
                     <a
                       href={botHref()}
-                      class="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors"
+                      class="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex shrink-0 items-center rounded-lg p-2 transition-colors"
                       title={`Back to ${bot().name}`}
+                      aria-label={`Back to ${bot().name}`}
                     >
-                      <ArrowLeftIcon class="size-4" />
-                      Back
+                      <ArrowLeftIcon class="size-5" />
                     </a>
 
+                    <div class="flex min-w-0 flex-1 items-center gap-2">
+                      <Avatar class="size-8 shrink-0">
+                        <Show when={bot().avatarUrl}>
+                          {(src) => <AvatarImage src={src() ?? ""} alt="" />}
+                        </Show>
+                        <AvatarFallback>{getInitials(bot().name)}</AvatarFallback>
+                      </Avatar>
+                      <span class="text-foreground/90 min-w-0 truncate text-sm font-medium">
+                        {bot().name}
+                      </span>
+                    </div>
+
                     <div class="flex items-center gap-1.5">
-                      <Show when={current().snapshotAt}>
-                        {(at) => (
-                          <span
-                            class="bg-muted/70 text-muted-foreground hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] sm:inline-flex"
-                            title={`Snapshot captured ${new Date(at()).toLocaleString()}`}
-                          >
-                            <LockIcon class="size-3" />
-                            snapshot · {relativeTime(at())}
-                          </span>
-                        )}
-                      </Show>
                       <DropdownMenu onAction={runMenu}>
                         <DropdownMenuTrigger
                           render={(partProps) => (
@@ -419,77 +506,10 @@ export function SessionPage() {
                       </DropdownMenu>
                     </div>
                   </div>
-
-                  <div class="mx-auto flex w-full max-w-5xl items-center gap-3 px-4 pb-2">
-                    <div class="bg-border h-px flex-1" />
-                    <button
-                      type="button"
-                      class="text-foreground/90 hover:text-foreground inline-flex max-w-[70vw] cursor-pointer items-center gap-1.5 text-sm font-medium transition-colors"
-                      aria-expanded={bioOpen() ? "true" : "false"}
-                      aria-controls="session-bio"
-                      onClick={() => setBioOpen((open) => !open)}
-                    >
-                      <LockIcon class="text-muted-foreground size-3.5 shrink-0" />
-                      <span class="truncate">{bot().name}</span>
-                      <ChevronDownIcon
-                        class={cn(
-                          "text-muted-foreground size-3.5 shrink-0 transition-transform",
-                          bioOpen() && "rotate-180",
-                        )}
-                      />
-                    </button>
-                    <div class="bg-border h-px flex-1" />
-                  </div>
-
-                  <Show when={bioOpen()}>
-                    <div
-                      id="session-bio"
-                      class="mx-auto w-full max-w-3xl px-4 pb-3"
-                    >
-                      <div class="border-border bg-card max-h-60 space-y-2 overflow-y-auto rounded-xl border p-3 text-sm leading-relaxed">
-                        <Show when={tagline()}>
-                          <p class="text-primary font-medium whitespace-pre-line">
-                            {tagline()}
-                          </p>
-                        </Show>
-                        <Show when={bio()}>
-                          <p class="whitespace-pre-line">{bio()}</p>
-                        </Show>
-                        <Show when={scenario()}>
-                          <p class="text-muted-foreground whitespace-pre-line">
-                            Scenario: {scenario()}
-                          </p>
-                        </Show>
-                        <Show when={!hasBio()}>
-                          <p class="text-muted-foreground">
-                            No description in this snapshot.
-                          </p>
-                        </Show>
-                        <div class="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                          <For each={current().lorebooks}>
-                            {(lorebook) => (
-                              <a
-                                href={`/lorebooks/${encodeURIComponent(lorebook.slug)}`}
-                                class="hover:text-foreground hover:underline"
-                              >
-                                Lorebook: {lorebook.name}
-                              </a>
-                            )}
-                          </For>
-                          <a
-                            href={botHref()}
-                            class="hover:text-foreground hover:underline"
-                          >
-                            Open character page
-                          </a>
-                        </div>
-                      </div>
-                    </div>
-                  </Show>
                 </header>
 
                 <main class="min-h-0 flex-1 overflow-y-auto">
-                  <div class="mx-auto flex w-full max-w-3xl flex-col gap-6 px-3 py-4 sm:px-4">
+                  <div class="mx-auto flex w-full max-w-5xl flex-col gap-3 px-3 py-4 sm:px-4">
                     <p class="text-muted-foreground text-center text-[11px]">
                       All replies are a work of fiction, generated by AI.
                     </p>
@@ -510,100 +530,181 @@ export function SessionPage() {
                           return (
                             <article
                               class={cn(
-                                "flex gap-3",
-                                isUser && "flex-row-reverse",
+                                "border-border bg-card/80 rounded-xl border px-3 py-2.5 shadow-sm transition-colors hover:border-foreground/20",
+                                isUser && "bg-card/50",
                               )}
                             >
-                              <Avatar class="mt-0.5 size-10 shrink-0 rounded-xl after:rounded-xl">
-                                <Show when={isUser ? null : bot().avatarUrl}>
-                                  {(src) => (
-                                    <AvatarImage
-                                      src={src() ?? ""}
-                                      alt=""
-                                      class="rounded-xl"
-                                    />
-                                  )}
-                                </Show>
-                                <AvatarFallback class="rounded-xl">
-                                  {isUser ? (
-                                    <UserIcon class="size-5" />
-                                  ) : (
-                                    getInitials(speaker())
-                                  )}
-                                </AvatarFallback>
-                              </Avatar>
-                              <div
-                                class={cn(
-                                  "min-w-0 flex-1 space-y-1",
-                                  isUser && "flex flex-col items-end",
-                                )}
-                              >
-                                <div
-                                  class={cn(
-                                    "flex items-center gap-2 text-xs font-medium",
-                                    isUser && "flex-row-reverse",
-                                  )}
-                                >
-                                  <span
-                                    class={cn(
-                                      isUser
-                                        ? "text-muted-foreground"
-                                        : "text-foreground/80",
+                              <div class="flex gap-3">
+                                <Avatar class="mt-0.5 size-10 shrink-0 rounded-xl ring-1 ring-border after:rounded-xl">
+                                  <Show when={isUser ? null : bot().avatarUrl}>
+                                    {(src) => (
+                                      <AvatarImage
+                                        src={src() ?? ""}
+                                        alt=""
+                                        class="rounded-xl"
+                                      />
                                     )}
-                                  >
-                                    {isUser ? "You" : speaker()}
-                                  </span>
-                                  <Show when={hasBranches()}>
-                                    <span class="text-muted-foreground tabular-nums">
-                                      {(branch()?.index ?? 0) + 1} /{" "}
-                                      {branch()?.count ?? 1}
+                                  </Show>
+                                  <AvatarFallback class="rounded-xl">
+                                    {isUser ? (
+                                      <UserIcon class="size-5" />
+                                    ) : (
+                                      getInitials(speaker())
+                                    )}
+                                  </AvatarFallback>
+                                </Avatar>
+
+                                <div class="min-w-0 flex-1 space-y-1.5">
+                                  <div class="flex items-center gap-2">
+                                    <span
+                                      class={cn(
+                                        "min-w-0 truncate text-sm font-semibold",
+                                        isUser
+                                          ? "text-muted-foreground"
+                                          : "text-primary",
+                                      )}
+                                    >
+                                      {isUser ? "You" : speaker()}
                                     </span>
-                                  </Show>
+                                    <span class="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+                                      {messageTime(message.createdAt)}
+                                    </span>
+                                    <div class="ml-auto flex shrink-0 items-center gap-1">
+                                    <Show when={hasBranches()}>
+                                      <span class="text-muted-foreground mr-0.5 text-xs tabular-nums">
+                                        {(branch()?.index ?? 0) + 1} /{" "}
+                                        {branch()?.count ?? 1}
+                                      </span>
+                                    </Show>
+                                    <Show when={hasBranches()}>
+                                      <button
+                                        type="button"
+                                        class="text-muted-foreground hover:bg-muted hover:text-foreground grid size-6 cursor-pointer place-items-center rounded-full transition-colors disabled:pointer-events-none disabled:opacity-30"
+                                        aria-label="Previous variation"
+                                        title="Previous variation"
+                                        disabled={switching() || !branch()?.prevId}
+                                        onClick={() => {
+                                          const id = branch()?.prevId;
+                                          if (id) void goToMessage(id, "branch");
+                                        }}
+                                      >
+                                        <ChevronLeftIcon class="size-4" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        class="text-muted-foreground hover:bg-muted hover:text-foreground grid size-6 cursor-pointer place-items-center rounded-full transition-colors disabled:pointer-events-none disabled:opacity-30"
+                                        aria-label="Next variation"
+                                        title="Next variation"
+                                        disabled={switching() || !branch()?.nextId}
+                                        onClick={() => {
+                                          const id = branch()?.nextId;
+                                          if (id) void goToMessage(id, "branch");
+                                        }}
+                                      >
+                                        <ChevronRightIcon class="size-4" />
+                                      </button>
+                                    </Show>
+                                    <Show when={editingId() !== message.id}>
+                                      <Show when={!isUser}>
+                                        <button
+                                          type="button"
+                                          class="text-muted-foreground hover:bg-muted hover:text-foreground grid size-6 cursor-pointer place-items-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-30"
+                                          aria-label="Regenerate reply"
+                                          title="Regenerate reply"
+                                          disabled={messageBusy() !== null || switching()}
+                                          onClick={() => void regenerate(message.id)}
+                                        >
+                                          <ResetIcon
+                                            class={cn(
+                                              "size-3.5",
+                                              messageBusy() === message.id &&
+                                                "animate-spin",
+                                            )}
+                                          />
+                                        </button>
+                                      </Show>
+                                      <button
+                                        type="button"
+                                        class="text-muted-foreground hover:bg-muted hover:text-foreground grid size-6 cursor-pointer place-items-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-30"
+                                        aria-label="Edit message"
+                                        title="Edit message"
+                                        disabled={messageBusy() !== null}
+                                        onClick={() => startEdit(message)}
+                                      >
+                                        <PencilIcon class="size-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        class="text-muted-foreground hover:bg-muted hover:text-foreground grid size-6 cursor-pointer place-items-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-30"
+                                        aria-label="Copy message"
+                                        title="Copy message"
+                                        onClick={() => {
+                                          void copyText(message.content).catch(
+                                            () => undefined,
+                                          );
+                                        }}
+                                      >
+                                        <CopyIcon class="size-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        class="text-muted-foreground hover:bg-muted hover:text-destructive grid size-6 cursor-pointer place-items-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-30"
+                                        aria-label="Delete message"
+                                        title="Delete message"
+                                        disabled={messageBusy() !== null}
+                                        onClick={() => setPendingDelete(message)}
+                                      >
+                                        <TrashIcon class="size-3.5" />
+                                      </button>
+                                    </Show>
+                                  </div>
                                 </div>
-                                <div
-                                  class={cn(
-                                    "relative w-full",
-                                    isUser && "flex justify-end",
-                                  )}
-                                >
-                                  <Show when={hasBranches()}>
-                                    <button
-                                      type="button"
-                                      class="text-muted-foreground hover:bg-muted hover:text-foreground absolute top-1/2 left-0 z-10 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-full transition-colors disabled:pointer-events-none disabled:opacity-30"
-                                      aria-label="Previous variation"
-                                      title="Previous variation"
-                                      disabled={switching() || !branch()?.prevId}
-                                      onClick={() => {
-                                        const id = branch()?.prevId;
-                                        if (id) void goToMessage(id, "branch");
-                                      }}
+
+                                  <div class="px-10">
+                                    <Show
+                                      when={editingId() === message.id}
+                                      fallback={
+                                        <div class="text-[15px] leading-relaxed whitespace-pre-line">
+                                          <MessageText text={message.content} />
+                                        </div>
+                                      }
                                     >
-                                      <ChevronLeftIcon class="size-4" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      class="text-muted-foreground hover:bg-muted hover:text-foreground absolute top-1/2 right-0 z-10 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-full transition-colors disabled:pointer-events-none disabled:opacity-30"
-                                      aria-label="Next variation"
-                                      title="Next variation"
-                                      disabled={switching() || !branch()?.nextId}
-                                      onClick={() => {
-                                        const id = branch()?.nextId;
-                                        if (id) void goToMessage(id, "branch");
-                                      }}
-                                    >
-                                      <ChevronRightIcon class="size-4" />
-                                    </button>
-                                  </Show>
-                                  <div
-                                    class={cn(
-                                      "text-[15px] leading-relaxed whitespace-pre-line",
-                                      hasBranches() && "mx-8",
-                                      isUser
-                                        ? "bg-muted/60 max-w-[85%] rounded-2xl px-3.5 py-2.5"
-                                        : "text-foreground",
-                                    )}
-                                  >
-                                    <MessageText text={message.content} />
+                                    <div class="space-y-2">
+                                      <Textarea
+                                        value={editText()}
+                                        rows={4}
+                                        class="min-h-24 w-full text-[15px] leading-relaxed"
+                                        aria-label="Edit message"
+                                        onInput={(event) =>
+                                          setEditText(event.currentTarget.value)
+                                        }
+                                      />
+                                      <div class="flex justify-end gap-2">
+                                        <Button
+                                          type="button"
+                                          variant="outline"
+                                          size="sm"
+                                          disabled={messageBusy() === message.id}
+                                          onClick={cancelEdit}
+                                        >
+                                          Cancel
+                                        </Button>
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          disabled={
+                                            messageBusy() === message.id ||
+                                            !editText().trim()
+                                          }
+                                          onClick={() => void saveEdit(message.id)}
+                                        >
+                                          {messageBusy() === message.id
+                                            ? "Saving…"
+                                            : "Save"}
+                                        </Button>
+                                      </div>
+                                    </div>
+                                    </Show>
                                   </div>
                                 </div>
                               </div>
@@ -611,6 +712,12 @@ export function SessionPage() {
                           );
                         }}
                       </For>
+                    </Show>
+                    <Show when={sending()}>
+                      <div class="text-muted-foreground flex items-center gap-2 px-10 text-sm">
+                        <Spinner class="size-4" />
+                        {speaker()} is writing…
+                      </div>
                     </Show>
                     <div ref={endEl} />
                   </div>
@@ -627,7 +734,7 @@ export function SessionPage() {
 
                   <form
                     onSubmit={submit}
-                    class="border-border bg-card mx-auto w-full max-w-3xl rounded-2xl border p-2 shadow-sm"
+                    class="border-border bg-card mx-auto w-full max-w-5xl rounded-2xl border p-2 shadow-sm"
                   >
                     <label class="sr-only" for="session-message">
                       Message {speaker()}
@@ -771,6 +878,20 @@ export function SessionPage() {
                   onJump={(messageId) => {
                     setTreeOpen(false);
                     void goToMessage(messageId, "message");
+                  }}
+                />
+
+                <ConfirmDialog
+                  open={pendingDelete() !== null}
+                  onOpenChange={(open) => {
+                    if (!open) setPendingDelete(null);
+                  }}
+                  title="Delete this message?"
+                  description="This message and any replies that follow it will be permanently removed."
+                  confirmLabel="Delete message"
+                  onConfirm={async () => {
+                    const target = pendingDelete();
+                    if (target) await removeMessage(target.id);
                   }}
                 />
               </>

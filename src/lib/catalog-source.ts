@@ -74,6 +74,7 @@ function botToItem(bot: BotSummary): CatalogItem {
       messagesReceived: bot.messagesReceived ?? 0,
     },
     nsfw: bot.nsfw,
+    visibility: bot.visibility as CatalogItem["visibility"],
     createdAt: Number(bot.createdAt),
   };
 }
@@ -96,6 +97,7 @@ function lorebookToItem(lorebook: LorebookSummary): CatalogItem {
       favorites: lorebook.favorites ?? 0,
     },
     nsfw: lorebook.nsfw,
+    visibility: lorebook.visibility as CatalogItem["visibility"],
     createdAt: Number(lorebook.createdAt),
   };
 }
