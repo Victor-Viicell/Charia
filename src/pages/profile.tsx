@@ -11,9 +11,9 @@ import {
 import { AvatarField } from "~/components/avatar-field";
 import { ConfirmDialog } from "~/components/confirm-dialog";
 import { LabeledField } from "~/components/form-field";
+import { PersonasDialog } from "~/components/personas-dialog";
 import {
   CrownIcon,
-  PencilIcon,
   PlusIcon,
   TrashIcon,
   UserIcon,
@@ -34,15 +34,6 @@ import {
   CardHeader,
   CardTitle,
 } from "~/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import {
   Select,
@@ -58,21 +49,13 @@ import { LANGUAGES } from "~/lib/catalog";
 import { SORT_OPTIONS, type SortId } from "~/lib/catalog-filters";
 import { deleteUpload } from "~/lib/content";
 import { createFormErrors } from "~/lib/forms";
-import {
-  addPersona,
-  editPersona,
-  loadPersonas,
-  personas,
-  removePersona,
-} from "~/lib/personas";
+import { loadPersonas, personas } from "~/lib/personas";
 import { profilePreferences, setProfilePreferences } from "~/lib/profile-preferences";
 import { useUnsavedChangesGuard } from "~/lib/unsaved-changes";
 import {
   fieldErrors,
-  personaFormSchema,
   profileFormSchema,
   usernameSchema,
-  type Persona,
 } from "~/lib/schemas";
 import { uploadFiles } from "~/lib/uploadthing";
 import { cn } from "~/lib/utils";
@@ -191,21 +174,6 @@ export function ProfilePage() {
   const [personasOpen, setPersonasOpen] = createSignal(false);
   const [personasLoading, setPersonasLoading] = createSignal(false);
   const [personasError, setPersonasError] = createSignal<string | null>(null);
-  const [personaSaving, setPersonaSaving] = createSignal(false);
-  const [pendingPersonaDelete, setPendingPersonaDelete] =
-    createSignal<Persona | null>(null);
-  const [personaSaveError, setPersonaSaveError] = createSignal<string | null>(
-    null,
-  );
-  const [editingPersonaId, setEditingPersonaId] = createSignal<string | null>(
-    null,
-  );
-  const [personaName, setPersonaName] = createSignal("");
-  const [personaDescription, setPersonaDescription] = createSignal("");
-  const [personaErrors, setPersonaErrors] = createSignal<{
-    name?: string;
-    description?: string;
-  }>({});
 
   createEffect(
     () => auth.user()?.email,
@@ -264,78 +232,6 @@ export function ProfilePage() {
 
   const avatarUrl = () =>
     avatarCleared() ? null : (auth.user()?.avatarUrl ?? null);
-
-  const resetPersonaForm = () => {
-    setEditingPersonaId(null);
-    setPersonaName("");
-    setPersonaDescription("");
-    setPersonaErrors({});
-  };
-
-  const closePersonas = () => {
-    setPersonasOpen(false);
-    resetPersonaForm();
-  };
-
-  const startEditPersona = (persona: Persona) => {
-    setEditingPersonaId(persona.id);
-    setPersonaName(persona.name);
-    setPersonaDescription(persona.description);
-    setPersonaErrors({});
-    setPersonaSaveError(null);
-  };
-
-  const savePersona = async (event: SubmitEvent) => {
-    event.preventDefault();
-    const parsed = personaFormSchema.safeParse({
-      name: personaName(),
-      description: personaDescription(),
-    });
-    if (!parsed.success) {
-      const nextErrors: { name?: string; description?: string } = {};
-      for (const issue of parsed.error.issues) {
-        const key = issue.path[0];
-        if (key === "name" && !nextErrors.name) {
-          nextErrors.name = issue.message;
-        }
-        if (key === "description" && !nextErrors.description) {
-          nextErrors.description = issue.message;
-        }
-      }
-      setPersonaErrors(nextErrors);
-      return;
-    }
-
-    setPersonaSaving(true);
-    setPersonaSaveError(null);
-    try {
-      const editing = editingPersonaId();
-      if (editing) await editPersona(editing, parsed.data);
-      else await addPersona(parsed.data);
-      resetPersonaForm();
-    } catch (error) {
-      setPersonaSaveError(
-        error instanceof Error
-          ? error.message
-          : "Could not save the persona.",
-      );
-    } finally {
-      setPersonaSaving(false);
-    }
-  };
-
-  const deletePersona = async (id: string) => {
-    try {
-      await removePersona(id);
-      if (editingPersonaId() === id) resetPersonaForm();
-    } catch (error) {
-      throw new Error(
-        error instanceof Error
-          ? error.message
-          : "Could not delete the persona.",
-      );
-    }
-  };
 
   const checkUsername = async () => {
     const result = usernameSchema.safeParse(username());
@@ -726,35 +622,24 @@ export function ProfilePage() {
               </CardContent>
             </Card>
 
-            <Dialog
-              open={personasOpen()}
-              onOpenChange={(open) => {
-                if (open) setPersonasOpen(true);
-                else closePersonas();
-              }}
-            >
-              <Card>
-                <CardHeader>
-                  <CardTitle>Personas</CardTitle>
-                  <CardDescription>
-                    The identities you use when chatting with bots.
-                  </CardDescription>
-                  <CardAction>
-                    <DialogTrigger
-                      render={(partProps) => (
-                        <Button
-                          {...partProps}
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                        >
-                          <PlusIcon class="size-4" />
-                          {personas().length > 0 ? "Manage" : "New persona"}
-                        </Button>
-                      )}
-                    />
-                  </CardAction>
-                </CardHeader>
+            <Card>
+              <CardHeader>
+                <CardTitle>Personas</CardTitle>
+                <CardDescription>
+                  The identities you use when chatting with bots.
+                </CardDescription>
+                <CardAction>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPersonasOpen(true)}
+                  >
+                    <PlusIcon class="size-4" />
+                    {personas().length > 0 ? "Manage" : "New persona"}
+                  </Button>
+                </CardAction>
+              </CardHeader>
                 <CardContent class="space-y-3">
                   <Show when={personasError()}>
                     {(message) => (
@@ -810,172 +695,11 @@ export function ProfilePage() {
                   </Show>
                 </CardContent>
               </Card>
-              <DialogContent class="sm:max-w-lg">
-                <DialogHeader>
-                  <DialogTitle>Personas</DialogTitle>
-                  <DialogDescription>
-                    Manage the identities you use when chatting with bots.
-                  </DialogDescription>
-                </DialogHeader>
 
-                <div class="space-y-4">
-                  <Show when={personasError()}>
-                    {(message) => (
-                      <p class="text-destructive text-sm" role="alert">
-                        {message()}
-                      </p>
-                    )}
-                  </Show>
-                  <Show
-                    when={personas().length > 0}
-                    fallback={
-                      <div class="text-muted-foreground grid place-items-center gap-2 rounded-lg border border-dashed p-6 text-center text-xs">
-                        <UsersIcon class="size-5" />
-                        <p>No personas yet. Add one below.</p>
-                      </div>
-                    }
-                  >
-                    <div class="max-h-56 space-y-2 overflow-y-auto pr-1">
-                      <For each={personas()}>
-                        {(persona) => (
-                          <div class="flex items-start gap-3 rounded-lg border p-3">
-                            <span class="bg-muted text-muted-foreground grid size-8 shrink-0 place-items-center rounded-full text-xs font-medium">
-                              {getInitials(persona.name)}
-                            </span>
-                            <div class="min-w-0 flex-1 space-y-0.5">
-                              <p class="truncate text-sm font-medium">
-                                {persona.name}
-                              </p>
-                              <Show when={persona.description}>
-                                <p class="text-muted-foreground line-clamp-2 text-xs whitespace-pre-line">
-                                  {persona.description}
-                                </p>
-                              </Show>
-                            </div>
-                            <div class="flex shrink-0 items-center gap-1">
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-sm"
-                                aria-label={`Edit ${persona.name}`}
-                                onClick={() => startEditPersona(persona)}
-                              >
-                                <PencilIcon class="size-4" />
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-sm"
-                                aria-label={`Delete ${persona.name}`}
-                                onClick={() =>
-                                  setPendingPersonaDelete(persona)
-                                }
-                              >
-                                <TrashIcon class="size-4" />
-                              </Button>
-                            </div>
-                          </div>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-
-                  <form
-                    onSubmit={savePersona}
-                    class="space-y-3 rounded-lg border p-3"
-                  >
-                    <div class="flex items-center justify-between gap-2">
-                      <p class="text-sm font-medium">
-                        {editingPersonaId() ? "Edit persona" : "New persona"}
-                      </p>
-                      <Show when={editingPersonaId()}>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          onClick={resetPersonaForm}
-                        >
-                          Cancel edit
-                        </Button>
-                      </Show>
-                    </div>
-
-                    <LabeledField
-                      id="persona-name"
-                      label="Name"
-                      error={personaErrors().name}
-                    >
-                      <Input
-                        id="persona-name"
-                        value={personaName()}
-                        placeholder="e.g. Alex"
-                        aria-invalid={
-                          personaErrors().name ? "true" : undefined
-                        }
-                        onValueChange={(value) => {
-                          setPersonaName(value);
-                          setPersonaErrors((current) => ({
-                            ...current,
-                            name: undefined,
-                          }));
-                        }}
-                      />
-                    </LabeledField>
-
-                    <LabeledField
-                      id="persona-description"
-                      label="Description"
-                      hint="Who are you in the story? Shared with bots as context."
-                      error={personaErrors().description}
-                    >
-                      <Textarea
-                        id="persona-description"
-                        rows={3}
-                        value={personaDescription()}
-                        placeholder="Appearance, background, anything the bot should know…"
-                        aria-invalid={
-                          personaErrors().description ? "true" : undefined
-                        }
-                        onInput={(event) => {
-                          setPersonaDescription(event.currentTarget.value);
-                          setPersonaErrors((current) => ({
-                            ...current,
-                            description: undefined,
-                          }));
-                        }}
-                      />
-                    </LabeledField>
-
-                    <Show when={personaSaveError()}>
-                      {(message) => (
-                        <p class="text-destructive text-sm" role="alert">
-                          {message()}
-                        </p>
-                      )}
-                    </Show>
-
-                    <Button
-                      type="submit"
-                      class="w-full"
-                      disabled={personaSaving()}
-                      variant={editingPersonaId() ? "default" : "secondary"}
-                    >
-                      {personaSaving()
-                        ? "Saving…"
-                        : editingPersonaId()
-                          ? "Save persona"
-                          : "Add persona"}
-                    </Button>
-                  </form>
-                </div>
-
-                <DialogFooter>
-                  <Button type="button" variant="outline" onClick={closePersonas}>
-                    Done
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
+            <PersonasDialog
+              open={personasOpen()}
+              onOpenChange={setPersonasOpen}
+            />
 
             <Card>
               <CardHeader>
@@ -1074,26 +798,6 @@ export function ProfilePage() {
         confirmLabel="Discard changes"
         cancelLabel="Keep editing"
         onConfirm={() => unsavedGuard.leave()}
-      />
-
-      <ConfirmDialog
-        open={pendingPersonaDelete() !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingPersonaDelete(null);
-        }}
-        title="Delete this persona?"
-        description={
-          pendingPersonaDelete()
-            ? `“${pendingPersonaDelete()!.name}” will be permanently removed from your saved personas.`
-            : "This persona will be permanently removed."
-        }
-        confirmLabel="Delete persona"
-        onConfirm={async () => {
-          const persona = pendingPersonaDelete();
-          if (!persona) return;
-          await deletePersona(persona.id);
-          setPendingPersonaDelete(null);
-        }}
       />
     </div>
   );

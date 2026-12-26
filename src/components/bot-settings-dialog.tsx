@@ -1,6 +1,7 @@
 import { Show, createEffect, createMemo, createSignal } from "solid-js";
 
 import { BehaviorSettingsFields } from "~/components/behavior-settings";
+import { PromptSectionsPreview } from "~/components/prompt-sections-preview";
 import {
   LockIcon,
   RadioTowerIcon,
@@ -20,9 +21,10 @@ import { Textarea } from "~/components/ui/textarea";
 import {
   DEFAULT_BEHAVIOR,
   behaviorSchema,
-  buildSystemPrompt,
   type BehaviorSettings,
 } from "~/lib/behavior";
+import { buildPromptSections } from "~/lib/prompt-sections";
+import type { MacroContext } from "~/lib/macros";
 import {
   refreshSessionSnapshot,
   setSessionOverrides,
@@ -39,6 +41,10 @@ export interface BotSettingsDialogProps {
   snapshot: SessionBotSnapshot | null;
   overrides: BotDefinitionOverrides | null;
   snapshotAt: number | null;
+  /** Session-level values that fill the remaining prompt sections. */
+  language?: string | null;
+  memorySummary?: string | null;
+  persona?: { name: string; description: string } | null;
   onUpdated: (session: SessionDetail) => void;
 }
 
@@ -123,15 +129,28 @@ export function BotSettingsDialog(props: BotSettingsDialogProps) {
     return Object.keys(next).length > 0 ? next : null;
   };
 
-  /** The prompt is composed from the other definitions, never edited directly. */
-  const derivedSystemPrompt = createMemo(() =>
-    buildSystemPrompt({
+  /** Prompt sections are composed from the fields above, never edited directly. */
+  const promptSections = createMemo(() =>
+    buildPromptSections({
+      speaker:
+        inChatName().trim() || props.snapshot?.inChatName?.trim() || "Assistant",
       description: description(),
       scenario: scenario(),
       behavior: behavior(),
       customInstruction: customInstruction(),
+      language: props.language ?? null,
+      memorySummary: props.memorySummary ?? null,
+      persona: props.persona ?? null,
     }),
   );
+  const promptMacros = createMemo<MacroContext>(() => ({
+    user: props.persona?.name?.trim() || "User",
+    persona: props.persona?.name,
+    char:
+      inChatName().trim() || props.snapshot?.inChatName?.trim() || "Assistant",
+    description: description(),
+    scenario: scenario(),
+  }));
 
   const run = async (kind: "save" | "refresh" | "restore") => {
     if (busy()) return;
@@ -184,7 +203,7 @@ export function BotSettingsDialog(props: BotSettingsDialogProps) {
             <DialogDescription>
               Override the definitions this session uses. Unchanged fields
               follow the bot snapshot, and you can restore the originals at any
-              time.
+              time. Definitions support {`{{user}}`} and {`{{char}}`} macros.
             </DialogDescription>
           </DialogHeader>
 
@@ -273,22 +292,26 @@ export function BotSettingsDialog(props: BotSettingsDialogProps) {
                 onInput={(event) =>
                   setCustomInstruction(event.currentTarget.value)
                 }
-                placeholder="Extra instructions appended to the prompt…"
+                placeholder="Extra instructions placed after the chat history…"
               />
             </div>
           </div>
 
           <div class="border-border bg-muted/40 space-y-2 rounded-lg border p-3">
             <div class="space-y-1">
-              <p class="text-sm font-medium">System prompt</p>
+              <p class="text-sm font-medium">Prompt structure</p>
               <p class="text-muted-foreground text-xs">
-                Built automatically from the description, scenario, behavior,
-                and custom instruction above. It is not edited directly.
+                Each reply is assembled from these sections in order. They are
+                built automatically from the fields above and the session's
+                persona, memory, language, and linked lorebooks.
               </p>
             </div>
-            <pre class="border-border bg-background/60 max-h-48 overflow-y-auto rounded-md border p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
-              {derivedSystemPrompt() || "No prompt content yet."}
-            </pre>
+            <div class="max-h-72 overflow-y-auto">
+              <PromptSectionsPreview
+                sections={promptSections()}
+                macros={promptMacros()}
+              />
+            </div>
           </div>
 
           <Show when={error()}>

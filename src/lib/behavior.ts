@@ -463,7 +463,7 @@ export function behaviorSnippets(behavior: BehaviorSettings): string[] {
 }
 
 /** The house writing convention every bot follows, regardless of settings. */
-const WRITING_STYLE =
+export const WRITING_STYLE =
   'Write spoken dialogue in "quotation marks", and put narration and actions inside *asterisks*, for example: *She leans back and smiles.* "Well, that depends."';
 
 /**

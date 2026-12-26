@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createSignal } from "solid-js";
 
-import { SettingsIcon, TrashIcon } from "~/components/icons";
+import { PersonasDialog } from "~/components/personas-dialog";
+import { SettingsIcon, TrashIcon, UsersIcon } from "~/components/icons";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -42,11 +43,15 @@ export function SessionSettingsDialog(props: SessionSettingsDialogProps) {
   const [language, setLanguage] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  const [personasOpen, setPersonasOpen] = createSignal(false);
 
   createEffect(
     () => props.open,
     (open) => {
-      if (!open) return;
+      if (!open) {
+        setPersonasOpen(false);
+        return;
+      }
       setTitle(props.settings.title ?? "");
       setPersonaId(props.settings.personaId ?? "");
       setLanguage(
@@ -89,7 +94,8 @@ export function SessionSettingsDialog(props: SessionSettingsDialogProps) {
   };
 
   return (
-    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+    <>
+      <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent class="sm:max-w-md">
         <form onSubmit={submit} class="space-y-4">
           <DialogHeader>
@@ -121,9 +127,20 @@ export function SessionSettingsDialog(props: SessionSettingsDialogProps) {
           </div>
 
           <div class="space-y-1.5">
-            <label class="text-sm font-medium" for="session-persona">
-              Your persona
-            </label>
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-sm font-medium" for="session-persona">
+                Your persona
+              </label>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => setPersonasOpen(true)}
+              >
+                <UsersIcon class="size-3.5" />
+                Manage personas
+              </Button>
+            </div>
             <NativeSelect
               id="session-persona"
               class="w-full"
@@ -140,8 +157,7 @@ export function SessionSettingsDialog(props: SessionSettingsDialogProps) {
               </For>
             </NativeSelect>
             <p class="text-muted-foreground text-xs">
-              The identity you speak as in this session. Manage personas from
-              your profile.
+              The identity you speak as in this session.
             </p>
           </div>
 
@@ -207,6 +223,17 @@ export function SessionSettingsDialog(props: SessionSettingsDialogProps) {
           </DialogFooter>
         </form>
       </DialogContent>
-    </Dialog>
+      </Dialog>
+
+      <PersonasDialog
+        open={personasOpen()}
+        onOpenChange={setPersonasOpen}
+        selectedId={personaId()}
+        onSelect={(persona) => setPersonaId(persona.id)}
+        onDeleted={(id) => {
+          if (personaId() === id) setPersonaId("");
+        }}
+      />
+    </>
   );
 }

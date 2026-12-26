@@ -1,12 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 
-import {
-  DEFAULT_BEHAVIOR,
-  behaviorSchema,
-  buildSystemPrompt,
-  type BehaviorSettings,
-} from "../src/lib/behavior.js";
+import { behaviorSchema } from "../src/lib/behavior.js";
 import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
 import {
@@ -15,6 +10,7 @@ import {
   chatSessions,
   lorebooks,
   personas,
+  user,
   type BotRow,
   type BotDefinitionOverrides,
   type BotSnapshot,
@@ -28,6 +24,7 @@ import {
   type SessionSettings,
 } from "./db/schema.js";
 import { json, readJson } from "./http.js";
+import { buildSessionPromptMessages } from "./session-prompt.js";
 import { getUserProviderKey } from "./secrets.js";
 
 export interface SessionBotSummary {
@@ -1532,94 +1529,6 @@ async function providerForUser(
   return openrouterKey ? { provider: "openrouter", key: openrouterKey } : null;
 }
 
-/** Derive the effective character instructions for a session's snapshot. */
-async function sessionSystemPrompt(
-  session: ChatSessionRow,
-  path: ChatMessageRow[],
-  userId: string,
-): Promise<string> {
-  const snapshot = session.botSnapshot;
-  const overrides = session.botOverrides ?? {};
-  const speaker =
-    (overrides.inChatName ?? snapshot?.inChatName ?? snapshot?.name ?? "Assistant")
-      .trim() || "Assistant";
-  const behavior = {
-    ...DEFAULT_BEHAVIOR,
-    ...(snapshot?.behavior ?? {}),
-    ...(overrides.behavior ?? {}),
-  } as BehaviorSettings;
-  const parts: string[] = [`You are ${speaker}.`];
-  const prompt = buildSystemPrompt({
-    description: overrides.description ?? snapshot?.description ?? "",
-    scenario: overrides.scenario ?? snapshot?.scenario ?? "",
-    behavior,
-    customInstruction:
-      overrides.customInstruction ??
-      snapshot?.customInstruction ??
-      snapshot?.systemPrompt ??
-      "",
-  });
-  if (prompt.trim()) parts.push(prompt);
-
-  const language = session.settings?.language;
-  if (language) parts.push(`Write the character's replies in ${language}.`);
-
-  const memory = normalizeMemory(session.memory)?.summary.trim();
-  if (memory) {
-    parts.push(`Earlier in this chat (long-term memory):\n${memory}`);
-  }
-
-  const personaId = session.settings?.personaId;
-  if (personaId) {
-    const [persona] = await db
-      .select()
-      .from(personas)
-      .where(eq(personas.id, personaId))
-      .limit(1);
-    if (persona && persona.userId === userId) {
-      parts.push(
-        `The user roleplays as ${persona.name}.${
-          persona.description.trim() ? ` ${persona.description.trim()}` : ""
-        }`,
-      );
-    }
-  }
-
-  const recentRaw = path
-    .slice(-8)
-    .map((message) => message.content)
-    .join("\n");
-  const recentLower = recentRaw.toLowerCase();
-  for (const book of lorebookSnapshotsOf(session)) {
-    for (const entry of book.entries ?? []) {
-      if (!entry || entry.enabled === false) continue;
-      const content = entry.content?.trim();
-      if (!content) continue;
-      const keywords = [
-        ...(entry.keywords ?? []),
-        ...(entry.secondaryKeywords ?? []),
-      ]
-        .map((keyword) => keyword.trim())
-        .filter(Boolean);
-      const matches = keywords.some((keyword) =>
-        entry.caseSensitive
-          ? recentRaw.includes(keyword)
-          : recentLower.includes(keyword.toLowerCase()),
-      );
-      if (entry.constant || matches) parts.push(content);
-    }
-  }
-
-  return parts.join("\n\n");
-}
-
-function historyFromPath(path: ChatMessageRow[]): ChatCompletionMessage[] {
-  return path.map((message) => ({
-    role: message.role === "user" ? "user" : "assistant",
-    content: message.content,
-  }));
-}
-
 /** Ask the provider for an assistant message to append under `parentId`. */
 async function generateAssistantReply(
   userId: string,
@@ -1634,14 +1543,39 @@ async function generateAssistantReply(
     };
   }
   const path = parentId ? activePath(rows, parentId) : [];
-  const systemPrompt = await sessionSystemPrompt(session, path, userId);
+
+  let persona: { name: string; description: string } | null = null;
+  const personaId = session.settings?.personaId;
+  if (personaId) {
+    const [row] = await db
+      .select()
+      .from(personas)
+      .where(eq(personas.id, personaId))
+      .limit(1);
+    if (row && row.userId === userId) {
+      persona = { name: row.name, description: row.description ?? "" };
+    }
+  }
+
+  const [account] = await db
+    .select({ name: user.name, username: user.username })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  const accountName = (account?.name || account?.username || "User").trim();
+
+  const messages = await buildSessionPromptMessages({
+    session,
+    path,
+    persona,
+    accountName,
+    memorySummary: normalizeMemory(session.memory)?.summary ?? null,
+  });
+
   const result = await requestChatCompletion(
     provider.provider,
     provider.key,
-    [
-      { role: "system", content: systemPrompt },
-      ...historyFromPath(path),
-    ],
+    messages,
     { temperature: 0.9, maxTokens: 1024 },
   );
   if ("error" in result) return { error: result.error };

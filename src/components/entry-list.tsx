@@ -297,7 +297,7 @@ export function EntryList(props: EntryListProps) {
                 <LabeledField
                   id="entry-content"
                   label="Content"
-                  hint={`The content that gets activated. ${countTokens(entry().content).toLocaleString()} token(s)`}
+                  hint={`The content that gets activated. ${countTokens(entry().content).toLocaleString()} token(s). Supports {{user}} and {{char}} macros.`}
                 >
                   <Textarea
                     id="entry-content"

@@ -45,6 +45,7 @@ import {
   archiveSession,
   deleteSessionMessage,
   editSessionMessage,
+  fetchSecrets,
   fetchSession,
   newSession,
   refreshSessionSnapshot,
@@ -55,7 +56,10 @@ import {
   type SessionMessage,
 } from "~/lib/content";
 import { activePathOf, siblingInfoMap } from "~/lib/session-tree";
+import { useAuth } from "~/lib/auth";
 import { copyText } from "~/lib/clipboard";
+import { substituteMacros, type MacroContext } from "~/lib/macros";
+import { loadPersonas, personas } from "~/lib/personas";
 import { profilePreferences } from "~/lib/profile-preferences";
 import { cn } from "~/lib/utils";
 
@@ -85,6 +89,37 @@ function messageTime(timestamp: number): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+const DRAFT_PREFIX = "charia-session-draft:";
+
+/** Restore the unsent message text for this session, like SillyTavern's input restore. */
+function readSessionDraft(sessionId: string): string {
+  if (!sessionId) return "";
+  try {
+    return window.localStorage.getItem(DRAFT_PREFIX + sessionId) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writeSessionDraft(sessionId: string, value: string): void {
+  if (!sessionId) return;
+  try {
+    if (value.trim()) {
+      window.localStorage.setItem(DRAFT_PREFIX + sessionId, value);
+    } else {
+      window.localStorage.removeItem(DRAFT_PREFIX + sessionId);
+    }
+  } catch {
+    // Draft persistence is best-effort.
+  }
+}
+
+interface SlashCommand {
+  name: string;
+  label: string;
+  run: () => void;
 }
 
 function SessionTopBar(props: {
@@ -121,6 +156,7 @@ function SessionTopBar(props: {
 export function SessionPage() {
   const params = useParams();
   const navigate = useNavigate();
+  const auth = useAuth();
   const sessionId = () => (params.session_id ?? "").trim();
 
   const [session, setSession] = createSignal<SessionDetail | null>(null);
@@ -144,6 +180,9 @@ export function SessionPage() {
   const [pendingDelete, setPendingDelete] = createSignal<SessionMessage | null>(
     null,
   );
+  const [hasProviderKey, setHasProviderKey] = createSignal<boolean | null>(null);
+  const [commandIndex, setCommandIndex] = createSignal(0);
+  const [draftReady, setDraftReady] = createSignal(false);
   let endEl: HTMLDivElement | undefined;
   let loadSeq = 0;
 
@@ -158,6 +197,7 @@ export function SessionPage() {
       setSession(null);
       setMessages([]);
       setDraft("");
+      setDraftReady(false);
       setError(null);
       setEditingId(null);
       setPendingDelete(null);
@@ -171,6 +211,8 @@ export function SessionPage() {
           if (seq !== loadSeq) return;
           setSession(loaded);
           setMessages(loaded.messages);
+          setDraft(readSessionDraft(loaded.id));
+          setDraftReady(true);
         })
         .catch(() => {
           if (seq !== loadSeq) return;
@@ -179,6 +221,37 @@ export function SessionPage() {
         .finally(() => {
           if (seq === loadSeq) setLoading(false);
         });
+    },
+  );
+
+  createEffect(
+    () => [auth.user()?.email, session()?.settings.personaId] as const,
+    ([email, personaId]) => {
+      if (email && personaId) {
+        void loadPersonas(email).catch(() => undefined);
+      }
+    },
+  );
+
+  createEffect(
+    () => sessionId(),
+    (id) => {
+      if (!id) return;
+      void fetchSecrets()
+        .then((secrets) =>
+          setHasProviderKey(
+            Boolean(secrets.deepseek.configured || secrets.openrouter.configured),
+          ),
+        )
+        .catch(() => setHasProviderKey(null));
+    },
+  );
+
+  createEffect(
+    () => [sessionId(), draft()] as const,
+    ([id, value]) => {
+      if (!id || !draftReady()) return;
+      writeSessionDraft(id, value);
     },
   );
 
@@ -199,6 +272,16 @@ export function SessionPage() {
     event.preventDefault();
     const content = draft().trim();
     if (!content || sending() || !session()) return;
+    if (content.startsWith("/") && !/\s/.test(content)) {
+      const match = slashCommands().find(
+        (command) => command.name === content.toLowerCase(),
+      );
+      if (match) {
+        event.preventDefault();
+        runSlashCommand(match);
+        return;
+      }
+    }
     setSending(true);
     setError(null);
     try {
@@ -366,6 +449,79 @@ export function SessionPage() {
     }
   };
 
+  const retryLastReply = () => {
+    const list = transcript();
+    for (let index = list.length - 1; index >= 0; index -= 1) {
+      const item = list[index];
+      if (item && item.role !== "user") {
+        void regenerate(item.id);
+        return;
+      }
+    }
+    setError("There is no reply to regenerate yet.");
+  };
+
+  const slashCommands = (): SlashCommand[] => [
+    { name: "/help", label: "List chat commands", run: () => setDraft("/") },
+    {
+      name: "/new",
+      label: "Start a new session with this bot",
+      run: () => void startNewSession(),
+    },
+    { name: "/retry", label: "Regenerate the last reply", run: retryLastReply },
+    {
+      name: "/sessions",
+      label: "Open all sessions for this bot",
+      run: () => setAllSessionsOpen(true),
+    },
+    { name: "/tree", label: "Open the session tree", run: () => setTreeOpen(true) },
+    {
+      name: "/memory",
+      label: "Open session memory",
+      run: () => setMemoryOpen(true),
+    },
+    {
+      name: "/settings",
+      label: "Open session settings",
+      run: () => setSessionSettingsOpen(true),
+    },
+    { name: "/bot", label: "Open bot settings", run: () => setSettingsOpen(true) },
+    {
+      name: "/secrets",
+      label: "Manage AI provider keys",
+      run: () => setSecretsOpen(true),
+    },
+    { name: "/clear", label: "Clear the message input", run: () => setDraft("") },
+  ];
+
+  const commandQuery = () => {
+    const text = draft();
+    if (!text.startsWith("/") || /\s/.test(text)) return null;
+    return text.slice(1).toLowerCase();
+  };
+
+  const commandMatches = () => {
+    const query = commandQuery();
+    if (query === null) return [];
+    return slashCommands().filter((command) =>
+      command.name.slice(1).startsWith(query),
+    );
+  };
+
+  const activeCommandIndex = () => {
+    const matches = commandMatches();
+    return Math.min(
+      Math.max(commandIndex(), 0),
+      Math.max(matches.length - 1, 0),
+    );
+  };
+
+  const runSlashCommand = (command: SlashCommand) => {
+    setCommandIndex(0);
+    setDraft("");
+    command.run();
+  };
+
   return (
     <div class="bg-background flex h-dvh flex-col overflow-hidden">
       <Show
@@ -406,6 +562,27 @@ export function SessionPage() {
             const speaker = () =>
               (current().botOverrides?.inChatName ?? bot().inChatName ?? "").trim() ||
               bot().name;
+            const persona = () => {
+              const id = current().settings.personaId;
+              if (!id) return null;
+              return personas().find((entry) => entry.id === id) ?? null;
+            };
+            const macroUserName = () =>
+              persona()?.name?.trim() ||
+              auth.user()?.displayName?.trim() ||
+              auth.user()?.username?.trim() ||
+              "User";
+            const macroContext = (): MacroContext => ({
+              user: macroUserName(),
+              persona: persona()?.name,
+              char: speaker(),
+              description:
+                current().botOverrides?.description ??
+                snapshot()?.description ??
+                "",
+              scenario:
+                current().botOverrides?.scenario ?? snapshot()?.scenario ?? "",
+            });
             const languages = () => {
               const snap = snapshot();
               if (!snap) return [];
@@ -639,9 +816,12 @@ export function SessionPage() {
                                         aria-label="Copy message"
                                         title="Copy message"
                                         onClick={() => {
-                                          void copyText(message.content).catch(
-                                            () => undefined,
-                                          );
+                                          void copyText(
+                                            substituteMacros(
+                                              message.content,
+                                              macroContext(),
+                                            ),
+                                          ).catch(() => undefined);
                                         }}
                                       >
                                         <CopyIcon class="size-3.5" />
@@ -660,12 +840,17 @@ export function SessionPage() {
                                   </div>
                                 </div>
 
-                                  <div class="px-10">
+                                  <div>
                                     <Show
                                       when={editingId() === message.id}
                                       fallback={
                                         <div class="text-[15px] leading-relaxed whitespace-pre-line">
-                                          <MessageText text={message.content} />
+                                          <MessageText
+                                            text={substituteMacros(
+                                              message.content,
+                                              macroContext(),
+                                            )}
+                                          />
                                         </div>
                                       }
                                     >
@@ -714,7 +899,7 @@ export function SessionPage() {
                       </For>
                     </Show>
                     <Show when={sending()}>
-                      <div class="text-muted-foreground flex items-center gap-2 px-10 text-sm">
+                      <div class="text-muted-foreground flex items-center gap-2 px-1 text-sm">
                         <Spinner class="size-4" />
                         {speaker()} is writing…
                       </div>
@@ -723,7 +908,42 @@ export function SessionPage() {
                   </div>
                 </main>
 
-                <div class="shrink-0 px-3 pb-3 sm:px-4">
+                <div class="relative shrink-0 px-3 pb-3 sm:px-4">
+                  <Show when={commandMatches().length > 0}>
+                    <div
+                      class="border-border bg-popover text-popover-foreground absolute bottom-full left-1/2 z-30 mb-2 w-[min(100%-1.5rem,30rem)] -translate-x-1/2 overflow-hidden rounded-xl border p-1 shadow-lg"
+                      role="listbox"
+                      aria-label="Chat commands"
+                    >
+                      <For each={commandMatches()}>
+                        {(command, index) => (
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={
+                              index() === activeCommandIndex() ? "true" : "false"
+                            }
+                            class={cn(
+                              "flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors",
+                              index() === activeCommandIndex()
+                                ? "bg-accent text-accent-foreground"
+                                : "hover:bg-muted",
+                            )}
+                            onMouseEnter={() => setCommandIndex(index())}
+                            onClick={() => runSlashCommand(command)}
+                          >
+                            <span class="font-mono text-xs font-medium">
+                              {command.name}
+                            </span>
+                            <span class="text-muted-foreground truncate text-xs">
+                              {command.label}
+                            </span>
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+
                   <Show when={error()}>
                     {(message) => (
                       <p class="text-destructive mb-2 text-center text-sm">
@@ -734,75 +954,105 @@ export function SessionPage() {
 
                   <form
                     onSubmit={submit}
-                    class="border-border bg-card mx-auto w-full max-w-5xl rounded-2xl border p-2 shadow-sm"
+                    class="border-border bg-card mx-auto w-full max-w-5xl rounded-2xl border p-1.5 shadow-sm transition-colors focus-within:border-ring/60 focus-within:ring-2 focus-within:ring-ring/25"
                   >
                     <label class="sr-only" for="session-message">
                       Message {speaker()}
                     </label>
-                    <Textarea
-                      id="session-message"
-                      value={draft()}
-                      rows={1}
-                      class="max-h-48 min-h-14 w-full resize-none border-0 bg-transparent px-2 py-1.5 text-[15px] leading-relaxed focus-visible:ring-0 dark:bg-transparent"
-                      placeholder="Enter to send. Shift+Enter for linebreak."
-                      onInput={(event) => setDraft(event.currentTarget.value)}
-                      onKeyDown={(event) => {
-                        if (
-                          event.key === "Enter" &&
-                          !event.shiftKey &&
-                          !event.isComposing
-                        ) {
-                          event.preventDefault();
-                          event.currentTarget.form?.requestSubmit();
+                    <div class="flex items-end gap-1.5">
+                      <Textarea
+                        id="session-message"
+                        value={draft()}
+                        rows={1}
+                        class="max-h-[50dvh] min-h-10 w-full flex-1 resize-none border-0 bg-transparent px-2.5 py-2 text-[15px] leading-relaxed [field-sizing:content] focus-visible:ring-0 dark:bg-transparent"
+                        placeholder={
+                          hasProviderKey() === false
+                            ? "Add a DeepSeek or OpenRouter key in Secrets to get replies"
+                            : "Write a message… type / for commands"
                         }
-                      }}
-                    />
-
-                    <div class="flex items-center justify-between gap-2 pt-1">
-                      <div class="flex min-w-0 flex-1 items-center gap-2">
-                        <Show when={current().lorebooks.length > 0}>
-                          <div class="scrollbar-none flex min-w-0 items-center gap-2 overflow-x-auto">
-                            <For each={current().lorebooks}>
-                              {(lorebook) => (
-                                <a
-                                  href={`/lorebooks/${encodeURIComponent(lorebook.slug)}`}
-                                  class="border-border text-muted-foreground hover:bg-muted hover:text-foreground inline-flex max-w-40 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors"
-                                  title={`Lorebook: ${lorebook.name}`}
-                                >
-                                  <BookIcon class="size-3.5 shrink-0" />
-                                  <span class="truncate">{lorebook.name}</span>
-                                </a>
-                              )}
-                            </For>
-                          </div>
-                        </Show>
-                        <button
-                          type="button"
-                          class="border-border text-muted-foreground hover:bg-muted hover:text-foreground inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors disabled:opacity-50"
-                          disabled={refreshing()}
-                          onClick={() => void refreshSnapshot()}
-                          title="Update bot from the current character and lorebooks"
-                        >
-                          <RadioTowerIcon
-                            class={cn(
-                              "size-3.5 shrink-0",
-                              refreshing() && "animate-pulse",
-                            )}
-                          />
-                          {refreshing() ? "Updating…" : "Update bot"}
-                        </button>
-                      </div>
-
+                        title="Start with / for chat commands"
+                        onInput={(event) => {
+                          setDraft(event.currentTarget.value);
+                          setCommandIndex(0);
+                        }}
+                        onKeyDown={(event) => {
+                          if (commandMatches().length > 0) {
+                            if (event.key === "ArrowDown") {
+                              event.preventDefault();
+                              setCommandIndex(
+                                (current) =>
+                                  (current + 1) % commandMatches().length,
+                              );
+                              return;
+                            }
+                            if (event.key === "ArrowUp") {
+                              event.preventDefault();
+                              setCommandIndex(
+                                (current) =>
+                                  (current - 1 + commandMatches().length) %
+                                  commandMatches().length,
+                              );
+                              return;
+                            }
+                            if (event.key === "Tab" || event.key === "Enter") {
+                              event.preventDefault();
+                              const command =
+                                commandMatches()[activeCommandIndex()];
+                              if (command) runSlashCommand(command);
+                              return;
+                            }
+                            if (event.key === "Escape") {
+                              event.preventDefault();
+                              setDraft("");
+                              return;
+                            }
+                          }
+                        }}
+                      />
                       <Button
                         type="submit"
                         size="icon"
-                        class="rounded-full"
+                        class="size-10 shrink-0 rounded-full"
                         disabled={sending() || !draft().trim()}
                         aria-label="Send message"
                         title="Send message"
                       >
                         <SendIcon class="size-4" />
                       </Button>
+                    </div>
+
+                    <div class="border-border/60 mt-1 flex items-center gap-2 border-t px-1 pt-1.5 pb-0.5">
+                      <Show when={current().lorebooks.length > 0}>
+                        <div class="scrollbar-none flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
+                          <For each={current().lorebooks}>
+                            {(lorebook) => (
+                              <a
+                                href={`/lorebooks/${encodeURIComponent(lorebook.slug)}`}
+                                class="border-border text-muted-foreground hover:bg-muted hover:text-foreground inline-flex max-w-40 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors"
+                                title={`Lorebook: ${lorebook.name}`}
+                              >
+                                <BookIcon class="size-3.5 shrink-0" />
+                                <span class="truncate">{lorebook.name}</span>
+                              </a>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
+                      <button
+                        type="button"
+                        class="border-border text-muted-foreground hover:bg-muted hover:text-foreground ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors disabled:opacity-50"
+                        disabled={refreshing()}
+                        onClick={() => void refreshSnapshot()}
+                        title="Update bot from the current character and lorebooks"
+                      >
+                        <RadioTowerIcon
+                          class={cn(
+                            "size-3.5 shrink-0",
+                            refreshing() && "animate-pulse",
+                          )}
+                        />
+                        {refreshing() ? "Updating…" : "Update bot"}
+                      </button>
                     </div>
                   </form>
                 </div>
@@ -814,6 +1064,8 @@ export function SessionPage() {
                   snapshot={current().botSnapshot}
                   overrides={current().botOverrides}
                   snapshotAt={current().snapshotAt}
+                  language={current().settings.language ?? null}
+                  memorySummary={current().memory?.summary ?? null}
                   onUpdated={(updated) => {
                     setSession(updated);
                     setMessages(updated.messages);

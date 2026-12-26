@@ -6,6 +6,7 @@ import { BehaviorSettingsFields } from "~/components/behavior-settings";
 import { ConfirmDialog } from "~/components/confirm-dialog";
 import { EntryList, createEntryDraft, type LorebookEntryDraft } from "~/components/entry-list";
 import { FieldError, LabeledField } from "~/components/form-field";
+import { PromptSectionsPreview } from "~/components/prompt-sections-preview";
 import { TokenHint } from "~/components/token-count";
 import {
   GreetingList,
@@ -57,7 +58,6 @@ import { Textarea } from "~/components/ui/textarea";
 import { VisibilitySelect } from "~/components/visibility-select";
 import {
   DEFAULT_BEHAVIOR,
-  buildSystemPrompt,
   type BehaviorSettings,
 } from "~/lib/behavior";
 import { loadTags } from "~/lib/tags";
@@ -74,6 +74,8 @@ import { parseLorebookFile } from "~/lib/lorebook-file";
 import { createBot, createLorebook, deleteUpload, ApiError } from "~/lib/content";
 import { isUploadableImage } from "~/lib/image";
 import { cn } from "~/lib/utils";
+import { buildPromptSections } from "~/lib/prompt-sections";
+import type { MacroContext } from "~/lib/macros";
 import {
   clearBotDraft,
   clearLorebookDraft,
@@ -323,14 +325,21 @@ export function CreateBotPage() {
   const [customInstruction, setCustomInstruction] = createSignal("");
   const [showPrompt, setShowPrompt] = createSignal(false);
 
-  const promptPreview = createMemo(() =>
-    buildSystemPrompt({
+  const promptPreviewSections = createMemo(() =>
+    buildPromptSections({
+      speaker: inChatName().trim() || name().trim() || "Assistant",
       description: description(),
       scenario: scenario(),
       behavior: behavior(),
       customInstruction: customInstruction(),
     }),
   );
+  const promptPreviewMacros = createMemo<MacroContext>(() => ({
+    user: "User",
+    char: inChatName().trim() || name().trim() || "Assistant",
+    description: description(),
+    scenario: scenario(),
+  }));
 
   const closeCrop = () => {
     setCropSource(null);
@@ -950,7 +959,7 @@ export function CreateBotPage() {
             <LabeledField
               id="bot-description"
               label="Description"
-              hint="Start from a character or world template, then keep only the lines you need."
+              hint="Start from a character or world template, then keep only the lines you need. Supports {{user}} and {{char}} macros."
               error={errors().description}
               action={
                 <div class="flex items-center gap-2">
@@ -1000,7 +1009,7 @@ export function CreateBotPage() {
             <LabeledField
               id="bot-scenario"
               label="Scenario (optional)"
-              hint="Where and when it happens, the situation, and what the user is doing there."
+              hint="Where and when it happens, the situation, and what the user is doing there. Supports {{user}} and {{char}} macros."
               error={errors().scenario}
               action={<TokenHint text={scenario()} />}
             >
@@ -1086,6 +1095,10 @@ export function CreateBotPage() {
               error={errors().greetings}
               onEdit={() => clear("greetings")}
             />
+            <p class="text-muted-foreground text-xs">
+              Greetings support the same {`{{user}}`} and {`{{char}}`} macros as
+              the definitions above.
+            </p>
 
             <LorebookLinkField
               value={linkedLorebooks()}
@@ -1109,7 +1122,7 @@ export function CreateBotPage() {
             </CardTitle>
             <CardDescription>
               How the bot writes and what it will and won't do. These choices
-              are folded into a hidden system prompt.
+              build the Behavior &amp; writing style section of the prompt.
             </CardDescription>
           </CardHeader>
           <CardContent class="space-y-5">
@@ -1124,7 +1137,7 @@ export function CreateBotPage() {
             <LabeledField
               id="bot-custom-instruction"
               label="Custom instruction"
-              hint="Free-form rules appended to the end of the hidden system prompt."
+              hint="Placed after the chat history as post-history instructions, so the bot follows them last. Supports {{user}} and {{char}} macros."
               error={errors().customInstruction}
               action={<TokenHint text={customInstruction()} />}
             >
@@ -1150,12 +1163,19 @@ export function CreateBotPage() {
                 onClick={() => setShowPrompt((value) => !value)}
               >
                 <EyeIcon class="size-4" />
-                {showPrompt() ? "Hide system prompt" : "Preview system prompt"}
+                {showPrompt() ? "Hide prompt structure" : "Preview prompt structure"}
               </Button>
               <Show when={showPrompt()}>
-                <pre class="bg-muted text-muted-foreground mt-3 max-h-64 overflow-auto rounded-lg p-3 text-xs whitespace-pre-wrap">
-                  {promptPreview()}
-                </pre>
+                <div class="bg-muted/40 mt-3 max-h-96 overflow-y-auto rounded-lg p-2">
+                  <p class="text-muted-foreground px-1 pb-2 text-xs">
+                    Each reply is assembled from these sections in order. World
+                    Info, persona, and chat history are filled in per session.
+                  </p>
+                  <PromptSectionsPreview
+                    sections={promptPreviewSections()}
+                    macros={promptPreviewMacros()}
+                  />
+                </div>
               </Show>
             </div>
           </CardContent>
@@ -1705,6 +1725,8 @@ export function CreateLorebookPage() {
             </CardTitle>
             <CardDescription>
               The people, places, and rules that keep this world consistent.
+              Matched entries are added to the bot's prompt as the World Info
+              section, ordered by insertion order.
             </CardDescription>
           </CardHeader>
           <CardContent class="space-y-5">
@@ -1712,7 +1734,7 @@ export function CreateLorebookPage() {
               <LabeledField
                 id="lorebook-scan-depth"
                 label="Scan depth"
-                hint="How many recent messages are scanned for keywords."
+                hint="How many recent messages are scanned for entry keywords when building the World Info section."
               >
                 <Input
                   id="lorebook-scan-depth"
@@ -1735,7 +1757,7 @@ export function CreateLorebookPage() {
               <LabeledField
                 id="lorebook-token-budget"
                 label="Token budget"
-                hint="Maximum tokens the lorebook may contribute to a prompt."
+                hint="Maximum tokens this lorebook may contribute to the World Info section; higher-priority entries are kept first."
               >
                 <Input
                   id="lorebook-token-budget"
@@ -1763,7 +1785,8 @@ export function CreateLorebookPage() {
               <div class="space-y-0.5">
                 <p class="text-sm font-medium">Recursive scanning</p>
                 <p class="text-muted-foreground text-xs">
-                  Let inserted entries trigger more entries.
+                  Let inserted entries trigger more entries by matching their
+                  keywords too.
                 </p>
               </div>
               <Switch
