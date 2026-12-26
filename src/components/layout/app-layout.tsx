@@ -26,6 +26,7 @@ const PROTECTED_ROUTES = [
   "/my_lorebooks",
   "/my_favorites",
   "/my_sessions",
+  "/sessions",
   "/subscription",
   "/notifications",
 ];
@@ -57,6 +58,10 @@ export const AppLayout: ParentComponent = (props) => {
 
   const isLogin = () => location.pathname === "/login";
   const isFullWidth = createMemo(() => isFullWidthPath(location.pathname));
+  /** Sessions render as a standalone screen with their own header. */
+  const isSession = createMemo(() =>
+    /^\/sessions\/[^/]+\/?$/.test(location.pathname),
+  );
 
   /** Signed-out visitor trying to open a members-only page. */
   const requiresAuth = createMemo(
@@ -99,7 +104,16 @@ export const AppLayout: ParentComponent = (props) => {
                   </PublicShell>
                 }
               >
-                <AppShell fullWidth={isFullWidth()}>{props.children}</AppShell>
+                <Show
+                  when={isSession()}
+                  fallback={
+                    <AppShell fullWidth={isFullWidth()}>
+                      {props.children}
+                    </AppShell>
+                  }
+                >
+                  <div class="bg-background min-h-dvh">{props.children}</div>
+                </Show>
               </Show>
             }
           >

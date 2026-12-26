@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 
 import { CatalogCard } from "~/components/catalog-card";
 import {
@@ -11,30 +11,11 @@ import { PaginatedList } from "~/components/pagination";
 import { buttonVariants } from "~/components/ui/button";
 import { useAuth } from "~/lib/auth";
 import { CATALOG, type CatalogItem } from "~/lib/catalog";
+import { fetchSessions, type SessionSummary } from "~/lib/content";
 import { profilePreferences } from "~/lib/profile-preferences";
+import { relativeTime } from "~/lib/time";
 import { tagKey } from "~/lib/tag-format";
 import { LandingPage } from "~/pages/landing";
-
-const SESSIONS = [
-  {
-    id: "s-1",
-    bot: "Lyra Starweaver",
-    preview: "The star chart flickered, and she traced a line you were sure wasn't there yesterday.",
-    time: "12 min ago",
-  },
-  {
-    id: "s-2",
-    bot: "Captain Vex",
-    preview: "\"Okay, new plan. We don't run. We walk very quickly toward the explosion.\"",
-    time: "2 hours ago",
-  },
-  {
-    id: "s-3",
-    bot: "Professor Fern",
-    preview: "The orchid hummed when she watered it. She pretended not to notice you noticing.",
-    time: "Yesterday",
-  },
-];
 
 const FEED_OPTIONS = [
   { id: "trending", label: "Trending" },
@@ -59,9 +40,25 @@ function popularity(item: CatalogItem): number {
 
 /** The signed-in feed. Shared by `/` (when authenticated) and `/home`. */
 export function HomeContent() {
+  const auth = useAuth();
   const [feed, setFeed] = createSignal<FeedOption>("trending");
   const [direction, setDirection] = createSignal<SortDirection>("desc");
   const [page, setPage] = createSignal(1);
+  const [recentSessions, setRecentSessions] = createSignal<SessionSummary[]>([]);
+  let sessionsSeq = 0;
+
+  createEffect(
+    () => auth.isAuthenticated(),
+    (authenticated) => {
+      if (!authenticated) return;
+      const seq = ++sessionsSeq;
+      void fetchSessions()
+        .then((sessions) => {
+          if (seq === sessionsSeq) setRecentSessions(sessions.slice(0, 3));
+        })
+        .catch(() => undefined);
+    },
+  );
 
   const selectFeed = (option: FeedOption) => {
     setFeed(option);
@@ -105,30 +102,41 @@ export function HomeContent() {
           </a>
         </SectionLabel>
         <div class="space-y-2">
-          <For each={SESSIONS.slice(0, 3)}>
-            {(session) => (
-              <a
-                href="/my_sessions"
-                class="hover:bg-muted/50 group flex items-center gap-3 rounded-lg border p-3 transition-colors"
-              >
-                <span class="bg-muted text-muted-foreground grid size-9 shrink-0 place-items-center rounded-lg">
-                  <MessageIcon class="size-4" />
-                </span>
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-2">
-                    <p class="truncate text-sm font-medium">{session.bot}</p>
-                    <span class="text-muted-foreground text-xs whitespace-nowrap">
-                      {session.time}
-                    </span>
+          <Show
+            when={recentSessions().length > 0}
+            fallback={
+              <p class="text-muted-foreground rounded-lg border p-3 text-sm">
+                No sessions yet. Open a bot and start chatting to see it here.
+              </p>
+            }
+          >
+            <For each={recentSessions()}>
+              {(session) => (
+                <a
+                  href={`/sessions/${encodeURIComponent(session.id)}`}
+                  class="hover:bg-muted/50 group flex items-center gap-3 rounded-lg border p-3 transition-colors"
+                >
+                  <span class="bg-muted text-muted-foreground grid size-9 shrink-0 place-items-center rounded-lg">
+                    <MessageIcon class="size-4" />
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-2">
+                      <p class="truncate text-sm font-medium">
+                        {session.bot.name}
+                      </p>
+                      <span class="text-muted-foreground text-xs whitespace-nowrap">
+                        {relativeTime(session.updatedAt)}
+                      </span>
+                    </div>
+                    <p class="text-muted-foreground truncate text-sm">
+                      {session.lastMessage || "No messages yet."}
+                    </p>
                   </div>
-                  <p class="text-muted-foreground truncate text-sm">
-                    {session.preview}
-                  </p>
-                </div>
-                <ArrowRightIcon class="text-muted-foreground size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
-              </a>
-            )}
-          </For>
+                  <ArrowRightIcon class="text-muted-foreground size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                </a>
+              )}
+            </For>
+          </Show>
         </div>
       </section>
 

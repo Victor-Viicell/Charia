@@ -6,6 +6,7 @@ import { formatTag } from "../src/lib/tag-format.js";
 import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
 import { lorebooks, user, type LorebookRow } from "./db/schema.js";
+import { engagementSummaries, type EngagementCounts } from "./engagement.js";
 import { json, readJson } from "./http.js";
 import { countTokens } from "./tokens.js";
 import { utapi } from "./uploadthing.js";
@@ -25,6 +26,9 @@ type LorebookSummary = {
   entryCount: number;
   createdAt: number;
   totalTokens: number;
+  likes: number;
+  dislikes: number;
+  favorites: number;
 };
 
 function slugify(value: string): string {
@@ -63,6 +67,7 @@ async function toSummary(
   row: LorebookRow,
   ownerName: string | null,
   ownerUsername: string | null,
+  engagement: EngagementCounts = { likes: 0, dislikes: 0, favorites: 0 },
 ): Promise<LorebookSummary> {
   const entries = row.entries ?? [];
   const entryTokens = await Promise.all(
@@ -86,6 +91,9 @@ async function toSummary(
     entryCount: entries.length,
     createdAt: row.createdAt.getTime(),
     totalTokens,
+    likes: engagement.likes,
+    dislikes: engagement.dislikes,
+    favorites: engagement.favorites,
   };
 }
 
@@ -124,10 +132,19 @@ export async function listLorebooks(request: Request): Promise<Response> {
     .orderBy(desc(lorebooks.createdAt))
     .limit(100);
 
+  const engagement = await engagementSummaries(
+    "lorebook",
+    rows.map((row) => row.book.slug),
+  );
   return json({
     lorebooks: await Promise.all(
       rows.map((row) =>
-        toSummary(row.book, row.ownerName, row.ownerUsername),
+        toSummary(
+          row.book,
+          row.ownerName,
+          row.ownerUsername,
+          engagement.get(row.book.slug),
+        ),
       ),
     ),
   });

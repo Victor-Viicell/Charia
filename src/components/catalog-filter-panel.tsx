@@ -58,28 +58,32 @@ export function CatalogFilterPanel(props: CatalogFilterPanelProps) {
 
       <Show when={props.children}>{props.children}</Show>
 
-      <form onSubmit={submit} role="search">
-        <SearchField
-          id={`${props.idPrefix}-search`}
-          value={filters.searchText()}
-          onValueChange={(value) =>
-            filters.setParam({ search: value || undefined })
-          }
-          label="Search"
-          placeholder={props.placeholder}
-          ariaLabel={props.ariaLabel}
-        />
-      </form>
+      <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <form onSubmit={submit} role="search" class="min-w-0 flex-1">
+          <SearchField
+            id={`${props.idPrefix}-search`}
+            value={filters.searchText()}
+            onValueChange={(value) =>
+              filters.setParam({ search: value || undefined })
+            }
+            label="Search"
+            placeholder={props.placeholder}
+            ariaLabel={props.ariaLabel}
+          />
+        </form>
 
-      <Show when={showSort()}>
-        <SortSelect
-          options={SORT_OPTIONS}
-          value={filters.sort()}
-          onChange={(id) => filters.selectSort(id as SortId)}
-          direction={filters.direction()}
-          onDirectionChange={filters.setDirection}
-        />
-      </Show>
+        <Show when={showSort()}>
+          <div class="w-full sm:w-auto sm:shrink-0">
+            <SortSelect
+              options={SORT_OPTIONS}
+              value={filters.sort()}
+              onChange={(id) => filters.selectSort(id as SortId)}
+              direction={filters.direction()}
+              onDirectionChange={filters.setDirection}
+            />
+          </div>
+        </Show>
+      </div>
 
       <Show when={showContentFilters()}>
         <TagField

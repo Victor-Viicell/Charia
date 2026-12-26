@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   index,
   integer,
+  primaryKey,
   sqliteTable,
   text,
   uniqueIndex,
@@ -72,6 +73,8 @@ export const bots = sqliteTable(
     avatarUrl: text("avatar_url"),
     /** UploadThing file key, kept so the file can be cleaned up later. */
     avatarKey: text("avatar_key"),
+    /** Optional lorebook this bot draws world knowledge from. */
+    lorebookId: text("lorebook_id"),
     tags: text("tags", { mode: "json" })
       .$type<string[]>()
       .notNull()
@@ -269,3 +272,221 @@ export const reports = sqliteTable(
 );
 
 export type ReportRow = typeof reports.$inferSelect;
+
+/** A user's like (+1) or dislike (-1) on a bot or lorebook. */
+export const reactions = sqliteTable(
+  "reactions",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** "bot" or "lorebook". */
+    targetType: text("target_type").notNull(),
+    targetId: text("target_id").notNull(),
+    /** +1 like, -1 dislike. */
+    value: integer("value").notNull(),
+    createdAt: timestamp("created_at"),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.userId, table.targetType, table.targetId],
+    }),
+    index("reactions_target_idx").on(table.targetType, table.targetId),
+  ],
+);
+
+export type ReactionRow = typeof reactions.$inferSelect;
+
+/** A user's saved bot or lorebook. */
+export const favorites = sqliteTable(
+  "favorites",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    targetType: text("target_type").notNull(),
+    targetId: text("target_id").notNull(),
+    createdAt: timestamp("created_at"),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.userId, table.targetType, table.targetId],
+    }),
+    index("favorites_target_idx").on(table.targetType, table.targetId),
+  ],
+);
+
+export type FavoriteRow = typeof favorites.$inferSelect;
+
+/** One user following another. */
+export const follows = sqliteTable(
+  "follows",
+  {
+    followerId: text("follower_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    followingId: text("following_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.followerId, table.followingId] }),
+    index("follows_following_idx").on(table.followingId),
+  ],
+);
+
+export type FollowRow = typeof follows.$inferSelect;
+
+/** One user blocking another. */
+export const blocks = sqliteTable(
+  "blocks",
+  {
+    blockerId: text("blocker_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    blockedId: text("blocked_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.blockerId, table.blockedId] }),
+    index("blocks_blocked_idx").on(table.blockedId),
+  ],
+);
+export type BlockRow = typeof blocks.$inferSelect;
+
+/** In-app notification for a user. */
+export const notifications = sqliteTable("notifications", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  actorId: text("actor_id").references(() => user.id, {
+    onDelete: "set null",
+  }),
+  type: text("type").notNull(),
+  targetType: text("target_type").notNull(),
+  targetId: text("target_id").notNull().default(""),
+  targetName: text("target_name").notNull().default(""),
+  commentId: text("comment_id"),
+  preview: text("preview").notNull().default(""),
+  createdAt: timestamp("created_at"),
+  readAt: integer("read_at", { mode: "timestamp_ms" }),
+}, (table) => [
+  index("notifications_user_idx").on(table.userId, table.createdAt),
+]);
+
+export type NotificationRow = typeof notifications.$inferSelect;
+
+/** Who wrote a chat message. */
+export type ChatMessageRole = "user" | "assistant" | "system";
+
+/**
+ * A frozen copy of a bot taken when a session starts. A session reads from
+ * this instead of the live row, so edits to the bot never leak into an
+ * existing conversation until the user refreshes the snapshot.
+ */
+export interface BotSnapshot {
+  id: string;
+  slug: string;
+  name: string;
+  tagline: string;
+  inChatName: string;
+  avatarUrl: string | null;
+  description: string;
+  scenario: string;
+  greetings: GreetingsByLanguage;
+  behavior: BehaviorRow;
+  customInstruction: string;
+  systemPrompt: string;
+  languages: string[];
+  tags: string[];
+  nsfw: boolean;
+  createdAt: number;
+  updatedAt: number;
+  /** When this snapshot was captured. */
+  capturedAt: number;
+}
+
+/** A frozen copy of the lorebook the bot uses, stored on the session. */
+export interface LorebookSnapshot {
+  id: string;
+  slug: string;
+  name: string;
+  summary: string;
+  avatarUrl: string | null;
+  languages: string[];
+  entries: LorebookEntryRow[];
+  scanDepth: number;
+  tokenBudget: number;
+  recursive: boolean;
+  createdAt: number;
+  updatedAt: number;
+  /** When this snapshot was captured. */
+  capturedAt: number;
+}
+
+/**
+ * Per-session definition overrides. Only fields the reader has changed away
+ * from the bot snapshot are stored; clearing the overrides restores the
+ * snapshot's original definitions.
+ */
+export interface BotDefinitionOverrides {
+  inChatName?: string;
+  description?: string;
+  scenario?: string;
+  behavior?: BehaviorRow;
+  customInstruction?: string;
+}
+
+/** One conversation between a user and a bot. Reused when a bot is opened again. */
+export const chatSessions = sqliteTable(
+  "chat_sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    botId: text("bot_id")
+      .notNull()
+      .references(() => bots.id, { onDelete: "cascade" }),
+    /** Frozen bot/lorebook state for this session. */
+    botSnapshot: text("bot_snapshot", { mode: "json" }).$type<BotSnapshot | null>(),
+    lorebookSnapshot: text("lorebook_snapshot", { mode: "json" }).$type<LorebookSnapshot | null>(),
+    /** Session-local definition overrides layered over the snapshot. */
+    botOverrides: text("bot_overrides", { mode: "json" }).$type<BotDefinitionOverrides | null>(),
+    archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
+    createdAt: timestamp("created_at"),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .$onUpdate(() => /* @__PURE__ */ new Date())
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("chat_sessions_user_bot_idx").on(table.userId, table.botId),
+    index("chat_sessions_user_idx").on(table.userId, table.updatedAt),
+    index("chat_sessions_bot_idx").on(table.botId),
+  ],
+);
+
+export type ChatSessionRow = typeof chatSessions.$inferSelect;
+
+/** One message inside a chat session. */
+export const chatMessages = sqliteTable(
+  "chat_messages",
+  {
+    id: text("id").primaryKey(),
+    sessionId: text("session_id")
+      .notNull()
+      .references(() => chatSessions.id, { onDelete: "cascade" }),
+    role: text("role").$type<ChatMessageRole>().notNull(),
+    content: text("content").notNull(),
+    createdAt: timestamp("created_at"),
+  },
+  (table) => [
+    index("chat_messages_session_idx").on(table.sessionId, table.createdAt),
+  ],
+);
+
+export type ChatMessageRow = typeof chatMessages.$inferSelect;

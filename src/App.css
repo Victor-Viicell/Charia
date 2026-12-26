@@ -173,6 +173,14 @@
   --sidebar-accent-foreground: var(--ctp-text);
   --sidebar-border: var(--ctp-surface1);
   --sidebar-ring: var(--ctp-mauve);
+
+  /* Slim, theme-aware scrollbars (see the scrollbar block at the end). */
+  --scrollbar-size: 6px;
+  --scrollbar-thumb: var(--border);
+  --scrollbar-thumb: color-mix(in oklab, var(--foreground) 20%, transparent);
+  --scrollbar-thumb-hover: var(--muted-foreground);
+  --scrollbar-thumb-hover: color-mix(in oklab, var(--foreground) 36%, transparent);
+  --scrollbar-track: transparent;
 }
 
 /* Expose the raw palette as Tailwind colors (bg-ctp-mauve, text-ctp-base, ...). */
@@ -203,4 +211,71 @@
   --color-ctp-base: var(--ctp-base);
   --color-ctp-mantle: var(--ctp-mantle);
   --color-ctp-crust: var(--ctp-crust);
+}
+
+/* ==========================================================================
+ * Scrollbars
+ *
+ * Every scroll container gets the same slim pill thumb: 6px on desktop, 4px
+ * on touch devices, transparent track, and a slightly stronger thumb on
+ * hover. Base-layer rules so `no-scrollbar` and other utilities can still
+ * opt out.
+ * ========================================================================== */
+
+@media (pointer: coarse) {
+  :root[data-theme] {
+    --scrollbar-size: 4px;
+    --scrollbar-thumb-hover: var(--scrollbar-thumb);
+  }
+}
+
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  *::-webkit-scrollbar {
+    width: var(--scrollbar-size);
+    height: var(--scrollbar-size);
+  }
+
+  *::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border-radius: 9999px;
+    border: 1px solid transparent;
+    background-clip: padding-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover,
+  *::-webkit-scrollbar-thumb:active {
+    background-color: var(--scrollbar-thumb-hover);
+  }
+
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+/* Keep the shared `.scrollbar-thin` utility in step with the global bar. */
+.scrollbar-thin {
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+.scrollbar-thin::-webkit-scrollbar {
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 9999px;
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
 }

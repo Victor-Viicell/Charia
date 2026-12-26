@@ -29,9 +29,14 @@ import {
 } from "~/lib/catalog";
 import {
   fetchBots,
+  fetchFollows,
   fetchLorebooks,
+  fetchUser,
+  setFollow as setFollowApi,
   type BotSummary,
+  type FollowsResponse,
   type LorebookSummary,
+  type PublicUser,
 } from "~/lib/content";
 import { profilePreferences } from "~/lib/profile-preferences";
 import { cn } from "~/lib/utils";
@@ -85,15 +90,44 @@ export function UserDetailPage() {
   };
 
   const fixture = createMemo(() => findCatalogItem("users", handle()));
-  const exists = () => isSelf() || Boolean(fixture());
+  const [profile, setProfile] = createSignal<PublicUser | null>(null);
+  const [profileLoading, setProfileLoading] = createSignal(true);
+  const exists = () => isSelf() || Boolean(profile()) || Boolean(fixture());
+  let profileSeq = 0;
+
+  createEffect(
+    () => handleKey(),
+    (key) => {
+      const seq = ++profileSeq;
+      setProfile(null);
+      setProfileLoading(true);
+      if (!key) {
+        setProfileLoading(false);
+        return;
+      }
+      void fetchUser(key)
+        .then((user) => {
+          if (seq === profileSeq) setProfile(user);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (seq === profileSeq) setProfileLoading(false);
+        });
+    },
+  );
 
   const displayName = () => {
     if (isSelf()) return auth.user()?.displayName || handle();
-    return fixture()?.title ?? handle();
+    return profile()?.displayName ?? fixture()?.title ?? handle();
   };
-  const username = () => (isSelf() ? (auth.user()?.username ?? handle()) : handle());
-  const avatarUrl = () =>
-    isSelf() ? (auth.user()?.avatarUrl ?? null) : null;
+  const username = () =>
+    isSelf()
+      ? (auth.user()?.username ?? handle())
+      : (profile()?.username ?? handle());
+  const avatarUrl = () => {
+    if (isSelf()) return auth.user()?.avatarUrl ?? null;
+    return profile()?.avatarUrl ?? null;
+  };
   const bio = () => {
     if (isSelf()) {
       return profilePreferences().bio || "This is your public profile.";
@@ -101,10 +135,9 @@ export function UserDetailPage() {
     return fixture()?.description ?? "";
   };
   const joinedLabel = () => {
-    if (!isSelf()) return "";
-    const joinedAt = auth.user()?.joinedAt;
-    if (!joinedAt) return "";
-    const date = new Date(joinedAt);
+    const raw = isSelf() ? auth.user()?.joinedAt : profile()?.createdAt;
+    if (!raw) return "";
+    const date = new Date(raw);
     if (Number.isNaN(date.getTime())) return "";
     return date.toLocaleDateString(undefined, {
       month: "short",
@@ -122,13 +155,47 @@ export function UserDetailPage() {
   const [following, setFollowing] = createSignal(false);
   const [blocked, setBlocked] = createSignal(false);
   const [reportOpen, setReportOpen] = createSignal(false);
+  const [followsData, setFollowsData] = createSignal<FollowsResponse | null>(
+    null,
+  );
+  let followsSeq = 0;
+
+  const loadFollows = async (key: string) => {
+    const seq = ++followsSeq;
+    try {
+      const data = await fetchFollows(key);
+      if (seq !== followsSeq) return;
+      setFollowsData(data);
+      setFollowing(data.isFollowing);
+    } catch {
+      if (seq === followsSeq) setFollowsData(null);
+    }
+  };
+
+  createEffect(
+    () => handleKey(),
+    (key) => {
+      if (key) void loadFollows(key);
+    },
+  );
+
+  const publicUserToItem = (user: PublicUser): CatalogItem => ({
+    id: user.username,
+    title: user.displayName,
+    description: "",
+    byline: `@${user.username}`,
+    tags: [],
+    languages: [],
+    meta: "",
+    avatarUrl: user.avatarUrl,
+  });
 
   const directory = () =>
     getCatalog("users").filter(
       (user) => user.id.toLowerCase() !== handleKey(),
     );
-  const peopleFollowers = () => directory().slice(0, 3);
-  const peopleFollowing = () => directory().slice(1, 4);
+  const fallbackFollowers = () => directory().slice(0, 3);
+  const fallbackFollowing = () => directory().slice(1, 4);
   const viewerCard = (): CatalogItem | null => {
     if (!following()) return null;
     const user = auth.user();
@@ -146,11 +213,32 @@ export function UserDetailPage() {
     };
   };
   const followerItems = () => {
+    const data = followsData();
+    if (data) return data.followers.map(publicUserToItem);
     const viewer = viewerCard();
-    return viewer ? [viewer, ...peopleFollowers()] : peopleFollowers();
+    return viewer ? [viewer, ...fallbackFollowers()] : fallbackFollowers();
   };
-  const followerCount = () => followerItems().length;
-  const followingCount = () => peopleFollowing().length;
+  const peopleFollowing = () => {
+    const data = followsData();
+    return data ? data.following.map(publicUserToItem) : fallbackFollowing();
+  };
+  const followerCount = () =>
+    followsData()?.followerCount ?? followerItems().length;
+  const followingCount = () =>
+    followsData()?.followingCount ?? peopleFollowing().length;
+
+  const toggleFollow = () => {
+    if (isSelf()) return;
+    const next = !following();
+    if (!profile()) {
+      setFollowing(next);
+      return;
+    }
+    setFollowing(next);
+    void setFollowApi(username(), next)
+      .then(() => loadFollows(handleKey()))
+      .catch(() => setFollowing(!next));
+  };
 
   const [botList, setBotList] = createSignal<BotSummary[]>([]);
   const [lorebookList, setLorebookList] = createSignal<LorebookSummary[]>([]);
@@ -219,7 +307,12 @@ export function UserDetailPage() {
       createdAt: Number(bot.createdAt),
       nsfw: bot.nsfw,
       meta: sinceLabel(Number(bot.createdAt)),
-      stats: { totalTokens: bot.totalTokens ?? 0 },
+      stats: {
+        totalTokens: bot.totalTokens ?? 0,
+        likes: bot.likes ?? 0,
+        dislikes: bot.dislikes ?? 0,
+        favorites: bot.favorites ?? 0,
+      },
     })),
   );
 
@@ -238,6 +331,9 @@ export function UserDetailPage() {
       stats: {
         totalTokens: book.totalTokens ?? 0,
         entries: book.entryCount,
+        likes: book.likes ?? 0,
+        dislikes: book.dislikes ?? 0,
+        favorites: book.favorites ?? 0,
       },
     })),
   );
@@ -305,7 +401,7 @@ export function UserDetailPage() {
 
   return (
     <Show
-      when={exists() || !auth.isLoading()}
+      when={exists() || (!auth.isLoading() && !profileLoading())}
       fallback={<p class="text-muted-foreground py-12 text-center text-sm">Loading…</p>}
     >
       <Show
@@ -357,7 +453,7 @@ export function UserDetailPage() {
                   variant={following() ? "secondary" : "default"}
                   class="w-full"
                   aria-pressed={following() ? "true" : "false"}
-                  onClick={() => setFollowing((value) => !value)}
+                  onClick={toggleFollow}
                 >
                   <UserPlusIcon class="size-4" />
                   {following() ? "Following" : "Follow"}
@@ -481,28 +577,34 @@ export function UserDetailPage() {
                 </span>
               </SectionLabel>
 
-              <SearchField
-                id="user-profile-search"
-                value={search()}
-                onValueChange={setSearch}
-                ariaLabel={`Search ${username()}'s ${tab()}`}
-                placeholder="Search…"
-              />
+              <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div class="min-w-0 flex-1">
+                  <SearchField
+                    id="user-profile-search"
+                    value={search()}
+                    onValueChange={setSearch}
+                    ariaLabel={`Search ${username()}'s ${tab()}`}
+                    placeholder="Search…"
+                  />
+                </div>
 
-              <Show when={!isPeopleTab()}>
-                <SortSelect
-                  options={SORT_ITEMS}
-                  value={sort()}
-                  onChange={(id) => {
-                    if (id === "latest" || id === "alphabetical") {
-                      setSort(id);
-                      setDirection(id === "alphabetical" ? "asc" : "desc");
-                    }
-                  }}
-                  direction={direction()}
-                  onDirectionChange={setDirection}
-                />
-              </Show>
+                <Show when={!isPeopleTab()}>
+                  <div class="w-full sm:w-auto sm:shrink-0">
+                    <SortSelect
+                      options={SORT_ITEMS}
+                      value={sort()}
+                      onChange={(id) => {
+                        if (id === "latest" || id === "alphabetical") {
+                          setSort(id);
+                          setDirection(id === "alphabetical" ? "asc" : "desc");
+                        }
+                      }}
+                      direction={direction()}
+                      onDirectionChange={setDirection}
+                    />
+                  </div>
+                </Show>
+              </div>
 
               <Show when={!isPeopleTab()}>
                 <TagField

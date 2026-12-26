@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -10,7 +10,8 @@ import { botFormSchema } from "../src/lib/schemas.js";
 import { formatTag } from "../src/lib/tag-format.js";
 import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
-import { bots, user, type BotRow } from "./db/schema.js";
+import { bots, chatMessages, chatSessions, user, type BotRow } from "./db/schema.js";
+import { engagementSummaries, type EngagementCounts } from "./engagement.js";
 import { json, readJson } from "./http.js";
 import { countTokens } from "./tokens.js";
 import { utapi } from "./uploadthing.js";
@@ -30,7 +31,55 @@ type BotSummary = {
   ownerUsername: string | null;
   createdAt: number;
   totalTokens: number;
+  likes: number;
+  dislikes: number;
+  favorites: number;
+  sessions: number;
+  messagesReceived: number;
 };
+
+interface BotSessionStats {
+  sessions: number;
+  messagesReceived: number;
+}
+
+/** How many sessions a bot has and how many messages users sent it. */
+async function sessionStats(
+  botIds: string[],
+): Promise<Map<string, BotSessionStats>> {
+  const result = new Map<string, BotSessionStats>();
+  if (botIds.length === 0) return result;
+
+  const ensure = (botId: string) => {
+    let entry = result.get(botId);
+    if (!entry) {
+      entry = { sessions: 0, messagesReceived: 0 };
+      result.set(botId, entry);
+    }
+    return entry;
+  };
+
+  const [sessionRows, messageRows] = await Promise.all([
+    db
+      .select({ botId: chatSessions.botId })
+      .from(chatSessions)
+      .where(inArray(chatSessions.botId, botIds)),
+    db
+      .select({ botId: chatSessions.botId })
+      .from(chatMessages)
+      .innerJoin(chatSessions, eq(chatMessages.sessionId, chatSessions.id))
+      .where(
+        and(
+          inArray(chatSessions.botId, botIds),
+          eq(chatMessages.role, "user"),
+        ),
+      ),
+  ]);
+
+  for (const row of sessionRows) ensure(row.botId).sessions += 1;
+  for (const row of messageRows) ensure(row.botId).messagesReceived += 1;
+  return result;
+}
 
 /** URL-safe slug, falling back to `untitled` for empty input. */
 function slugify(value: string): string {
@@ -100,6 +149,8 @@ async function toSummary(
   row: BotRow,
   ownerName: string | null,
   ownerUsername: string | null,
+  engagement: EngagementCounts = { likes: 0, dislikes: 0, favorites: 0 },
+  stats: BotSessionStats = { sessions: 0, messagesReceived: 0 },
 ): Promise<BotSummary> {
   return {
     id: row.id,
@@ -118,6 +169,11 @@ async function toSummary(
     ownerUsername: row.anonymous ? null : ownerUsername,
     createdAt: row.createdAt.getTime(),
     totalTokens: await botTotalTokens(row),
+    likes: engagement.likes,
+    dislikes: engagement.dislikes,
+    favorites: engagement.favorites,
+    sessions: stats.sessions,
+    messagesReceived: stats.messagesReceived,
   };
 }
 
@@ -153,10 +209,23 @@ export async function listBots(request: Request): Promise<Response> {
     .orderBy(desc(bots.createdAt))
     .limit(100);
 
+  const [engagement, stats] = await Promise.all([
+    engagementSummaries(
+      "bot",
+      rows.map((row) => row.bot.slug),
+    ),
+    sessionStats(rows.map((row) => row.bot.id)),
+  ]);
   return json({
     bots: await Promise.all(
       rows.map((row) =>
-        toSummary(row.bot, row.ownerName, row.ownerUsername),
+        toSummary(
+          row.bot,
+          row.ownerName,
+          row.ownerUsername,
+          engagement.get(row.bot.slug),
+          stats.get(row.bot.id),
+        ),
       ),
     ),
   });

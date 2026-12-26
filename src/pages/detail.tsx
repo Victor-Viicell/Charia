@@ -1,4 +1,4 @@
-import { useParams } from "@solidjs/router";
+import { useNavigate, useParams } from "@solidjs/router";
 import { For, Loading, Show, createEffect, createMemo, createSignal } from "solid-js";
 import { type JSX } from "@solidjs/web";
 
@@ -45,6 +45,7 @@ import {
 import {
   fetchBot,
   fetchLorebook,
+  openSession,
   type BotRecord,
   type LorebookRecord,
 } from "~/lib/content";
@@ -895,6 +896,25 @@ async function loadRelated(
 
 export function BotDetailPage() {
   const params = useParams();
+  const navigate = useNavigate();
+  const auth = useAuth();
+  const [opening, setOpening] = createSignal(false);
+
+  const startChat = async (slug: string) => {
+    if (opening()) return;
+    if (!auth.isAuthenticated()) {
+      navigate("/login");
+      return;
+    }
+    setOpening(true);
+    try {
+      const { session } = await openSession(slug);
+      navigate(`/sessions/${encodeURIComponent(session.id)}`);
+    } catch {
+      setOpening(false);
+    }
+  };
+
   const data = createMemo(async () => {
     const slug = params.bot_id ?? "";
     const relatedPromise = loadRelated("bots", slug);
@@ -960,8 +980,9 @@ export function BotDetailPage() {
               ownerUsername={view().bot.ownerUsername}
               createdAt={view().bot.createdAt}
               updatedAt={view().bot.updatedAt}
-              actionHref="/my_sessions"
               actionLabel={`Chat with ${view().bot.title}`}
+              onAction={() => startChat(view().bot.slug)}
+              actionBusy={opening()}
               onDownload={view().onDownload}
               definitions={<DefinitionList blocks={blocks()} />}
               totalTokens={totals().totalTokens}

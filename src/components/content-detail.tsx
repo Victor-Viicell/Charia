@@ -30,6 +30,11 @@ import {
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
 import type { CatalogItem } from "~/lib/catalog";
+import {
+  fetchEngagement,
+  updateEngagement,
+  type EngagementTargetType,
+} from "~/lib/content";
 import { cn } from "~/lib/utils";
 
 export interface DefinitionBlock {
@@ -95,8 +100,11 @@ export interface ContentDetailProps {
   ownerUsername: string | null;
   createdAt: number | null;
   updatedAt: number | null;
-  actionHref: string;
+  actionHref?: string;
   actionLabel: string;
+  /** When provided, the primary action runs this instead of navigating. */
+  onAction?: () => void | Promise<void>;
+  actionBusy?: boolean;
   onDownload?: () => void;
   definitions: JSX.Element;
   totalTokens: number;
@@ -225,6 +233,40 @@ export function ContentDetail(props: ContentDetailProps) {
     }
   };
 
+  const targetType = (): EngagementTargetType =>
+    props.kind === "bots" ? "bot" : "lorebook";
+  let engagementSeq = 0;
+
+  createEffect(
+    () => [targetType(), props.contentId] as const,
+    ([type, id]) => {
+      const seq = ++engagementSeq;
+      if (!id) return;
+      void fetchEngagement(type, id)
+        .then((summary) => {
+          if (seq !== engagementSeq) return;
+          setLiked(summary.myVote === 1);
+          setDisliked(summary.myVote === -1);
+          setFavorited(summary.myFavorite);
+        })
+        .catch(() => undefined);
+    },
+  );
+
+  const sendEngagement = (patch: { vote?: -1 | 0 | 1; favorite?: boolean }) => {
+    void updateEngagement({
+      targetType: targetType(),
+      targetId: props.contentId,
+      ...patch,
+    })
+      .then((summary) => {
+        setLiked(summary.myVote === 1);
+        setDisliked(summary.myVote === -1);
+        setFavorited(summary.myFavorite);
+      })
+      .catch(() => undefined);
+  };
+
   const actions = (): BottomAction[] => [
     {
       key: "like",
@@ -234,9 +276,10 @@ export function ContentDetail(props: ContentDetailProps) {
       ),
       variant: liked() ? "secondary" : "outline",
       onClick: () => {
-        const next = !liked();
-        setLiked(next);
-        if (next) setDisliked(false);
+        const nextVote = liked() ? 0 : 1;
+        setLiked(nextVote === 1);
+        if (nextVote === 1) setDisliked(false);
+        sendEngagement({ vote: nextVote });
       },
     },
     {
@@ -247,9 +290,10 @@ export function ContentDetail(props: ContentDetailProps) {
       ),
       variant: disliked() ? "secondary" : "outline",
       onClick: () => {
-        const next = !disliked();
-        setDisliked(next);
-        if (next) setLiked(false);
+        const nextVote = disliked() ? 0 : -1;
+        setDisliked(nextVote === -1);
+        if (nextVote === -1) setLiked(false);
+        sendEngagement({ vote: nextVote });
       },
     },
     {
@@ -259,7 +303,11 @@ export function ContentDetail(props: ContentDetailProps) {
         <HeartIcon class={cn("size-4", favorited() && "fill-current")} />
       ),
       variant: favorited() ? "secondary" : "outline",
-      onClick: () => setFavorited((value) => !value),
+      onClick: () => {
+        const next = !favorited();
+        setFavorited(next);
+        sendEngagement({ favorite: next });
+      },
     },
     {
       key: "share",
@@ -343,6 +391,15 @@ export function ContentDetail(props: ContentDetailProps) {
       ? `/users/${encodeURIComponent(props.ownerUsername)}`
       : undefined;
 
+  const actionIcon = () => (
+    <Show
+      when={props.kind === "bots"}
+      fallback={<SparklesIcon class="size-4" />}
+    >
+      <MessageIcon class="size-4" />
+    </Show>
+  );
+
   return (
     <div class="w-full space-y-8">
       <header class="grid grid-cols-1 items-start gap-5 md:grid-cols-[minmax(0,clamp(180px,26vw,480px))_minmax(0,1fr)]">
@@ -388,15 +445,24 @@ export function ContentDetail(props: ContentDetailProps) {
             </div>
           </div>
 
-          <a href={props.actionHref} class={cn(buttonVariants(), "w-full")}>
-            <Show
-              when={props.kind === "bots"}
-              fallback={<SparklesIcon class="size-4" />}
+          <Show
+            when={props.onAction}
+            fallback={
+              <a href={props.actionHref} class={cn(buttonVariants(), "w-full")}>
+                {actionIcon()}
+                {props.actionLabel}
+              </a>
+            }
+          >
+            <Button
+              class="w-full"
+              disabled={props.actionBusy}
+              onClick={() => void props.onAction?.()}
             >
-              <MessageIcon class="size-4" />
-            </Show>
-            {props.actionLabel}
-          </a>
+              {actionIcon()}
+              {props.actionBusy ? "Opening…" : props.actionLabel}
+            </Button>
+          </Show>
 
           <div class="flex gap-2">
             <Show when={props.onDownload}>

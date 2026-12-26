@@ -134,6 +134,21 @@ async function dispatch(request: Request): Promise<Response> {
     return createReport(req);
   }
 
+  if (path === "/api/engagement") {
+    const { getEngagement, updateEngagement } = await import(
+      "./engagement.js"
+    );
+    if (req.method === "GET") return getEngagement(req);
+    if (req.method === "POST") return updateEngagement(req);
+    return methodNotAllowed();
+  }
+
+  if (path === "/api/favorites") {
+    if (req.method !== "GET") return methodNotAllowed();
+    const { listFavorites } = await import("./engagement.js");
+    return listFavorites(req);
+  }
+
   if (path === "/api/comments") {
     const { createComment, listComments } = await import("./comments.js");
     if (req.method === "GET") return listComments(req);
@@ -165,6 +180,112 @@ async function dispatch(request: Request): Promise<Response> {
     if (req.method !== "GET") return methodNotAllowed();
     const { listTags } = await import("./tags.js");
     return listTags();
+  }
+
+  if (path === "/api/users") {
+    if (req.method !== "GET") return methodNotAllowed();
+    const { listUsers } = await import("./users.js");
+    return listUsers();
+  }
+
+  if (path.startsWith("/api/users/")) {
+    if (req.method !== "GET") return methodNotAllowed();
+    const username = decodeURIComponent(path.slice("/api/users/".length));
+    if (!username) return json({ error: "Missing username." }, 400);
+    const { getUser } = await import("./users.js");
+    return getUser(req, username);
+  }
+
+  if (path === "/api/follows") {
+    const { getFollows, setFollow } = await import("./follows.js");
+    if (req.method === "GET") return getFollows(req);
+    if (req.method === "POST") return setFollow(req);
+    return methodNotAllowed();
+  }
+
+  if (path === "/api/notifications") {
+    if (req.method !== "GET") return methodNotAllowed();
+    const { listNotifications } = await import("./notifications.js");
+    return listNotifications(req);
+  }
+
+  if (path === "/api/notifications/unread-count") {
+    if (req.method !== "GET") return methodNotAllowed();
+    const { unreadNotificationCount } = await import("./notifications.js");
+    return unreadNotificationCount(req);
+  }
+
+  if (path === "/api/notifications/read-all") {
+    if (req.method !== "POST") return methodNotAllowed();
+    const { markAllNotificationsRead } = await import("./notifications.js");
+    return markAllNotificationsRead(req);
+  }
+
+  if (path.startsWith("/api/notifications/")) {
+    const rest = path.slice("/api/notifications/".length);
+    const [rawId, action] = rest.split("/");
+    const id = decodeURIComponent(rawId ?? "");
+    if (!id) return json({ error: "Missing notification id." }, 400);
+    if (action === "read") {
+      if (req.method !== "POST") return methodNotAllowed();
+      const { markNotificationRead } = await import("./notifications.js");
+      return markNotificationRead(req, id);
+    }
+    if (!action) {
+      if (req.method !== "DELETE") return methodNotAllowed();
+      const { deleteNotification } = await import("./notifications.js");
+      return deleteNotification(req, id);
+    }
+    return json({ error: "Not found" }, 404);
+  }
+
+  if (path === "/api/blocks") {
+    const { listBlocks, setBlock } = await import("./blocks.js");
+    if (req.method === "GET") return listBlocks(req);
+    if (req.method === "POST") return setBlock(req);
+    return methodNotAllowed();
+  }
+
+  if (path === "/api/sessions") {
+    const { listSessions, openSession } = await import("./sessions.js");
+    if (req.method === "GET") return listSessions(req);
+    if (req.method === "POST") return openSession(req);
+    return methodNotAllowed();
+  }
+
+  if (path.startsWith("/api/sessions/")) {
+    const rest = path.slice("/api/sessions/".length);
+    const [rawId, action] = rest.split("/");
+    const sessionId = decodeURIComponent(rawId ?? "");
+    if (!sessionId) return json({ error: "Missing session id." }, 400);
+    if (action === "messages") {
+      if (req.method !== "POST") return methodNotAllowed();
+      const { sendMessage } = await import("./sessions.js");
+      return sendMessage(req, sessionId);
+    }
+    if (action === "archive") {
+      if (req.method !== "POST") return methodNotAllowed();
+      const { archiveSession } = await import("./sessions.js");
+      return archiveSession(req, sessionId);
+    }
+    if (action === "refresh") {
+      if (req.method !== "POST") return methodNotAllowed();
+      const { refreshSessionSnapshot } = await import("./sessions.js");
+      return refreshSessionSnapshot(req, sessionId);
+    }
+    if (action === "overrides") {
+      if (req.method !== "PUT" && req.method !== "PATCH") {
+        return methodNotAllowed();
+      }
+      const { setSessionOverrides } = await import("./sessions.js");
+      return setSessionOverrides(req, sessionId);
+    }
+    if (!action) {
+      if (req.method !== "GET") return methodNotAllowed();
+      const { getSession } = await import("./sessions.js");
+      return getSession(req, sessionId);
+    }
+    return json({ error: "Not found" }, 404);
   }
 
   if (path === "/api/bots") {

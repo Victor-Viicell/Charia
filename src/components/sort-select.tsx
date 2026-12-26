@@ -50,7 +50,7 @@ export function SortSelect(props: SortSelectProps) {
             />
           )}
         >
-          <span class="flex w-28 shrink-0 items-center gap-2">
+          <span class="flex shrink-0 items-center gap-2">
             <SlidersIcon class="text-muted-foreground size-4 shrink-0" />
             <span class="text-muted-foreground truncate font-normal">Sort by</span>
           </span>

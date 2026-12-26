@@ -3,6 +3,7 @@ import {
   fetchBots,
   fetchLorebooks,
   fetchTags,
+  fetchUsers,
   type BotSummary,
   type LorebookSummary,
 } from "./content";
@@ -21,9 +22,10 @@ export async function loadCatalogItems(kind: CatalogKind): Promise<CatalogItem[]
       return (await fetchBots()).map(botToItem);
     case "lorebooks":
       return (await fetchLorebooks()).map(lorebookToItem);
+    case "users":
+      return (await fetchUsers()).map(userToItem);
     case "tags":
       return (await fetchTags()).map(tagToItem);
-    case "users":
     default:
       return getCatalog(kind);
   }
@@ -65,6 +67,11 @@ function botToItem(bot: BotSummary): CatalogItem {
     avatarUrl: bot.avatarUrl,
     stats: {
       totalTokens: bot.totalTokens ?? 0,
+      likes: bot.likes ?? 0,
+      dislikes: bot.dislikes ?? 0,
+      favorites: bot.favorites ?? 0,
+      sessions: bot.sessions ?? 0,
+      messagesReceived: bot.messagesReceived ?? 0,
     },
     nsfw: bot.nsfw,
     createdAt: Number(bot.createdAt),
@@ -84,9 +91,33 @@ function lorebookToItem(lorebook: LorebookSummary): CatalogItem {
     stats: {
       totalTokens: lorebook.totalTokens ?? 0,
       entries: lorebook.entryCount,
+      likes: lorebook.likes ?? 0,
+      dislikes: lorebook.dislikes ?? 0,
+      favorites: lorebook.favorites ?? 0,
     },
     nsfw: lorebook.nsfw,
     createdAt: Number(lorebook.createdAt),
+  };
+}
+
+/**
+ * A user's card: the directory is the real user table now, so the same item
+ * shape feeds the catalog, search, and related lists.
+ */
+function userToItem(user: {
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+}): CatalogItem {
+  return {
+    id: user.username,
+    title: user.displayName,
+    description: "",
+    byline: `@${user.username}`,
+    tags: [],
+    languages: [],
+    meta: "",
+    avatarUrl: user.avatarUrl,
   };
 }
 

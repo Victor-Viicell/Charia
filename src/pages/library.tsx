@@ -1,4 +1,4 @@
-import { For, Loading, Show, createMemo } from "solid-js";
+import { For, Loading, Show, createMemo, createSignal } from "solid-js";
 
 import { CatalogCard } from "~/components/catalog-card";
 import {
@@ -6,7 +6,6 @@ import {
   BotIcon,
   MessageIcon,
   PlusIcon,
-  SlidersIcon,
 } from "~/components/icons";
 import { SectionLabel } from "~/components/section-label";
 import { Button, buttonVariants } from "~/components/ui/button";
@@ -17,11 +16,17 @@ import {
   type CatalogKind,
 } from "~/lib/catalog";
 import {
+  archiveSession,
   fetchBots,
+  fetchFavoriteIds,
   fetchLorebooks,
+  fetchSessions,
   type BotSummary,
   type LorebookSummary,
+  type SessionSummary,
 } from "~/lib/content";
+import { relativeTime } from "~/lib/time";
+import { loadCatalogItems } from "~/lib/catalog-source";
 
 export interface LibraryPageProps {
   kind: CatalogKind;
@@ -51,7 +56,7 @@ export function LibraryPage(props: LibraryPageProps) {
         </Show>
       </SectionLabel>
 
-      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
         <For each={items()}>
           {(item) => <CatalogCard item={item} kind={props.kind} />}
         </For>
@@ -78,14 +83,83 @@ export const MyLorebooksPage = () => (
   />
 );
 
-export const MyFavoritesPage = () => (
-  <LibraryPage
-    kind="bots"
-    title="My favorites"
-    createHref="/bots"
-    createLabel="Find more"
-  />
-);
+export const MyFavoritesPage = () => <FavoritesLibrary />;
+
+function FavoritesLibrary() {
+  const entries = createMemo(async () => {
+    try {
+      const favorites = await fetchFavoriteIds();
+      const [bots, lorebooks] = await Promise.all([
+        loadCatalogItems("bots"),
+        loadCatalogItems("lorebooks"),
+      ]);
+      const botMap = new Map(bots.map((item) => [item.id, item]));
+      const lorebookMap = new Map(lorebooks.map((item) => [item.id, item]));
+      const list: {
+        item: CatalogItem;
+        kind: "bots" | "lorebooks";
+      }[] = [];
+      for (const favorite of favorites) {
+        if (favorite.targetType === "bot") {
+          const item = botMap.get(favorite.targetId);
+          if (item) list.push({ item, kind: "bots" });
+        } else {
+          const item = lorebookMap.get(favorite.targetId);
+          if (item) list.push({ item, kind: "lorebooks" });
+        }
+      }
+      return list;
+    } catch {
+      return [] as { item: CatalogItem; kind: "bots" | "lorebooks" }[];
+    }
+  });
+
+  return (
+    <Loading fallback={<LibraryLoading />}>
+      <div class="space-y-4">
+        <SectionLabel title="My favorites">
+          <span class="text-muted-foreground text-sm">
+            {entries().length} item{entries().length === 1 ? "" : "s"}
+          </span>
+          <a
+            href="/bots"
+            class={buttonVariants({ variant: "ghost", size: "sm" })}
+          >
+            Find more
+          </a>
+        </SectionLabel>
+
+        <Show
+          when={entries().length > 0}
+          fallback={
+            <Card>
+              <CardContent class="flex flex-col items-center gap-3 py-12 text-center">
+                <span class="bg-muted text-muted-foreground grid size-10 place-items-center rounded-lg">
+                  <BotIcon class="size-5" />
+                </span>
+                <div class="space-y-1">
+                  <p class="font-medium">No favorites yet</p>
+                  <p class="text-muted-foreground text-sm">
+                    Favorite a bot or lorebook and it will show up here.
+                  </p>
+                </div>
+                <a href="/bots" class={buttonVariants({ size: "sm" })}>
+                  Browse bots
+                </a>
+              </CardContent>
+            </Card>
+          }
+        >
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+            <For each={entries()}>
+              {(entry) => <CatalogCard item={entry.item} kind={entry.kind} />}
+            </For>
+          </div>
+        </Show>
+      </div>
+    </Loading>
+  );
+}
 
 interface OwnedLibraryProps {
   kind: "bots" | "lorebooks";
@@ -103,6 +177,15 @@ function botToCard(bot: BotSummary): CatalogItem {
     tags: bot.tags,
     languages: bot.languages?.length ? bot.languages : ["English"],
     meta: bot.nsfw ? "NSFW" : bot.visibility === "public" ? "Public" : "Private",
+    avatarUrl: bot.avatarUrl,
+    stats: {
+      totalTokens: bot.totalTokens ?? 0,
+      likes: bot.likes ?? 0,
+      dislikes: bot.dislikes ?? 0,
+      favorites: bot.favorites ?? 0,
+      sessions: bot.sessions ?? 0,
+      messagesReceived: bot.messagesReceived ?? 0,
+    },
   };
 }
 
@@ -121,6 +204,14 @@ function lorebookToCard(book: LorebookSummary): CatalogItem {
         : book.visibility === "public"
           ? "Public"
           : "Private",
+    avatarUrl: book.avatarUrl,
+    stats: {
+      totalTokens: book.totalTokens ?? 0,
+      entries: book.entryCount,
+      likes: book.likes ?? 0,
+      dislikes: book.dislikes ?? 0,
+      favorites: book.favorites ?? 0,
+    },
   };
 }
 
@@ -180,7 +271,7 @@ function OwnedLibrary(props: OwnedLibraryProps) {
             </Card>
           }
         >
-          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             <For each={items()}>
               {(item) => <CatalogCard item={item} kind={props.kind} />}
             </For>
@@ -197,108 +288,118 @@ function LibraryLoading() {
   );
 }
 
-const SESSIONS = [
-  {
-    id: "s-1",
-    bot: "Lyra Starweaver",
-    botId: "lyra-starweaver",
-    lorebook: "Aetheria Atlas",
-    preview:
-      "The star chart flickered, and she traced a line you were sure wasn't there yesterday.",
-    time: "Active 12 min ago",
-    turns: 42,
-    icon: BotIcon,
-  },
-  {
-    id: "s-2",
-    bot: "Captain Vex",
-    botId: "captain-vex",
-    lorebook: "Stellar Frontier",
-    preview:
-      "\"Okay, new plan. We don't run. We walk very quickly toward the explosion.\"",
-    time: "Active 2 hours ago",
-    turns: 118,
-    icon: BotIcon,
-  },
-  {
-    id: "s-3",
-    bot: "Professor Fern",
-    botId: "professor-fern",
-    lorebook: "No lorebook",
-    preview:
-      "The orchid hummed when she watered it. She pretended not to notice you noticing.",
-    time: "Active yesterday",
-    turns: 27,
-    icon: BookIcon,
-  },
-  {
-    id: "s-4",
-    bot: "Mika-9",
-    botId: "mika-9",
-    lorebook: "Neon Undercity",
-    preview:
-      "\"I have been thinking about the word 'home.' It is doing something strange to my cooling cycle.\"",
-    time: "Active 3 days ago",
-    turns: 64,
-    icon: SlidersIcon,
-  },
-];
-
 export function MySessionsPage() {
-  return (
-    <div class="space-y-4">
-      <SectionLabel title="My sessions">
-        <a href="/bots" class={buttonVariants({ variant: "ghost", size: "sm" })}>
-          <PlusIcon class="size-4" />
-          Start a session
-        </a>
-      </SectionLabel>
+  const [archived, setArchived] = createSignal<string[]>([]);
+  const list = createMemo(async () => {
+    try {
+      return await fetchSessions();
+    } catch {
+      return [] as SessionSummary[];
+    }
+  });
+  const visible = () =>
+    list().filter((session) => !archived().includes(session.id));
 
-      <div class="space-y-3">
-        <For each={SESSIONS}>
-          {(session) => {
-            const Icon = session.icon;
-            return (
-              <Card>
-                <CardContent class="flex flex-col gap-3 sm:flex-row sm:items-center">
-                  <span class="bg-primary/10 text-primary grid size-10 shrink-0 place-items-center rounded-lg">
-                    <Icon class="size-5" />
-                  </span>
-                  <div class="min-w-0 flex-1 space-y-1">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <p class="font-medium">{session.bot}</p>
-                      <span class="text-muted-foreground text-xs">
-                        {session.time}
-                      </span>
+  const archive = (id: string) => {
+    setArchived((current) => [...current, id]);
+    void archiveSession(id).catch(() => {
+      setArchived((current) => current.filter((entry) => entry !== id));
+    });
+  };
+
+  return (
+    <Loading fallback={<LibraryLoading />}>
+      <div class="space-y-4">
+        <SectionLabel title="My sessions">
+          <span class="text-muted-foreground text-sm">
+            {visible().length} item{visible().length === 1 ? "" : "s"}
+          </span>
+          <a
+            href="/bots"
+            class={buttonVariants({ variant: "ghost", size: "sm" })}
+          >
+            <PlusIcon class="size-4" />
+            Start a session
+          </a>
+        </SectionLabel>
+
+        <Show
+          when={visible().length > 0}
+          fallback={
+            <Card>
+              <CardContent class="flex flex-col items-center gap-3 py-12 text-center">
+                <span class="bg-muted text-muted-foreground grid size-10 place-items-center rounded-lg">
+                  <MessageIcon class="size-5" />
+                </span>
+                <div class="space-y-1">
+                  <p class="font-medium">No sessions yet</p>
+                  <p class="text-muted-foreground text-sm">
+                    Open a bot and start chatting to create your first session.
+                  </p>
+                </div>
+                <a href="/bots" class={buttonVariants({ size: "sm" })}>
+                  Browse bots
+                </a>
+              </CardContent>
+            </Card>
+          }
+        >
+          <div class="space-y-3">
+            <For each={visible()}>
+              {(session) => (
+                <Card>
+                  <CardContent class="flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <span class="bg-primary/10 text-primary grid size-10 shrink-0 place-items-center rounded-lg">
+                      <MessageIcon class="size-5" />
+                    </span>
+                    <div class="min-w-0 flex-1 space-y-1">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <a
+                          href={`/bots/${encodeURIComponent(session.bot.slug)}`}
+                          class="font-medium hover:underline"
+                        >
+                          {session.bot.name}
+                        </a>
+                        <span class="text-muted-foreground text-xs">
+                          Active {relativeTime(session.updatedAt)}
+                        </span>
+                      </div>
+                      <p class="text-muted-foreground truncate text-sm">
+                        {session.lastMessage || "No messages yet."}
+                      </p>
+                      <div class="text-muted-foreground flex items-center gap-3 text-xs">
+                        <span class="flex items-center gap-1">
+                          <MessageIcon class="size-3" />
+                          {session.messageCount}{" "}
+                          {session.messageCount === 1 ? "message" : "messages"}
+                        </span>
+                        <Show when={session.lorebook}>
+                          {(lorebook) => <span>{lorebook().name}</span>}
+                        </Show>
+                      </div>
                     </div>
-                    <p class="text-muted-foreground truncate text-sm">
-                      {session.preview}
-                    </p>
-                    <div class="text-muted-foreground flex items-center gap-3 text-xs">
-                      <span>{session.lorebook}</span>
-                      <span class="flex items-center gap-1">
-                        <MessageIcon class="size-3" />
-                        {session.turns} turns
-                      </span>
+                    <div class="flex items-center gap-2 sm:flex-col">
+                      <a
+                        href={`/sessions/${encodeURIComponent(session.id)}`}
+                        class={buttonVariants({ size: "sm" })}
+                      >
+                        Continue
+                      </a>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => archive(session.id)}
+                      >
+                        Archive
+                      </Button>
                     </div>
-                  </div>
-                  <div class="flex items-center gap-2 sm:flex-col">
-                    <a
-                      href={`/bots/${session.botId}`}
-                      class={buttonVariants({ size: "sm" })}
-                    >
-                      Continue
-                    </a>
-                    <Button variant="ghost" size="sm">
-                      Archive
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          }}
-        </For>
+                  </CardContent>
+                </Card>
+              )}
+            </For>
+          </div>
+        </Show>
       </div>
-    </div>
+    </Loading>
   );
 }

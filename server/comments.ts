@@ -4,12 +4,15 @@ import { z } from "zod";
 import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
 import {
+  bots,
   commentVotes,
   comments,
+  lorebooks,
   user,
   type CommentRow,
 } from "./db/schema.js";
 import { json, readJson } from "./http.js";
+import { createNotification } from "./notifications.js";
 
 const targetTypeSchema = z.enum(["bot", "lorebook"]);
 
@@ -201,9 +204,14 @@ export async function createComment(request: Request): Promise<Response> {
   }
 
   let parentId: string | null = null;
+  let parentUserId: string | null = null;
   if (parsed.data.parentId) {
     const [parent] = await db
-      .select({ id: comments.id, parentId: comments.parentId })
+      .select({
+        id: comments.id,
+        parentId: comments.parentId,
+        userId: comments.userId,
+      })
       .from(comments)
       .where(
         and(
@@ -217,6 +225,7 @@ export async function createComment(request: Request): Promise<Response> {
       return json({ error: "The comment you replied to no longer exists." }, 404);
     }
     parentId = parent.parentId ?? parent.id;
+    parentUserId = parent.userId;
   }
 
   const now = new Date();
@@ -234,6 +243,60 @@ export async function createComment(request: Request): Promise<Response> {
     await db.insert(comments).values(row);
   } catch {
     return json({ error: "Could not post the comment. Please try again." }, 500);
+  }
+
+  // Notify the target's owner (and the parent comment's author on replies).
+  const preview = parsed.data.body.slice(0, 140);
+  try {
+    let ownerId: string | null = null;
+    let targetName = parsed.data.targetId;
+    if (parsed.data.targetType === "bot") {
+      const [bot] = await db
+        .select({ ownerId: bots.ownerId, name: bots.name })
+        .from(bots)
+        .where(eq(bots.slug, parsed.data.targetId))
+        .limit(1);
+      if (bot) {
+        ownerId = bot.ownerId;
+        targetName = bot.name;
+      }
+    } else {
+      const [book] = await db
+        .select({ ownerId: lorebooks.ownerId, name: lorebooks.name })
+        .from(lorebooks)
+        .where(eq(lorebooks.slug, parsed.data.targetId))
+        .limit(1);
+      if (book) {
+        ownerId = book.ownerId;
+        targetName = book.name;
+      }
+    }
+    if (ownerId) {
+      await createNotification({
+        userId: ownerId,
+        actorId: userId,
+        type: parentId ? "reply" : "comment",
+        targetType: parsed.data.targetType,
+        targetId: parsed.data.targetId,
+        targetName,
+        commentId: row.id,
+        preview,
+      });
+    }
+    if (parentUserId && parentUserId !== ownerId) {
+      await createNotification({
+        userId: parentUserId,
+        actorId: userId,
+        type: "reply",
+        targetType: parsed.data.targetType,
+        targetId: parsed.data.targetId,
+        targetName,
+        commentId: row.id,
+        preview,
+      });
+    }
+  } catch {
+    // Best-effort notifications only.
   }
 
   const [view] = await selectCommentViews([row], userId);

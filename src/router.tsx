@@ -25,6 +25,7 @@ import { NotFoundPage } from "~/pages/not-found";
 import { NotificationsPage } from "~/pages/notifications";
 import { ProfilePage } from "~/pages/profile";
 import { SearchPage } from "~/pages/search";
+import { SessionPage } from "~/pages/session";
 import { SubscriptionPage } from "~/pages/subscription";
 import { UserDetailPage } from "~/pages/user-detail";
 
@@ -52,6 +53,9 @@ export const routes = defineRoutes([
   { path: "/lorebooks/:lorebook_id", component: LorebookDetailPage },
   { path: "/users/:user_username", component: UserDetailPage },
   { path: "/tags/:tag_name", component: TagDetailPage },
+
+  // Conversations
+  { path: "/sessions/:session_id", component: SessionPage },
 
   // Library
   { path: "/profile", component: ProfilePage },
