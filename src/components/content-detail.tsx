@@ -30,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
 import type { CatalogItem } from "~/lib/catalog";
+import { copyText } from "~/lib/clipboard";
 import {
   fetchEngagement,
   updateEngagement,
@@ -131,22 +132,6 @@ function formatDateTime(timestamp: number): string {
   });
 }
 
-async function copyText(text: string): Promise<void> {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
-  const area = document.createElement("textarea");
-  area.value = text;
-  area.setAttribute("readonly", "");
-  area.style.position = "fixed";
-  area.style.opacity = "0";
-  document.body.appendChild(area);
-  area.select();
-  document.execCommand("copy");
-  document.body.removeChild(area);
-}
-
 function ExpandableDescription(props: { text: string }) {
   const LIMIT = 420;
   const [expanded, setExpanded] = createSignal(false);
@@ -209,17 +194,20 @@ export function ContentDetail(props: ContentDetailProps) {
   const [liked, setLiked] = createSignal(false);
   const [disliked, setDisliked] = createSignal(false);
   const [copied, setCopied] = createSignal(false);
+  const [idCopied, setIdCopied] = createSignal(false);
   const [fitCount, setFitCount] = createSignal(Number.POSITIVE_INFINITY);
   const [detailTab, setDetailTab] = createSignal<"recommendations" | "comments">(
     "recommendations",
   );
   const [reportOpen, setReportOpen] = createSignal(false);
   let copyTimer: number | undefined;
+  let idCopyTimer: number | undefined;
   let actionsRow: HTMLDivElement | undefined;
   let measureRow: HTMLDivElement | undefined;
 
   onCleanup(() => {
     if (copyTimer) window.clearTimeout(copyTimer);
+    if (idCopyTimer) window.clearTimeout(idCopyTimer);
   });
 
   const copyLink = async () => {
@@ -230,6 +218,17 @@ export function ContentDetail(props: ContentDetailProps) {
       copyTimer = window.setTimeout(() => setCopied(false), 1500);
     } catch {
       // Clipboard access can be blocked; leave the label unchanged.
+    }
+  };
+
+  const copyId = async () => {
+    try {
+      await copyText(props.contentId);
+      setIdCopied(true);
+      if (idCopyTimer) window.clearTimeout(idCopyTimer);
+      idCopyTimer = window.setTimeout(() => setIdCopied(false), 1500);
+    } catch {
+      // Clipboard access can be blocked; leave the button unchanged.
     }
   };
 
@@ -498,6 +497,26 @@ export function ContentDetail(props: ContentDetailProps) {
                 {props.tagline}
               </p>
             </Show>
+            <div class="flex flex-wrap items-center gap-1.5 pt-1">
+              <span class="text-muted-foreground text-xs">ID</span>
+              <code class="bg-muted text-foreground select-all rounded-md px-1.5 py-0.5 font-mono text-xs">
+                {props.contentId}
+              </code>
+              <button
+                type="button"
+                class="text-muted-foreground hover:text-foreground grid size-6 cursor-pointer place-items-center rounded-md transition-colors"
+                aria-label={idCopied() ? "ID copied" : "Copy ID"}
+                title={idCopied() ? "Copied" : "Copy ID"}
+                onClick={() => void copyId()}
+              >
+                <Show
+                  when={idCopied()}
+                  fallback={<CopyIcon class="size-3.5" />}
+                >
+                  <CheckIcon class="size-3.5" />
+                </Show>
+              </button>
+            </div>
           </div>
 
           <Show when={props.creatorNote.trim() || props.description}>
@@ -693,7 +712,7 @@ export function ContentDetail(props: ContentDetailProps) {
               </p>
             }
           >
-            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+            <div class="card-grid">
               <For each={props.related}>
                 {(entry) => <CatalogCard item={entry} kind={props.kind} />}
               </For>

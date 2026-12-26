@@ -44,6 +44,8 @@ export interface BotRecord extends Omit<BotSummary, "createdAt"> {
   inChatName: string;
   anonymous: boolean;
   scenario: string;
+  lorebookId: string | null;
+  lorebookIds: string[];
   /** Greeting variations keyed by language. */
   greetings: Record<
     string,
@@ -157,6 +159,7 @@ export interface SessionLorebookSummary {
 
 export interface SessionMessage {
   id: string;
+  parentId: string | null;
   role: ChatMessageRole;
   content: string;
   createdAt: number;
@@ -165,12 +168,46 @@ export interface SessionMessage {
 export interface SessionSummary {
   id: string;
   bot: SessionBotSummary;
-  lorebook: SessionLorebookSummary | null;
+  lorebooks: SessionLorebookSummary[];
+  parentSessionId: string | null;
+  title: string;
   messageCount: number;
   lastMessage: string;
   snapshotAt: number | null;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface SessionMemory {
+  summary: string;
+  /** Active-path message count when the summary was last saved. */
+  messageCount: number;
+  updatedAt: number;
+}
+
+export type SecretProvider = "deepseek" | "openrouter";
+
+export interface ProviderSecretStatus {
+  configured: boolean;
+  last4: string;
+}
+
+export interface ProviderSecrets {
+  deepseek: ProviderSecretStatus;
+  openrouter: ProviderSecretStatus;
+  updatedAt: number | null;
+}
+
+export interface SessionSettings {
+  title?: string;
+  personaId?: string | null;
+  /** Language whose greetings and opening branch this session uses. */
+  language?: string;
+}
+
+export interface SessionPatch {
+  memory?: { summary: string; messageCount: number } | null;
+  settings?: SessionSettings;
 }
 
 export interface SessionBotSnapshot {
@@ -180,6 +217,11 @@ export interface SessionBotSnapshot {
   scenario: string;
   behavior?: Partial<BehaviorSettings>;
   customInstruction?: string;
+  languages?: string[];
+  greetings?: Record<
+    string,
+    { greetings: { text: string; label?: string }[]; default?: number }
+  >;
   capturedAt: number;
 }
 
@@ -194,10 +236,14 @@ export interface BotDefinitionOverrides {
 
 export interface SessionDetail extends SessionSummary {
   messages: SessionMessage[];
+  /** Message the active branch currently ends on. */
+  activeLeafId: string | null;
   /** Frozen bot copy the session reads from (used for the character bio). */
   botSnapshot: SessionBotSnapshot | null;
   /** Definition overrides for this session; null when using the snapshot as-is. */
   botOverrides: BotDefinitionOverrides | null;
+  memory: SessionMemory | null;
+  settings: SessionSettings;
 }
 
 class ApiError extends Error {
@@ -430,18 +476,22 @@ export async function markAllNotificationsRead(): Promise<void> {
   await request("/api/notifications/read-all", { method: "POST" });
 }
 
-export async function fetchSessions(): Promise<SessionSummary[]> {
-  const data = await request<{ sessions: SessionSummary[] }>("/api/sessions");
+export async function fetchSessions(botId?: string): Promise<SessionSummary[]> {
+  const query = botId ? `?botId=${encodeURIComponent(botId)}` : "";
+  const data = await request<{ sessions: SessionSummary[] }>(
+    `/api/sessions${query}`,
+  );
   return data.sessions;
 }
 
 /** Open the caller's existing session for a bot, or create one with its greeting. */
 export async function openSession(
   botSlug: string,
+  language?: string,
 ): Promise<{ session: SessionDetail; created: boolean }> {
   return request<{ session: SessionDetail; created: boolean }>("/api/sessions", {
     method: "POST",
-    body: JSON.stringify({ botSlug }),
+    body: JSON.stringify({ botSlug, language: language || undefined }),
   });
 }
 
@@ -452,20 +502,92 @@ export async function fetchSession(id: string): Promise<SessionDetail> {
   return data.session;
 }
 
+/** Start a fresh session with the same bot, branched under the current one. */
+export async function newSession(
+  id: string,
+  language?: string,
+): Promise<{ session: SessionDetail; created: boolean }> {
+  return request<{ session: SessionDetail; created: boolean }>(
+    `/api/sessions/${encodeURIComponent(id)}/new`,
+    { method: "POST", body: JSON.stringify({ language: language || undefined }) },
+  );
+}
+
+/** Update the session's memory summary or settings. */
+export async function updateSession(
+  id: string,
+  patch: SessionPatch,
+): Promise<SessionDetail> {
+  const data = await request<{ session: SessionDetail }>(
+    `/api/sessions/${encodeURIComponent(id)}`,
+    { method: "PATCH", body: JSON.stringify(patch) },
+  );
+  return data.session;
+}
+
+/** Ask the reader's configured AI provider to summarize the active branch. */
+export async function generateSessionSummary(id: string): Promise<string> {
+  const data = await request<{ summary: string }>(
+    `/api/sessions/${encodeURIComponent(id)}/memory/generate`,
+    { method: "POST" },
+  );
+  return data.summary;
+}
+
+/** Which of the reader's own AI provider keys are configured. */
+export async function fetchSecrets(): Promise<ProviderSecrets> {
+  const data = await request<{ secrets: ProviderSecrets }>("/api/secrets");
+  return data.secrets;
+}
+
+/** Set or clear the reader's provider API keys; `null` removes a key. */
+export async function updateSecrets(patch: {
+  deepseek?: string | null;
+  openrouter?: string | null;
+}): Promise<ProviderSecrets> {
+  const data = await request<{ secrets: ProviderSecrets }>("/api/secrets", {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+  return data.secrets;
+}
+
 export async function sendSessionMessage(
   id: string,
   content: string,
-): Promise<SessionMessage> {
-  const data = await request<{ message: SessionMessage }>(
+): Promise<{ message: SessionMessage; session: SessionDetail }> {
+  return request<{ message: SessionMessage; session: SessionDetail }>(
     `/api/sessions/${encodeURIComponent(id)}/messages`,
     { method: "POST", body: JSON.stringify({ content }) },
   );
-  return data.message;
+}
+
+/**
+ * Switch the session to the branch containing `messageId`. `branch` follows the
+ * newest child down to a leaf; `message` stops on the message itself.
+ */
+export async function setActiveMessage(
+  id: string,
+  messageId: string,
+  target: "branch" | "message" = "branch",
+): Promise<SessionDetail> {
+  const data = await request<{ session: SessionDetail }>(
+    `/api/sessions/${encodeURIComponent(id)}/active`,
+    { method: "POST", body: JSON.stringify({ messageId, target }) },
+  );
+  return data.session;
 }
 
 export async function archiveSession(id: string): Promise<void> {
   await request(`/api/sessions/${encodeURIComponent(id)}/archive`, {
     method: "POST",
+  });
+}
+
+/** Permanently delete a session and all of its messages. */
+export async function deleteSession(id: string): Promise<void> {
+  await request(`/api/sessions/${encodeURIComponent(id)}`, {
+    method: "DELETE",
   });
 }
 

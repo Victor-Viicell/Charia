@@ -9,6 +9,7 @@ import {
 } from "solid-js";
 
 import { AvatarField } from "~/components/avatar-field";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { LabeledField } from "~/components/form-field";
 import {
   CrownIcon,
@@ -23,16 +24,6 @@ import { getInitials } from "~/components/layout/app-shell";
 import { PageHeader } from "~/components/page-header";
 import { TagField } from "~/components/tag-field";
 import { ThemePicker } from "~/components/theme-picker";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "~/components/ui/alert-dialog";
 import { Badge } from "~/components/ui/badge";
 import { Button, buttonVariants } from "~/components/ui/button";
 import {
@@ -75,6 +66,7 @@ import {
   removePersona,
 } from "~/lib/personas";
 import { profilePreferences, setProfilePreferences } from "~/lib/profile-preferences";
+import { useUnsavedChangesGuard } from "~/lib/unsaved-changes";
 import {
   fieldErrors,
   personaFormSchema,
@@ -200,9 +192,8 @@ export function ProfilePage() {
   const [personasLoading, setPersonasLoading] = createSignal(false);
   const [personasError, setPersonasError] = createSignal<string | null>(null);
   const [personaSaving, setPersonaSaving] = createSignal(false);
-  const [removingPersonaId, setRemovingPersonaId] = createSignal<string | null>(
-    null,
-  );
+  const [pendingPersonaDelete, setPendingPersonaDelete] =
+    createSignal<Persona | null>(null);
   const [personaSaveError, setPersonaSaveError] = createSignal<string | null>(
     null,
   );
@@ -238,14 +229,33 @@ export function ProfilePage() {
   const [avatarCleared, setAvatarCleared] = createSignal(false);
   const [avatarError, setAvatarError] = createSignal<string | null>(null);
 
+  const [accountDeleted, setAccountDeleted] = createSignal(false);
+  const unsavedGuard = useUnsavedChangesGuard(() => {
+    if (accountDeleted()) return false;
+    const user = auth.user();
+    const prefs = profilePreferences();
+    return (
+      username() !== (user?.username ?? "") ||
+      displayName() !== (user?.displayName ?? "") ||
+      bio() !== prefs.bio ||
+      followedTags().join("\u0000") !== prefs.followedTags.join("\u0000") ||
+      blockedTags().join("\u0000") !== prefs.blockedTags.join("\u0000") ||
+      defaultSort() !== prefs.defaultSort ||
+      preferredLanguage() !== prefs.preferredLanguage ||
+      showNsfw() !== prefs.showNsfw ||
+      showNsfl() !== prefs.showNsfl ||
+      blurNsfw() !== prefs.blurNsfw ||
+      avatarFile() !== null ||
+      avatarCleared()
+    );
+  });
+
   const [saved, setSaved] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
   const [saveError, setSaveError] = createSignal<string | null>(null);
   const { errors, setErrors, clear } = createFormErrors();
 
   const [deleteOpen, setDeleteOpen] = createSignal(false);
-  const [deleting, setDeleting] = createSignal(false);
-  const [deleteError, setDeleteError] = createSignal<string | null>(null);
 
   let savedTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => {
@@ -315,19 +325,15 @@ export function ProfilePage() {
   };
 
   const deletePersona = async (id: string) => {
-    setRemovingPersonaId(id);
-    setPersonaSaveError(null);
     try {
       await removePersona(id);
       if (editingPersonaId() === id) resetPersonaForm();
     } catch (error) {
-      setPersonaSaveError(
+      throw new Error(
         error instanceof Error
           ? error.message
           : "Could not delete the persona.",
       );
-    } finally {
-      setRemovingPersonaId(null);
     }
   };
 
@@ -447,27 +453,15 @@ export function ProfilePage() {
   };
 
   const deleteAccount = async () => {
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      const result = await authClient.deleteUser({});
-      if (result.error) {
-        throw new Error(
-          result.error.message ?? "Could not delete your account.",
-        );
-      }
-      setDeleteOpen(false);
-      await auth.logout();
-      navigate("/", { replace: true });
-    } catch (error) {
-      setDeleteError(
-        error instanceof Error
-          ? error.message
-          : "Could not delete your account.",
+    const result = await authClient.deleteUser({});
+    if (result.error) {
+      throw new Error(
+        result.error.message ?? "Could not delete your account.",
       );
-    } finally {
-      setDeleting(false);
     }
+    await auth.logout();
+    setAccountDeleted(true);
+    navigate("/", { replace: true });
   };
 
   return (
@@ -480,9 +474,34 @@ export function ProfilePage() {
           <CrownIcon class="size-4" />
           Manage subscription
         </a>
+        <Button
+          type="submit"
+          form="profile-form"
+          class="shrink-0 sm:min-w-36"
+          disabled={saving()}
+        >
+          {saving() ? "Updating…" : "Update profile"}
+        </Button>
       </PageHeader>
 
-      <form onSubmit={save} class="space-y-6">
+      <Show when={saveError() || saved()}>
+        <div class="mb-4 space-y-1">
+          <Show when={saveError()}>
+            {(message) => (
+              <p class="text-destructive text-sm" role="alert">
+                {message()}
+              </p>
+            )}
+          </Show>
+          <Show when={saved()}>
+            <p class="font-medium" role="status">
+              Profile updated.
+            </p>
+          </Show>
+        </div>
+      </Show>
+
+      <form id="profile-form" onSubmit={save} class="space-y-6">
         <Card>
           <CardHeader>
             <CardTitle>Profile</CardTitle>
@@ -848,8 +867,9 @@ export function ProfilePage() {
                                 variant="ghost"
                                 size="icon-sm"
                                 aria-label={`Delete ${persona.name}`}
-                                disabled={removingPersonaId() === persona.id}
-                                onClick={() => void deletePersona(persona.id)}
+                                onClick={() =>
+                                  setPendingPersonaDelete(persona)
+                                }
                               >
                                 <TrashIcon class="size-4" />
                               </Button>
@@ -1023,79 +1043,58 @@ export function ProfilePage() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <AlertDialog open={deleteOpen()} onOpenChange={setDeleteOpen}>
-                  <AlertDialogTrigger
-                    render={(partProps) => (
-                      <Button
-                        {...partProps}
-                        type="button"
-                        variant="outline"
-                        class="w-full border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive sm:w-auto"
-                      >
-                        <TrashIcon class="size-4" />
-                        Permanently delete account
-                      </Button>
-                    )}
-                  />
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>
-                        Permanently delete your account?
-                      </AlertDialogTitle>
-                      <AlertDialogDescription>
-                        This removes your profile and signs you out. This cannot
-                        be undone.
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <Show when={deleteError()}>
-                      {(message) => (
-                        <p class="text-destructive text-sm" role="alert">
-                          {message()}
-                        </p>
-                      )}
-                    </Show>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel type="button" disabled={deleting()}>
-                        Cancel
-                      </AlertDialogCancel>
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        disabled={deleting()}
-                        onClick={() => void deleteAccount()}
-                      >
-                        {deleting() ? "Deleting…" : "Delete account"}
-                      </Button>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
+                <Button
+                  type="button"
+                  variant="outline"
+                  class="w-full border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive sm:w-auto"
+                  onClick={() => setDeleteOpen(true)}
+                >
+                  <TrashIcon class="size-4" />
+                  Permanently delete account
+                </Button>
+                <ConfirmDialog
+                  open={deleteOpen()}
+                  onOpenChange={setDeleteOpen}
+                  title="Permanently delete your account?"
+                  description="This removes your profile, content, and sessions, and signs you out. This cannot be undone."
+                  confirmLabel="Delete account"
+                  onConfirm={deleteAccount}
+                />
               </CardContent>
             </Card>
+          </form>
 
-        <div class="bg-card/95 sticky bottom-4 z-10 flex flex-col gap-3 rounded-xl p-4 shadow-lg ring-1 ring-foreground/10 backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between">
-          <div class="space-y-1 text-xs">
-            <p class="text-muted-foreground">
-              Display name, username, and avatar save to your account. Bio and
-              content preferences are stored in this browser.
-            </p>
-            <Show when={saveError()}>
-              {(message) => (
-                <p class="text-destructive text-sm" role="alert">
-                  {message()}
-                </p>
-              )}
-            </Show>
-            <Show when={saved()}>
-              <p class="font-medium" role="status">
-                Profile updated.
-              </p>
-            </Show>
-          </div>
-          <Button type="submit" class="shrink-0 sm:min-w-36" disabled={saving()}>
-            {saving() ? "Updating…" : "Update profile"}
-          </Button>
-        </div>
-      </form>
+      <ConfirmDialog
+        open={unsavedGuard.open()}
+        onOpenChange={(open) => {
+          if (!open) unsavedGuard.keepEditing();
+        }}
+        title="Discard unsaved changes?"
+        description="Your profile changes haven't been saved yet."
+        confirmLabel="Discard changes"
+        cancelLabel="Keep editing"
+        onConfirm={() => unsavedGuard.leave()}
+      />
+
+      <ConfirmDialog
+        open={pendingPersonaDelete() !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingPersonaDelete(null);
+        }}
+        title="Delete this persona?"
+        description={
+          pendingPersonaDelete()
+            ? `“${pendingPersonaDelete()!.name}” will be permanently removed from your saved personas.`
+            : "This persona will be permanently removed."
+        }
+        confirmLabel="Delete persona"
+        onConfirm={async () => {
+          const persona = pendingPersonaDelete();
+          if (!persona) return;
+          await deletePersona(persona.id);
+          setPendingPersonaDelete(null);
+        }}
+      />
     </div>
   );
 }

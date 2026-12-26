@@ -1,5 +1,6 @@
-import { For, Show } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
 
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { FieldError } from "~/components/form-field";
 import {
   ArrowDownIcon,
@@ -52,6 +53,10 @@ export interface GreetingListProps {
  * readers cycle through in chat, and one is marked as the default.
  */
 export function GreetingList(props: GreetingListProps) {
+  const [pendingDelete, setPendingDelete] = createSignal<GreetingDraft | null>(
+    null,
+  );
+
   const update = (id: string, patch: Partial<GreetingDraft>) => {
     props.onChange(
       props.value.map((greeting) =>
@@ -161,7 +166,7 @@ export function GreetingList(props: GreetingListProps) {
                       size="icon-sm"
                       aria-label="Delete greeting"
                       disabled={props.value.length <= 1}
-                      onClick={() => remove(greeting().id)}
+                      onClick={() => setPendingDelete(greeting())}
                     >
                       <TrashIcon />
                     </Button>
@@ -209,6 +214,26 @@ export function GreetingList(props: GreetingListProps) {
       </div>
 
       <FieldError message={props.error} />
+
+      <ConfirmDialog
+        open={pendingDelete() !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
+        }}
+        title="Delete this greeting?"
+        description={
+          props.defaultId === pendingDelete()?.id
+            ? "This greeting is the default opening message; the next greeting will become the default when it is removed."
+            : "This greeting will be removed from the bot."
+        }
+        confirmLabel="Delete greeting"
+        onConfirm={() => {
+          const greeting = pendingDelete();
+          if (!greeting) return;
+          remove(greeting.id);
+          setPendingDelete(null);
+        }}
+      />
     </div>
   );
 }

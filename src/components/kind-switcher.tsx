@@ -41,17 +41,25 @@ function KindIcon(props: { id: KindFilter; class?: string }) {
 export interface KindSwitcherProps {
   value: KindFilter;
   onChange: (id: KindFilter) => void;
+  /** Restrict the displayed options; defaults to every kind. */
+  options?: KindFilter[];
+  ariaLabel?: string;
 }
 
 /** Segmented control to scope a search to one catalog type. */
 export function KindSwitcher(props: KindSwitcherProps) {
+  const allowed = () =>
+    props.options?.length
+      ? KIND_OPTIONS.filter((option) => props.options!.includes(option.id))
+      : KIND_OPTIONS;
+
   return (
     <div
       role="tablist"
-      aria-label="Search type"
+      aria-label={props.ariaLabel ?? "Search type"}
       class="bg-muted flex w-full gap-1 overflow-x-auto rounded-lg p-1 scrollbar-none sm:inline-flex sm:w-auto"
     >
-      <For each={KIND_OPTIONS}>
+      <For each={allowed()}>
         {(option) => {
           const active = () => props.value === option.id;
           return (

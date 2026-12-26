@@ -3,6 +3,7 @@ import { For, Show, createEffect, createMemo, createSignal, onSettled } from "so
 
 import { AvatarField } from "~/components/avatar-field";
 import { BehaviorSettingsFields } from "~/components/behavior-settings";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { EntryList, createEntryDraft, type LorebookEntryDraft } from "~/components/entry-list";
 import { FieldError, LabeledField } from "~/components/form-field";
 import { TokenHint } from "~/components/token-count";
@@ -23,6 +24,10 @@ import {
   TriangleAlertIcon,
 } from "~/components/icons";
 import { ImageCropDialog } from "~/components/image-crop-dialog";
+import {
+  LorebookLinkField,
+  type LinkedLorebook,
+} from "~/components/lorebook-link-field";
 import { PageHeader } from "~/components/page-header";
 import { TagField } from "~/components/tag-field";
 import { Button } from "~/components/ui/button";
@@ -79,6 +84,7 @@ import {
   type BotDraftFields,
   type LorebookDraftFields,
 } from "~/lib/drafts";
+import { useUnsavedChangesGuard } from "~/lib/unsaved-changes";
 import {
   DEFAULT_LOREBOOK_SETTINGS,
   botFormSchema,
@@ -172,6 +178,7 @@ function draftIsMeaningful(
       fields.scenario.trim() ||
       fields.customInstruction.trim() ||
       fields.description.trim() !== SIMPLE_TEMPLATE.trim() ||
+      Boolean(fields.lorebooks?.length || fields.lorebook) ||
       greetingsHaveText(fields.greetings),
   );
 }
@@ -195,6 +202,7 @@ export function CreateBotPage() {
   const [importError, setImportError] = createSignal<string | null>(null);
   const [submitting, setSubmitting] = createSignal(false);
   const [submitError, setSubmitError] = createSignal<string | null>(null);
+  const [published, setPublished] = createSignal(false);
 
   // The resized WebP is held locally until the form is submitted, so
   // abandoning the form never uploads (or orphans) a file.
@@ -247,6 +255,9 @@ export function CreateBotPage() {
   const [defaultsByLang, setDefaultsByLang] = createSignal<
     Record<string, string>
   >({ [DEFAULT_LANGUAGE]: initialGreeting.id });
+  const [linkedLorebooks, setLinkedLorebooks] = createSignal<LinkedLorebook[]>(
+    [],
+  );
 
   const activeGreetings = () => greetingsByLang()[activeLanguage()] ?? [];
   const activeDefaultId = () =>
@@ -392,9 +403,16 @@ export function CreateBotPage() {
       activeLanguage: activeLanguage(),
       behavior: behavior() as unknown as Record<string, string>,
       customInstruction: customInstruction(),
+      lorebooks: linkedLorebooks(),
     } satisfies BotDraftFields,
     avatar: avatarFile(),
   }));
+
+  const unsavedGuard = useUnsavedChangesGuard(
+    () =>
+      !published() &&
+      draftIsMeaningful(draftSnapshot().fields, draftSnapshot().avatar),
+  );
 
   const resetToBlank = () => {
     setName("");
@@ -415,8 +433,10 @@ export function CreateBotPage() {
     setDefaultsByLang({ [DEFAULT_LANGUAGE]: fresh[0].id });
     setBehavior({ ...DEFAULT_BEHAVIOR });
     setCustomInstruction("");
+    setLinkedLorebooks([]);
     clearAvatar();
     setRestored(false);
+    setPublished(false);
     void clearBotDraft().catch(() => undefined);
   };
 
@@ -446,6 +466,9 @@ export function CreateBotPage() {
             { ...DEFAULT_BEHAVIOR, ...f.behavior } as BehaviorSettings,
           );
           setCustomInstruction(f.customInstruction ?? "");
+          setLinkedLorebooks(
+            f.lorebooks ?? (f.lorebook ? [f.lorebook] : []),
+          );
           if (draft.avatar) {
             setAvatarFile(draft.avatar);
             setAvatarLocalPreview(draft.avatar);
@@ -523,6 +546,7 @@ export function CreateBotPage() {
       greetings: collected.greetings,
       behavior: behavior(),
       customInstruction: customInstruction(),
+      lorebookIds: linkedLorebooks().map((book) => book.id),
     });
 
 
@@ -540,6 +564,7 @@ export function CreateBotPage() {
     setScenario(bot.scenario);
     setBehavior(bot.behavior);
     setCustomInstruction(bot.customInstruction);
+    setLinkedLorebooks([]);
 
     const nextLanguages = [...bot.languages];
     const greetings: Record<string, GreetingDraft[]> = {};
@@ -620,6 +645,7 @@ export function CreateBotPage() {
       });
       void clearBotDraft().catch(() => undefined);
       void loadTags(true);
+      setPublished(true);
       navigate(`/bots/${bot.slug}`, { replace: true });
     } catch (error) {
       // Only clean up when the server actually answered with an error (a
@@ -1060,6 +1086,16 @@ export function CreateBotPage() {
               error={errors().greetings}
               onEdit={() => clear("greetings")}
             />
+
+            <LorebookLinkField
+              value={linkedLorebooks()}
+              onChange={(value) => {
+                setLinkedLorebooks(value);
+                clear("lorebookIds");
+              }}
+              error={errors().lorebookIds}
+              onEdit={() => clear("lorebookIds")}
+            />
           </CardContent>
         </Card>
 
@@ -1182,6 +1218,18 @@ export function CreateBotPage() {
           </Show>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={unsavedGuard.open()}
+        onOpenChange={(open) => {
+          if (!open) unsavedGuard.keepEditing();
+        }}
+        title="Leave without publishing?"
+        description="This bot has unsaved changes and hasn't been published yet. Your draft stays in this browser so you can continue later."
+        confirmLabel="Leave anyway"
+        cancelLabel="Keep editing"
+        onConfirm={() => unsavedGuard.leave()}
+      />
     </div>
   );
 }
@@ -1199,6 +1247,7 @@ export function CreateLorebookPage() {
   const [importError, setImportError] = createSignal<string | null>(null);
   const [submitting, setSubmitting] = createSignal(false);
   const [submitError, setSubmitError] = createSignal<string | null>(null);
+  const [published, setPublished] = createSignal(false);
 
   const [name, setName] = createSignal("");
   const [summary, setSummary] = createSignal("");
@@ -1288,6 +1337,12 @@ export function CreateLorebookPage() {
         (entry.secondaryKeywords ?? "").trim(),
     );
 
+  const unsavedGuard = useUnsavedChangesGuard(
+    () =>
+      !published() &&
+      draftIsMeaningful(draftSnapshot().fields, draftSnapshot().avatar),
+  );
+
   onSettled(() => {
     void (async () => {
       try {
@@ -1352,6 +1407,7 @@ export function CreateLorebookPage() {
     setAvatarFile(null);
     setAvatarError(null);
     setRestored(false);
+    setPublished(false);
     void clearLorebookDraft().catch(() => undefined);
   };
 
@@ -1434,6 +1490,7 @@ export function CreateLorebookPage() {
       });
       void clearLorebookDraft().catch(() => undefined);
       void loadTags(true);
+      setPublished(true);
       navigate(`/lorebooks/${lorebook.slug}`, { replace: true });
     } catch (error) {
       if (uploadedKey && error instanceof ApiError) {
@@ -1758,6 +1815,18 @@ export function CreateLorebookPage() {
           </p>
         </Show>
       </form>
+
+      <ConfirmDialog
+        open={unsavedGuard.open()}
+        onOpenChange={(open) => {
+          if (!open) unsavedGuard.keepEditing();
+        }}
+        title="Leave without publishing?"
+        description="This lorebook has unsaved changes and hasn't been published yet. Your draft stays in this browser so you can continue later."
+        confirmLabel="Leave anyway"
+        cancelLabel="Keep editing"
+        onConfirm={() => unsavedGuard.leave()}
+      />
     </div>
   );
 }

@@ -20,7 +20,7 @@ export interface CatalogFilterPanelProps {
   placeholder: string;
   ariaLabel: string;
   /** What the page searches; controls that don't apply are hidden. */
-  kind?: CatalogKind | "all";
+  kind?: CatalogKind | "all" | "sessions";
   /** Extra controls rendered above the search field (e.g. a kind switcher). */
   children?: JSX.Element;
 }

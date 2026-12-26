@@ -680,7 +680,7 @@ export function UserDetailPage() {
                       }
                     >
                       {(pagedItems) => (
-                        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                        <div class="card-grid">
                           <For each={pagedItems}>
                             {(item) => (
                               <CatalogCard
@@ -734,7 +734,7 @@ export function UserDetailPage() {
                   }
                 >
                   {(people) => (
-                    <div class="grid gap-3 sm:grid-cols-2 2xl:grid-cols-4">
+                    <div class="card-grid">
                       <For each={people}>
                         {(person) => (
                           <CatalogCard item={person} kind="users" />

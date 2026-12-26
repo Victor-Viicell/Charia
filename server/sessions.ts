@@ -15,10 +15,14 @@ import {
   type ChatMessageRole,
   type ChatMessageRow,
   type ChatSessionRow,
+  type GreetingsByLanguage,
   type LorebookRow,
   type LorebookSnapshot,
+  type SessionMemory,
+  type SessionSettings,
 } from "./db/schema.js";
 import { json, readJson } from "./http.js";
+import { getUserProviderKey } from "./secrets.js";
 
 export interface SessionBotSummary {
   id: string;
@@ -37,6 +41,7 @@ export interface SessionLorebookSummary {
 
 export interface SessionMessage {
   id: string;
+  parentId: string | null;
   role: ChatMessageRole;
   content: string;
   createdAt: number;
@@ -45,7 +50,11 @@ export interface SessionMessage {
 export interface SessionSummary {
   id: string;
   bot: SessionBotSummary;
-  lorebook: SessionLorebookSummary | null;
+  lorebooks: SessionLorebookSummary[];
+  /** Session this one branched from, when started from another session. */
+  parentSessionId: string | null;
+  /** Optional display title from the session settings. */
+  title: string;
   messageCount: number;
   lastMessage: string;
   /** When the session's bot/lorebook snapshot was captured. */
@@ -56,9 +65,13 @@ export interface SessionSummary {
 
 export interface SessionDetail extends SessionSummary {
   messages: SessionMessage[];
+  /** Message the active branch currently ends on. */
+  activeLeafId: string | null;
   botSnapshot: BotSnapshot | null;
   botOverrides: BotDefinitionOverrides | null;
-  lorebookSnapshot: LorebookSnapshot | null;
+  lorebookSnapshots: LorebookSnapshot[];
+  memory: SessionMemory | null;
+  settings: SessionSettings;
 }
 
 async function currentUserId(request: Request): Promise<string | null> {
@@ -78,71 +91,191 @@ function botSummaryFromRow(row: BotRow): SessionBotSummary {
 
 function botSummary(
   session: ChatSessionRow,
-  fallback: BotRow,
+  fallback: BotRow | null,
 ): SessionBotSummary {
   const snapshot = session.botSnapshot;
-  if (!snapshot) return botSummaryFromRow(fallback);
+  if (snapshot) {
+    return {
+      id: snapshot.id,
+      slug: snapshot.slug,
+      name: snapshot.name,
+      avatarUrl: snapshot.avatarUrl,
+      inChatName: snapshot.inChatName,
+    };
+  }
+  if (fallback) return botSummaryFromRow(fallback);
   return {
-    id: snapshot.id,
-    slug: snapshot.slug,
-    name: snapshot.name,
-    avatarUrl: snapshot.avatarUrl,
-    inChatName: snapshot.inChatName,
+    id: session.botId,
+    slug: "",
+    name: "Deleted bot",
+    avatarUrl: null,
+    inChatName: "",
   };
 }
 
-function lorebookSummary(
-  session: ChatSessionRow,
-): SessionLorebookSummary | null {
-  const snapshot = session.lorebookSnapshot;
-  if (!snapshot) return null;
-  return {
+function lorebookSnapshotsOf(session: ChatSessionRow): LorebookSnapshot[] {
+  if (session.lorebookSnapshots?.length) return session.lorebookSnapshots;
+  return session.lorebookSnapshot ? [session.lorebookSnapshot] : [];
+}
+
+function lorebooksSummary(session: ChatSessionRow): SessionLorebookSummary[] {
+  return lorebookSnapshotsOf(session).map((snapshot) => ({
     id: snapshot.id,
     slug: snapshot.slug,
     name: snapshot.name,
     avatarUrl: snapshot.avatarUrl,
-  };
+  }));
 }
 
 function toMessage(row: ChatMessageRow): SessionMessage {
   return {
     id: row.id,
+    parentId: row.parentId ?? null,
     role: row.role,
     content: row.content,
     createdAt: row.createdAt.getTime(),
   };
 }
 
+function compareMessages(a: ChatMessageRow, b: ChatMessageRow): number {
+  return a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
+}
+
+/** The linear path from the active leaf back to a root. */
+function activePath(
+  messages: ChatMessageRow[],
+  activeLeafId: string | null,
+): ChatMessageRow[] {
+  if (messages.length === 0) return [];
+  const byId = new Map(messages.map((message) => [message.id, message]));
+  let current = activeLeafId ? byId.get(activeLeafId) : undefined;
+  if (!current) {
+    current = [...messages].sort(compareMessages).at(-1);
+  }
+  const path: ChatMessageRow[] = [];
+  const seen = new Set<string>();
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
+    path.push(current);
+    current = current.parentId ? byId.get(current.parentId) : undefined;
+  }
+  return path.reverse();
+}
+
+function resolveActiveLeafId(
+  messages: ChatMessageRow[],
+  preferred: string | null,
+): string | null {
+  if (messages.length === 0) return null;
+  if (preferred && messages.some((message) => message.id === preferred)) {
+    return preferred;
+  }
+  return [...messages].sort(compareMessages).at(-1)?.id ?? null;
+}
+
 /**
- * Pick the opening line for a new session: the default greeting of the first
- * listed language, then any other language with a greeting.
+ * Pick which language's greetings open a session: the viewer's preferred
+ * language when the bot has greetings for it, otherwise the bot's first
+ * configured language that has greetings.
  */
-function firstGreeting(bot: BotRow): string | null {
-  const byLanguage = bot.greetings ?? {};
-  const languages = bot.languages ?? [];
-  const order = [...new Set([...languages, ...Object.keys(byLanguage)])];
-
-  for (const language of order) {
+function greetingLanguage(
+  byLanguage: GreetingsByLanguage,
+  languages: string[],
+  preferredLanguage?: string | null,
+): string | undefined {
+  const hasGreetings = (language: string) => {
     const entry = byLanguage[language];
-    if (!entry || !Array.isArray(entry.greetings) || entry.greetings.length === 0) {
-      continue;
-    }
-    const index = Math.min(
-      Math.max(Number.isFinite(entry.default) ? entry.default : 0, 0),
-      entry.greetings.length - 1,
+    return Boolean(
+      entry &&
+        Array.isArray(entry.greetings) &&
+        entry.greetings.some((greeting) => greeting?.text?.trim()),
     );
-    const text = entry.greetings[index]?.text?.trim();
-    if (text) return text;
-  }
+  };
+  const candidates = [
+    preferredLanguage?.trim(),
+    ...languages,
+    ...Object.keys(byLanguage),
+  ];
+  return candidates.find(
+    (language): language is string =>
+      Boolean(language) && hasGreetings(language),
+  );
+}
 
-  for (const entry of Object.values(byLanguage)) {
-    for (const greeting of entry?.greetings ?? []) {
+/** Greetings for one chosen language, ready to build root branches. */
+interface PickedGreetings {
+  language: string | undefined;
+  texts: string[];
+  defaultText: string | undefined;
+}
+
+/** Pick a language's greeting texts, deduplicated, plus its default greeting. */
+function pickGreetings(
+  byLanguage: GreetingsByLanguage,
+  languages: string[],
+  preferredLanguage?: string | null,
+): PickedGreetings {
+  const language = greetingLanguage(byLanguage, languages, preferredLanguage);
+  const entry = language ? byLanguage[language] : undefined;
+  const texts: string[] = [];
+  const seen = new Set<string>();
+  let defaultText: string | undefined;
+
+  if (entry && Array.isArray(entry.greetings)) {
+    const preferred = Math.min(
+      Math.max(Number.isFinite(entry.default) ? entry.default : 0, 0),
+      Math.max(entry.greetings.length - 1, 0),
+    );
+    defaultText = entry.greetings[preferred]?.text?.trim();
+    for (const greeting of entry.greetings) {
       const text = greeting?.text?.trim();
-      if (text) return text;
+      if (!text || seen.has(text)) continue;
+      seen.add(text);
+      texts.push(text);
     }
   }
 
-  return null;
+  return { language, texts, defaultText };
+}
+
+/**
+ * Collect the chosen language's greeting variations as root branches. The
+ * language's default greeting opens the session.
+ */
+function greetingRows(
+  sessionId: string,
+  bot: Pick<BotRow, "greetings" | "languages">,
+  at: Date,
+  preferredLanguage?: string | null,
+): {
+  rows: ChatMessageRow[];
+  activeLeafId: string | null;
+  language: string | undefined;
+} {
+  const picked = pickGreetings(
+    bot.greetings ?? {},
+    bot.languages ?? [],
+    preferredLanguage,
+  );
+  const defaultIndex = Math.max(
+    0,
+    picked.defaultText ? picked.texts.indexOf(picked.defaultText) : 0,
+  );
+
+  const rows: ChatMessageRow[] = picked.texts.map((text, index) => ({
+    id: crypto.randomUUID(),
+    sessionId,
+    parentId: null,
+    role: "assistant",
+    content: text,
+    createdAt: new Date(at.getTime() + index),
+  }));
+
+  return {
+    rows,
+    activeLeafId: rows[defaultIndex]?.id ?? rows[0]?.id ?? null,
+    language: picked.language,
+  };
 }
 
 function snapshotBot(bot: BotRow, capturedAt: Date): BotSnapshot {
@@ -190,9 +323,8 @@ function snapshotLorebook(
 }
 
 /**
- * Freeze the current bot record and the lorebook it uses (when linked) for a
- * session. Later edits to either row stay out of the session until the user
- * calls `refreshSessionSnapshot`.
+ * Freeze the current bot record and every linked lorebook for a session.
+ * Later edits stay out of the session until `refreshSessionSnapshot`.
  */
 async function captureSnapshots(
   bot: BotRow,
@@ -200,19 +332,32 @@ async function captureSnapshots(
 ): Promise<{
   botSnapshot: BotSnapshot;
   lorebookSnapshot: LorebookSnapshot | null;
+  lorebookSnapshots: LorebookSnapshot[];
 }> {
-  let lorebookSnapshot: LorebookSnapshot | null = null;
-  if (bot.lorebookId) {
-    const [book] = await db
+  const ids = (
+    bot.lorebookIds?.length
+      ? bot.lorebookIds
+      : bot.lorebookId
+        ? [bot.lorebookId]
+        : []
+  ).filter(Boolean);
+
+  const lorebookSnapshots: LorebookSnapshot[] = [];
+  if (ids.length > 0) {
+    const books = await db
       .select()
       .from(lorebooks)
-      .where(eq(lorebooks.id, bot.lorebookId))
-      .limit(1);
-    if (book) lorebookSnapshot = snapshotLorebook(book, capturedAt);
+      .where(inArray(lorebooks.id, ids));
+    const byId = new Map(books.map((book) => [book.id, book]));
+    for (const id of ids) {
+      const book = byId.get(id);
+      if (book) lorebookSnapshots.push(snapshotLorebook(book, capturedAt));
+    }
   }
   return {
     botSnapshot: snapshotBot(bot, capturedAt),
-    lorebookSnapshot,
+    lorebookSnapshot: lorebookSnapshots[0] ?? null,
+    lorebookSnapshots,
   };
 }
 
@@ -221,19 +366,21 @@ async function messagesFor(sessionId: string): Promise<ChatMessageRow[]> {
     .select()
     .from(chatMessages)
     .where(eq(chatMessages.sessionId, sessionId))
-    .orderBy(asc(chatMessages.createdAt));
+    .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
 }
 
 function summaryFromSession(
   session: ChatSessionRow,
-  bot: BotRow,
+  bot: BotRow | null,
   messageCount: number,
   lastMessage: string,
 ): SessionSummary {
   return {
     id: session.id,
     bot: botSummary(session, bot),
-    lorebook: lorebookSummary(session),
+    lorebooks: lorebooksSummary(session),
+    parentSessionId: session.parentSessionId ?? null,
+    title: session.settings?.title ?? "",
     messageCount,
     lastMessage,
     snapshotAt: session.botSnapshot?.capturedAt ?? null,
@@ -242,22 +389,48 @@ function summaryFromSession(
   };
 }
 
+function normalizeMemory(value: unknown): SessionMemory | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const summary = typeof record.summary === "string" ? record.summary : "";
+  if (!summary.trim()) return null;
+  return {
+    summary,
+    messageCount:
+      typeof record.messageCount === "number" &&
+      Number.isFinite(record.messageCount)
+        ? Math.max(0, Math.trunc(record.messageCount))
+        : 0,
+    updatedAt:
+      typeof record.updatedAt === "number" && Number.isFinite(record.updatedAt)
+        ? record.updatedAt
+        : Date.now(),
+  };
+}
+
 async function sessionDetail(
   session: ChatSessionRow,
-  bot: BotRow,
+  bot: BotRow | null,
 ): Promise<SessionDetail> {
-  const messages = await messagesFor(session.id);
+  const rows = await messagesFor(session.id);
+  const activeLeafId = resolveActiveLeafId(rows, session.activeLeafId ?? null);
+  const path = activePath(rows, activeLeafId);
   return {
     ...summaryFromSession(
       session,
       bot,
-      messages.length,
-      messages.at(-1)?.content ?? "",
+      path.length,
+      path.at(-1)?.content ?? "",
     ),
-    messages: messages.map(toMessage),
+    messages: [...rows].sort(compareMessages).map(toMessage),
+    activeLeafId,
     botSnapshot: session.botSnapshot ?? null,
     botOverrides: session.botOverrides ?? null,
-    lorebookSnapshot: session.lorebookSnapshot ?? null,
+    lorebookSnapshots: lorebookSnapshotsOf(session),
+    memory: normalizeMemory(session.memory),
+    settings: session.settings ?? {},
   };
 }
 
@@ -266,49 +439,59 @@ export async function listSessions(request: Request): Promise<Response> {
   const userId = await currentUserId(request);
   if (!userId) return json({ error: "Sign in to view your sessions." }, 401);
 
+  const botId = new URL(request.url).searchParams.get("botId")?.trim();
+  const conditions = [
+    eq(chatSessions.userId, userId),
+    isNull(chatSessions.archivedAt),
+  ];
+  if (botId) conditions.push(eq(chatSessions.botId, botId));
+
   const rows = await db
     .select({ session: chatSessions, bot: bots })
     .from(chatSessions)
-    .innerJoin(bots, eq(chatSessions.botId, bots.id))
-    .where(
-      and(eq(chatSessions.userId, userId), isNull(chatSessions.archivedAt)),
-    )
+    .leftJoin(bots, eq(chatSessions.botId, bots.id))
+    .where(and(...conditions))
     .orderBy(desc(chatSessions.updatedAt))
     .limit(100);
 
   if (rows.length === 0) return json({ sessions: [] });
 
   const ids = rows.map((row) => row.session.id);
-  const messages = await db
-    .select({
-      sessionId: chatMessages.sessionId,
-      content: chatMessages.content,
-    })
+  const allMessages = await db
+    .select()
     .from(chatMessages)
     .where(inArray(chatMessages.sessionId, ids))
-    .orderBy(asc(chatMessages.createdAt));
+    .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
 
-  const counts = new Map<string, number>();
-  const lastMessage = new Map<string, string>();
-  for (const message of messages) {
-    counts.set(message.sessionId, (counts.get(message.sessionId) ?? 0) + 1);
-    lastMessage.set(message.sessionId, message.content);
+  const bySession = new Map<string, ChatMessageRow[]>();
+  for (const message of allMessages) {
+    const list = bySession.get(message.sessionId) ?? [];
+    list.push(message);
+    bySession.set(message.sessionId, list);
   }
 
-  const sessions: SessionSummary[] = rows.map((row) =>
-    summaryFromSession(
+  const sessions: SessionSummary[] = rows.map((row) => {
+    const sessionMessages = bySession.get(row.session.id) ?? [];
+    const leafId = resolveActiveLeafId(
+      sessionMessages,
+      row.session.activeLeafId ?? null,
+    );
+    const path = activePath(sessionMessages, leafId);
+    return summaryFromSession(
       row.session,
       row.bot,
-      counts.get(row.session.id) ?? 0,
-      lastMessage.get(row.session.id) ?? "",
-    ),
-  );
+      path.length,
+      path.at(-1)?.content ?? "",
+    );
+  });
 
   return json({ sessions });
 }
 
 const openSchema = z.object({
   botSlug: z.string().trim().min(1).max(200),
+  /** Viewer's preferred language; picks which greetings open the session. */
+  language: z.string().trim().max(64).optional(),
 });
 
 /**
@@ -344,8 +527,13 @@ export async function openSession(request: Request): Promise<Response> {
       .select()
       .from(chatSessions)
       .where(
-        and(eq(chatSessions.userId, userId), eq(chatSessions.botId, bot.id)),
+        and(
+          eq(chatSessions.userId, userId),
+          eq(chatSessions.botId, bot.id),
+          isNull(chatSessions.archivedAt),
+        ),
       )
+      .orderBy(desc(chatSessions.updatedAt))
       .limit(1);
     return existing ?? null;
   };
@@ -360,11 +548,19 @@ export async function openSession(request: Request): Promise<Response> {
       updatedAt: Date;
       botSnapshot?: BotSnapshot;
       lorebookSnapshot?: LorebookSnapshot | null;
+      lorebookSnapshots?: LorebookSnapshot[];
+      activeLeafId?: string | null;
     } = { archivedAt: null, updatedAt: now };
     if (!existing.botSnapshot) {
       const snapshots = await captureSnapshots(bot, now);
       patch.botSnapshot = snapshots.botSnapshot;
       patch.lorebookSnapshot = snapshots.lorebookSnapshot;
+      patch.lorebookSnapshots = snapshots.lorebookSnapshots;
+    }
+    if (!existing.activeLeafId) {
+      const rows = await messagesFor(existing.id);
+      const leafId = resolveActiveLeafId(rows, null);
+      if (leafId) patch.activeLeafId = leafId;
     }
     const [updated] = await db
       .update(chatSessions)
@@ -377,6 +573,7 @@ export async function openSession(request: Request): Promise<Response> {
 
   const snapshots = await captureSnapshots(bot, now);
   const id = crypto.randomUUID();
+  const greetings = greetingRows(id, bot, now, parsed.data.language);
   let created: ChatSessionRow | undefined;
   try {
     [created] = await db
@@ -387,13 +584,16 @@ export async function openSession(request: Request): Promise<Response> {
         botId: bot.id,
         botSnapshot: snapshots.botSnapshot,
         lorebookSnapshot: snapshots.lorebookSnapshot,
+        lorebookSnapshots: snapshots.lorebookSnapshots,
+        settings: greetings.language ? { language: greetings.language } : null,
+        activeLeafId: greetings.activeLeafId,
         createdAt: now,
         updatedAt: now,
       })
       .returning();
   } catch {
-    // A concurrent request may have created the row between our lookup and
-    // insert; the unique (user, bot) index keeps it to one session.
+    // A concurrent request may have created an active session between our
+    // lookup and insert; reuse it instead of failing the open.
     existing = await findExisting();
     if (!existing) {
       return json({ error: "Could not start the session. Try again." }, 500);
@@ -405,6 +605,7 @@ export async function openSession(request: Request): Promise<Response> {
         .set({
           botSnapshot: snapshots.botSnapshot,
           lorebookSnapshot: snapshots.lorebookSnapshot,
+          lorebookSnapshots: snapshots.lorebookSnapshots,
         })
         .where(eq(chatSessions.id, session.id))
         .returning();
@@ -417,19 +618,108 @@ export async function openSession(request: Request): Promise<Response> {
     return json({ error: "Could not start the session. Try again." }, 500);
   }
 
-  const greeting = firstGreeting(bot);
-  if (greeting) {
-    await db.insert(chatMessages).values({
-      id: crypto.randomUUID(),
-      sessionId: id,
-      role: "assistant",
-      content: greeting,
-      createdAt: now,
-    });
+  if (greetings.rows.length > 0) {
+    await db.insert(chatMessages).values(greetings.rows);
   }
 
   return json(
     { session: await sessionDetail(created, bot), created: true },
+    201,
+  );
+}
+
+const newSchema = z.object({
+  /** Viewer's preferred language; picks which greetings open the session. */
+  language: z.string().trim().max(64).optional(),
+});
+
+/**
+ * `POST /api/sessions/:id/new` — start a fresh session with the same bot,
+ * branching it under the current session so the tree view can show lineage.
+ */
+export async function newSession(
+  request: Request,
+  id: string,
+): Promise<Response> {
+  const userId = await currentUserId(request);
+  if (!userId) {
+    return json({ error: "Sign in to start a new session." }, 401);
+  }
+
+  const [current] = await db
+    .select()
+    .from(chatSessions)
+    .where(eq(chatSessions.id, id))
+    .limit(1);
+  if (!current || current.userId !== userId) {
+    return json({ error: "Session not found." }, 404);
+  }
+
+  const [bot] = await db
+    .select()
+    .from(bots)
+    .where(eq(bots.id, current.botId))
+    .limit(1);
+
+  const now = new Date();
+  let snapshots: {
+    botSnapshot: BotSnapshot;
+    lorebookSnapshot: LorebookSnapshot | null;
+    lorebookSnapshots: LorebookSnapshot[];
+  };
+  if (bot) {
+    snapshots = await captureSnapshots(bot, now);
+  } else if (current.botSnapshot) {
+    const lorebookSnapshots = lorebookSnapshotsOf(current);
+    snapshots = {
+      botSnapshot: current.botSnapshot,
+      lorebookSnapshot: lorebookSnapshots[0] ?? null,
+      lorebookSnapshots,
+    };
+  } else {
+    return json({ error: "Bot not found." }, 404);
+  }
+
+  const newId = crypto.randomUUID();
+  const body = newSchema.safeParse((await readJson(request)) ?? {});
+  const greetings = greetingRows(
+    newId,
+    bot ?? snapshots.botSnapshot,
+    now,
+    body.success ? body.data.language : undefined,
+  );
+  const inheritedSettings: SessionSettings = {
+    ...(current.settings?.personaId
+      ? { personaId: current.settings.personaId }
+      : {}),
+    ...(greetings.language ? { language: greetings.language } : {}),
+  };
+  const [created] = await db
+    .insert(chatSessions)
+    .values({
+      id: newId,
+      userId,
+      botId: current.botId,
+      parentSessionId: current.id,
+      botSnapshot: snapshots.botSnapshot,
+      lorebookSnapshot: snapshots.lorebookSnapshot,
+      lorebookSnapshots: snapshots.lorebookSnapshots,
+      settings: Object.keys(inheritedSettings).length > 0 ? inheritedSettings : null,
+      activeLeafId: greetings.activeLeafId,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
+  if (!created) {
+    return json({ error: "Could not start a new session. Try again." }, 500);
+  }
+
+  if (greetings.rows.length > 0) {
+    await db.insert(chatMessages).values(greetings.rows);
+  }
+
+  return json(
+    { session: await sessionDetail(created, bot ?? null), created: true },
     201,
   );
 }
@@ -445,7 +735,7 @@ export async function getSession(
   const [row] = await db
     .select({ session: chatSessions, bot: bots })
     .from(chatSessions)
-    .innerJoin(bots, eq(chatSessions.botId, bots.id))
+    .leftJoin(bots, eq(chatSessions.botId, bots.id))
     .where(eq(chatSessions.id, id))
     .limit(1);
 
@@ -486,25 +776,143 @@ export async function sendMessage(
   }
 
   const now = new Date();
+  const existingMessages = await messagesFor(session.id);
+  const parentId = resolveActiveLeafId(
+    existingMessages,
+    session.activeLeafId ?? null,
+  );
   const row: ChatMessageRow = {
     id: crypto.randomUUID(),
     sessionId: session.id,
+    parentId,
     role: "user",
     content: parsed.data.content,
     createdAt: now,
   };
 
+  let updatedSession: ChatSessionRow | undefined;
   try {
     await db.insert(chatMessages).values(row);
-    await db
+    [updatedSession] = await db
       .update(chatSessions)
-      .set({ archivedAt: null, updatedAt: now })
-      .where(eq(chatSessions.id, session.id));
+      .set({ archivedAt: null, updatedAt: now, activeLeafId: row.id })
+      .where(eq(chatSessions.id, session.id))
+      .returning();
   } catch {
     return json({ error: "Could not save the message. Try again." }, 500);
   }
 
-  return json({ message: toMessage(row) }, 201);
+  const [bot] = await db
+    .select()
+    .from(bots)
+    .where(eq(bots.id, session.botId))
+    .limit(1);
+  if (!updatedSession) {
+    return json({ error: "Could not update the session. Try again." }, 500);
+  }
+
+  return json(
+    {
+      message: toMessage(row),
+      session: await sessionDetail(updatedSession, bot ?? null),
+    },
+    201,
+  );
+}
+
+const activeMessageSchema = z.object({
+  messageId: z.string().trim().min(1).max(120),
+  /** `branch` follows the newest child to its leaf; `message` stops right here. */
+  target: z.enum(["branch", "message"]).optional(),
+});
+
+/**
+ * `POST /api/sessions/:id/active` — switch the conversation to another branch
+ * by naming any message in it. Duplicate siblings are created naturally: a new
+ * message is always appended as a child of the active leaf.
+ */
+export async function setActiveMessage(
+  request: Request,
+  id: string,
+): Promise<Response> {
+  const userId = await currentUserId(request);
+  if (!userId) return json({ error: "Sign in to view this session." }, 401);
+
+  const [row] = await db
+    .select({ session: chatSessions, bot: bots })
+    .from(chatSessions)
+    .leftJoin(bots, eq(chatSessions.botId, bots.id))
+    .where(eq(chatSessions.id, id))
+    .limit(1);
+  if (!row || row.session.userId !== userId) {
+    return json({ error: "Session not found." }, 404);
+  }
+
+  const parsed = activeMessageSchema.safeParse(await readJson(request));
+  if (!parsed.success) {
+    return json(
+      { error: parsed.error.issues[0]?.message ?? "Missing message." },
+      400,
+    );
+  }
+
+  const rows = await messagesFor(row.session.id);
+  const target = rows.find((message) => message.id === parsed.data.messageId);
+  if (!target) return json({ error: "Message not found." }, 404);
+
+  let leafId = target.id;
+  if ((parsed.data.target ?? "branch") === "branch") {
+    const children = new Map<string, ChatMessageRow[]>();
+    for (const message of rows) {
+      if (!message.parentId) continue;
+      const list = children.get(message.parentId) ?? [];
+      list.push(message);
+      children.set(message.parentId, list);
+    }
+    for (const list of children.values()) list.sort(compareMessages);
+
+    const visited = new Set<string>([leafId]);
+    let current = target;
+    for (;;) {
+      const list = children.get(current.id);
+      const next = list?.[list.length - 1];
+      if (!next || visited.has(next.id)) break;
+      visited.add(next.id);
+      current = next;
+    }
+    leafId = current.id;
+  }
+
+  const [updated] = await db
+    .update(chatSessions)
+    .set({ activeLeafId: leafId, updatedAt: new Date() })
+    .where(eq(chatSessions.id, row.session.id))
+    .returning();
+  if (!updated) {
+    return json({ error: "Could not switch branches. Try again." }, 500);
+  }
+
+  return json({ session: await sessionDetail(updated, row.bot) });
+}
+
+/** `DELETE /api/sessions/:id` — permanently remove a session and its messages. */
+export async function deleteSession(
+  request: Request,
+  id: string,
+): Promise<Response> {
+  const userId = await currentUserId(request);
+  if (!userId) return json({ error: "Sign in to delete this session." }, 401);
+
+  const [existing] = await db
+    .select({ id: chatSessions.id })
+    .from(chatSessions)
+    .where(and(eq(chatSessions.id, id), eq(chatSessions.userId, userId)))
+    .limit(1);
+  if (!existing) return json({ error: "Session not found." }, 404);
+
+  await db.delete(chatMessages).where(eq(chatMessages.sessionId, id));
+  await db.delete(chatSessions).where(eq(chatSessions.id, id));
+  return json({ ok: true });
 }
 
 /** `POST /api/sessions/:id/archive` — hide a session from the active list. */
@@ -560,6 +968,7 @@ export async function refreshSessionSnapshot(
     .set({
       botSnapshot: snapshots.botSnapshot,
       lorebookSnapshot: snapshots.lorebookSnapshot,
+      lorebookSnapshots: snapshots.lorebookSnapshots,
     })
     .where(eq(chatSessions.id, session.id))
     .returning();
@@ -641,6 +1050,349 @@ export async function setSessionOverrides(
     .from(bots)
     .where(eq(bots.id, updated.botId))
     .limit(1);
-  if (!bot) return json({ error: "Bot not found." }, 404);
-  return json({ session: await sessionDetail(updated, bot) });
+  return json({ session: await sessionDetail(updated, bot ?? null) });
+}
+
+const sessionSettingsSchema = z.object({
+  title: z.string().trim().max(120).optional(),
+  personaId: z.string().trim().max(80).nullable().optional(),
+  language: z.string().trim().max(64).optional(),
+});
+
+const sessionMemorySchema = z.object({
+  summary: z.string().trim().min(1).max(20_000),
+  messageCount: z.number().int().nonnegative(),
+});
+
+const sessionPatchSchema = z.object({
+  memory: sessionMemorySchema.nullable().optional(),
+  settings: sessionSettingsSchema.optional(),
+});
+
+function cleanSettings(
+  value: z.infer<typeof sessionSettingsSchema>,
+): SessionSettings {
+  const result: SessionSettings = {};
+  const title = value.title?.trim();
+  if (title) result.title = title;
+  if (value.personaId) result.personaId = value.personaId;
+  const language = value.language?.trim();
+  if (language) result.language = language;
+  return result;
+}
+
+/**
+ * Swap a session's root greeting branches to another language's greetings.
+ * Branches that already started a conversation are kept; untouched greetings
+ * for other languages are removed. Returns the leaf to activate.
+ */
+async function applyGreetingLanguage(
+  sessionId: string,
+  picked: PickedGreetings,
+  at: Date,
+): Promise<string | null> {
+  const messages = await messagesFor(sessionId);
+  const roots = messages.filter(
+    (message) => message.parentId === null && message.role === "assistant",
+  );
+  const hasChildren = new Set(
+    messages
+      .map((message) => message.parentId)
+      .filter((id): id is string => Boolean(id)),
+  );
+  const rootByText = new Map<string, ChatMessageRow>();
+  for (const root of roots) {
+    const text = root.content.trim();
+    if (!rootByText.has(text)) rootByText.set(text, root);
+  }
+  const targetTexts = new Set(picked.texts);
+  const staleRootIds = roots
+    .filter(
+      (root) =>
+        !targetTexts.has(root.content.trim()) && !hasChildren.has(root.id),
+    )
+    .map((root) => root.id);
+  const missing = picked.texts.filter((text) => !rootByText.has(text));
+  const latest =
+    messages.length > 0
+      ? [...messages].sort(compareMessages).at(-1)!.createdAt.getTime()
+      : at.getTime();
+  const newRows: ChatMessageRow[] = missing.map((text, index) => ({
+    id: crypto.randomUUID(),
+    sessionId,
+    parentId: null,
+    role: "assistant",
+    content: text,
+    createdAt: new Date(latest + index + 1),
+  }));
+
+  if (staleRootIds.length > 0) {
+    await db
+      .delete(chatMessages)
+      .where(inArray(chatMessages.id, staleRootIds));
+  }
+  if (newRows.length > 0) {
+    await db.insert(chatMessages).values(newRows);
+  }
+
+  const rootIdFor = (text: string | undefined) => {
+    if (!text) return undefined;
+    const existing = rootByText.get(text);
+    if (existing) return existing.id;
+    const index = missing.indexOf(text);
+    return index >= 0 ? newRows[index]?.id : undefined;
+  };
+  return rootIdFor(picked.defaultText) ?? rootIdFor(picked.texts[0]) ?? null;
+}
+
+/**
+ * `PATCH /api/sessions/:id` — update the session's memory summary or settings.
+ * Only the fields present in the body are replaced.
+ */
+export async function updateSession(
+  request: Request,
+  id: string,
+): Promise<Response> {
+  const userId = await currentUserId(request);
+  if (!userId) return json({ error: "Sign in to edit this session." }, 401);
+
+  const [row] = await db
+    .select({ session: chatSessions, bot: bots })
+    .from(chatSessions)
+    .leftJoin(bots, eq(chatSessions.botId, bots.id))
+    .where(eq(chatSessions.id, id))
+    .limit(1);
+  if (!row || row.session.userId !== userId) {
+    return json({ error: "Session not found." }, 404);
+  }
+
+  const parsed = sessionPatchSchema.safeParse(await readJson(request));
+  if (!parsed.success) {
+    return json(
+      { error: parsed.error.issues[0]?.message ?? "Invalid session update." },
+      400,
+    );
+  }
+
+  const patch: Partial<typeof chatSessions.$inferInsert> = {};
+  if (parsed.data.memory !== undefined) {
+    patch.memory = parsed.data.memory
+      ? { ...parsed.data.memory, updatedAt: Date.now() }
+      : null;
+  }
+  if (parsed.data.settings !== undefined) {
+    const nextSettings = cleanSettings(parsed.data.settings);
+    patch.settings = nextSettings;
+    const requestedLanguage = nextSettings.language;
+    if (
+      requestedLanguage &&
+      requestedLanguage !== row.session.settings?.language
+    ) {
+      const source = row.session.botSnapshot ?? row.bot;
+      if (source) {
+        const picked = pickGreetings(
+          source.greetings ?? {},
+          source.languages ?? [],
+          requestedLanguage,
+        );
+        if (picked.language === requestedLanguage && picked.texts.length > 0) {
+          patch.activeLeafId = await applyGreetingLanguage(
+            row.session.id,
+            picked,
+            new Date(),
+          );
+        }
+      }
+    }
+  }
+
+  if (Object.keys(patch).length === 0) {
+    return json({ session: await sessionDetail(row.session, row.bot) });
+  }
+
+  patch.updatedAt = new Date();
+  const [updated] = await db
+    .update(chatSessions)
+    .set(patch)
+    .where(eq(chatSessions.id, row.session.id))
+    .returning();
+  if (!updated) {
+    return json({ error: "Could not save the changes. Try again." }, 500);
+  }
+  return json({ session: await sessionDetail(updated, row.bot) });
+}
+
+const SUMMARY_SYSTEM_PROMPT =
+  "You write concise long-term memory summaries for an ongoing roleplay chat. " +
+  "Capture important events, relationships, character details, promises, and the current situation. " +
+  "Write in plain prose, no preamble or bullet list. Return only the summary, under 180 words.";
+
+async function requestSummaryCompletion(
+  provider: "deepseek" | "openrouter",
+  apiKey: string,
+  systemPrompt: string,
+  userPrompt: string,
+): Promise<{ text: string } | { error: string }> {
+  const endpoint =
+    provider === "deepseek"
+      ? "https://api.deepseek.com/chat/completions"
+      : "https://openrouter.ai/api/v1/chat/completions";
+  const model = provider === "deepseek" ? "deepseek-chat" : "openrouter/auto";
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    authorization: `Bearer ${apiKey}`,
+  };
+  if (provider === "openrouter") {
+    headers["HTTP-Referer"] = "https://charia.app";
+    headers["X-Title"] = "Charia";
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model,
+        temperature: 0.4,
+        max_tokens: 400,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+      }),
+    });
+  } catch {
+    return {
+      error:
+        "Could not reach the AI provider. Check your connection and try again.",
+    };
+  }
+
+  const data = (await response.json().catch(() => null)) as {
+    choices?: { message?: { content?: unknown } }[];
+    error?: { message?: unknown } | string;
+    message?: unknown;
+  } | null;
+
+  if (!response.ok) {
+    const rawError = data?.error;
+    const providerMessage =
+      typeof rawError === "string"
+        ? rawError
+        : rawError &&
+            typeof rawError === "object" &&
+            typeof (rawError as { message?: unknown }).message === "string"
+          ? (rawError as { message: string }).message
+          : typeof data?.message === "string"
+            ? data.message
+            : "";
+    return {
+      error:
+        providerMessage ||
+        `The provider rejected the request (${response.status}).`,
+    };
+  }
+
+  const content = data?.choices?.[0]?.message?.content;
+  let text = "";
+  if (typeof content === "string") {
+    text = content;
+  } else if (Array.isArray(content)) {
+    text = content
+      .map((part) =>
+        part &&
+        typeof part === "object" &&
+        typeof (part as { text?: unknown }).text === "string"
+          ? (part as { text: string }).text
+          : "",
+      )
+      .join("");
+  }
+  text = text.trim();
+  if (!text) return { error: "The provider returned an empty summary." };
+  return { text };
+}
+
+/**
+ * `POST /api/sessions/:id/memory/generate` — ask the reader's configured AI
+ * provider to summarize the active branch for long-term memory.
+ */
+export async function generateSessionSummary(
+  request: Request,
+  id: string,
+): Promise<Response> {
+  const userId = await currentUserId(request);
+  if (!userId) return json({ error: "Sign in to generate a summary." }, 401);
+
+  const [row] = await db
+    .select({ session: chatSessions, bot: bots })
+    .from(chatSessions)
+    .leftJoin(bots, eq(chatSessions.botId, bots.id))
+    .where(eq(chatSessions.id, id))
+    .limit(1);
+  if (!row || row.session.userId !== userId) {
+    return json({ error: "Session not found." }, 404);
+  }
+
+  const rows = await messagesFor(row.session.id);
+  const leafId = resolveActiveLeafId(rows, row.session.activeLeafId ?? null);
+  const path = activePath(rows, leafId);
+  if (path.length === 0) {
+    return json({ error: "There is nothing to summarize yet." }, 400);
+  }
+
+  const deepseekKey = await getUserProviderKey(userId, "deepseek");
+  const openrouterKey = deepseekKey
+    ? null
+    : await getUserProviderKey(userId, "openrouter");
+  if (!deepseekKey && !openrouterKey) {
+    return json(
+      {
+        error:
+          "Add a DeepSeek or OpenRouter API key in Secrets to generate a summary.",
+      },
+      400,
+    );
+  }
+
+  const speaker =
+    (row.session.botSnapshot?.inChatName ??
+      row.session.botSnapshot?.name ??
+      row.bot?.name ??
+      "The bot"
+    ).trim() || "The bot";
+  const transcript = path
+    .map(
+      (message) =>
+        `${message.role === "user" ? "User" : speaker}: ${message.content}`,
+    )
+    .join("\n\n");
+  const clipped =
+    transcript.length > 16_000
+      ? `...\n${transcript.slice(-16_000)}`
+      : transcript;
+  const previous = normalizeMemory(row.session.memory)?.summary.trim();
+  const userPrompt = `${
+    previous ? `Existing summary:\n${previous}\n\n` : ""
+  }Conversation:\n\n${clipped}\n\nWrite the updated long-term memory summary for this chat.`;
+
+  const result = deepseekKey
+    ? await requestSummaryCompletion(
+        "deepseek",
+        deepseekKey,
+        SUMMARY_SYSTEM_PROMPT,
+        userPrompt,
+      )
+    : await requestSummaryCompletion(
+        "openrouter",
+        openrouterKey!,
+        SUMMARY_SYSTEM_PROMPT,
+        userPrompt,
+      );
+
+  if ("error" in result) {
+    return json({ error: result.error }, 502);
+  }
+  return json({ summary: result.text });
 }

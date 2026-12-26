@@ -279,3 +279,41 @@
 .scrollbar-thin::-webkit-scrollbar-thumb:hover {
   background-color: var(--scrollbar-thumb-hover);
 }
+
+/* ==========================================================================
+ * Card grids
+ *
+ * Columns follow the available content width rather than the viewport, so
+ * opening the desktop sidebar drops a column instead of squeezing cards.
+ * Thresholds mirror the content widths at the old sm/lg/2xl breakpoints.
+ * ========================================================================== */
+.app-content-container {
+  container-type: inline-size;
+}
+
+.card-grid,
+.card-grid-3 {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+
+@container (min-width: 592px) {
+  .card-grid,
+  .card-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 940px) {
+  .card-grid,
+  .card-grid-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 1450px) {
+  .card-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

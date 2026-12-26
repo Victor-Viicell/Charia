@@ -57,6 +57,18 @@ export const personas = sqliteTable(
 
 export type PersonaRow = typeof personas.$inferSelect;
 
+/** API keys the reader supplies for their own AI providers. */
+export const userSecrets = sqliteTable("user_secrets", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  deepseekKey: text("deepseek_key"),
+  openrouterKey: text("openrouter_key"),
+  updatedAt: timestamp("updated_at"),
+});
+
+export type UserSecretsRow = typeof userSecrets.$inferSelect;
+
 /** A user-authored roleplay bot. */
 export const bots = sqliteTable(
   "bots",
@@ -73,8 +85,13 @@ export const bots = sqliteTable(
     avatarUrl: text("avatar_url"),
     /** UploadThing file key, kept so the file can be cleaned up later. */
     avatarKey: text("avatar_key"),
-    /** Optional lorebook this bot draws world knowledge from. */
+    /** Legacy first linked lorebook; kept in sync with `lorebookIds`. */
     lorebookId: text("lorebook_id"),
+    /** Ordered lorebooks this bot draws world knowledge from. */
+    lorebookIds: text("lorebook_ids", { mode: "json" })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
     tags: text("tags", { mode: "json" })
       .$type<string[]>()
       .notNull()
@@ -441,7 +458,26 @@ export interface BotDefinitionOverrides {
   customInstruction?: string;
 }
 
-/** One conversation between a user and a bot. Reused when a bot is opened again. */
+/** Long-term memory summary for a session. */
+export interface SessionMemory {
+  /** Summary text folded into the prompt as long-term memory. */
+  summary: string;
+  /** Active-path message count when the summary was last saved. */
+  messageCount: number;
+  updatedAt: number;
+}
+
+/** Per-session preferences (not part of the frozen bot definition). */
+export interface SessionSettings {
+  /** Optional display title used in session lists. */
+  title?: string;
+  /** Persona the reader speaks as in this session. */
+  personaId?: string | null;
+  /** Language whose greetings and opening branch this session uses. */
+  language?: string;
+}
+
+/** One conversation between a user and a bot. */
 export const chatSessions = sqliteTable(
   "chat_sessions",
   {
@@ -449,14 +485,24 @@ export const chatSessions = sqliteTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    botId: text("bot_id")
-      .notNull()
-      .references(() => bots.id, { onDelete: "cascade" }),
+    /** Origin bot id; intentionally no FK so the session snapshot survives deletion. */
+    botId: text("bot_id").notNull(),
+    /** Session this one was branched from when the reader starts a new chat. */
+    parentSessionId: text("parent_session_id"),
     /** Frozen bot/lorebook state for this session. */
     botSnapshot: text("bot_snapshot", { mode: "json" }).$type<BotSnapshot | null>(),
+    /** Legacy first lorebook snapshot; readers fall back to it when needed. */
     lorebookSnapshot: text("lorebook_snapshot", { mode: "json" }).$type<LorebookSnapshot | null>(),
+    /** Ordered lorebooks captured for this session. */
+    lorebookSnapshots: text("lorebook_snapshots", { mode: "json" }).$type<LorebookSnapshot[] | null>(),
     /** Session-local definition overrides layered over the snapshot. */
     botOverrides: text("bot_overrides", { mode: "json" }).$type<BotDefinitionOverrides | null>(),
+    /** Session-scoped memory summary. */
+    memory: text("memory", { mode: "json" }).$type<SessionMemory | null>(),
+    /** Session-level preferences. */
+    settings: text("settings", { mode: "json" }).$type<SessionSettings | null>(),
+    /** Message the conversation currently ends on; selects the active branch. */
+    activeLeafId: text("active_leaf_id"),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
     createdAt: timestamp("created_at"),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" })
@@ -464,7 +510,7 @@ export const chatSessions = sqliteTable(
       .notNull(),
   },
   (table) => [
-    uniqueIndex("chat_sessions_user_bot_idx").on(table.userId, table.botId),
+    index("chat_sessions_user_bot_idx").on(table.userId, table.botId),
     index("chat_sessions_user_idx").on(table.userId, table.updatedAt),
     index("chat_sessions_bot_idx").on(table.botId),
   ],
@@ -472,7 +518,7 @@ export const chatSessions = sqliteTable(
 
 export type ChatSessionRow = typeof chatSessions.$inferSelect;
 
-/** One message inside a chat session. */
+/** One message inside a chat session; siblings sharing a parent are branches. */
 export const chatMessages = sqliteTable(
   "chat_messages",
   {
@@ -480,6 +526,8 @@ export const chatMessages = sqliteTable(
     sessionId: text("session_id")
       .notNull()
       .references(() => chatSessions.id, { onDelete: "cascade" }),
+    /** Parent message in the conversation tree; null for greeting roots. */
+    parentId: text("parent_id"),
     role: text("role").$type<ChatMessageRole>().notNull(),
     content: text("content").notNull(),
     createdAt: timestamp("created_at"),

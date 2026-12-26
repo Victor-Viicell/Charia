@@ -12,6 +12,17 @@ const VERSION = 1;
 const BOT_KEY = "bot";
 const LOREBOOK_KEY = "lorebook";
 
+/** Public lorebook details saved with a bot draft while the user writes. */
+export interface BotDraftLorebook {
+  /** Internal id used when submitting. */
+  id: string;
+  /** Public slug shown as the lorebook's ID. */
+  slug: string;
+  name: string;
+  avatarUrl: string | null;
+  entryCount?: number;
+}
+
 export interface BotDraftFields {
   name: string;
   tagline: string;
@@ -32,6 +43,10 @@ export interface BotDraftFields {
   activeLanguage: string;
   behavior: Record<string, string>;
   customInstruction: string;
+  /** Legacy single linked lorebook draft, kept so old drafts still restore. */
+  lorebook?: BotDraftLorebook | null;
+  /** Linked lorebook drafts, in order. */
+  lorebooks?: BotDraftLorebook[];
 }
 
 export interface BotDraft {

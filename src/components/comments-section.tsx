@@ -21,6 +21,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
 import { ReportDialog } from "~/components/report-dialog";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { getInitials } from "~/components/layout/app-shell";
 import { useAuth } from "~/lib/auth";
 import {
@@ -87,6 +88,9 @@ export function CommentsSection(props: CommentsSectionProps) {
   const [comments, setComments] = createSignal<CommentItem[]>([]);
   const [loading, setLoading] = createSignal(true);
   const [error, setError] = createSignal<string | null>(null);
+  const [pendingDelete, setPendingDelete] = createSignal<CommentItem | null>(
+    null,
+  );
   const [sort, setSort] = createSignal<SortOrder>("top");
   const [draft, setDraft] = createSignal("");
   const [replyTo, setReplyTo] = createSignal<CommentItem | null>(null);
@@ -224,21 +228,14 @@ export function CommentsSection(props: CommentsSectionProps) {
     }
   };
 
-  const handleDelete = async (comment: CommentItem) => {
-    if (!window.confirm("Delete this comment and its replies?")) return;
-    try {
-      await deleteComment(comment.id);
-      setComments((list) =>
-        list.filter(
-          (entry) => entry.id !== comment.id && entry.parentId !== comment.id,
-        ),
-      );
-      if (replyTo()?.id === comment.id) setReplyTo(null);
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Could not delete the comment.",
-      );
-    }
+  const deleteCommentById = async (comment: CommentItem) => {
+    await deleteComment(comment.id);
+    setComments((list) =>
+      list.filter(
+        (entry) => entry.id !== comment.id && entry.parentId !== comment.id,
+      ),
+    );
+    if (replyTo()?.id === comment.id) setReplyTo(null);
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -277,7 +274,7 @@ export function CommentsSection(props: CommentsSectionProps) {
 
           <DropdownMenu
             onAction={(key) => {
-              if (key === "delete") void handleDelete(comment);
+              if (key === "delete") setPendingDelete(comment);
               if (key === "report") setReportTarget(comment);
             }}
           >
@@ -542,6 +539,26 @@ export function CommentsSection(props: CommentsSectionProps) {
           </div>
         </Show>
       </div>
+
+      <ConfirmDialog
+        open={pendingDelete() !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
+        }}
+        title="Delete this comment?"
+        description={
+          pendingDelete()?.parentId
+            ? "This reply will be permanently removed."
+            : "This comment and its replies will be permanently removed. This cannot be undone."
+        }
+        confirmLabel="Delete comment"
+        onConfirm={async () => {
+          const comment = pendingDelete();
+          if (!comment) return;
+          await deleteCommentById(comment);
+          setPendingDelete(null);
+        }}
+      />
 
       <ReportDialog
         open={reportTarget() !== null}

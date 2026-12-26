@@ -246,6 +246,15 @@ async function dispatch(request: Request): Promise<Response> {
     return methodNotAllowed();
   }
 
+  if (path === "/api/secrets") {
+    const { getSecrets, updateSecrets } = await import("./secrets.js");
+    if (req.method === "GET") return getSecrets(req);
+    if (req.method === "PATCH" || req.method === "PUT") {
+      return updateSecrets(req);
+    }
+    return methodNotAllowed();
+  }
+
   if (path === "/api/sessions") {
     const { listSessions, openSession } = await import("./sessions.js");
     if (req.method === "GET") return listSessions(req);
@@ -255,9 +264,14 @@ async function dispatch(request: Request): Promise<Response> {
 
   if (path.startsWith("/api/sessions/")) {
     const rest = path.slice("/api/sessions/".length);
-    const [rawId, action] = rest.split("/");
+    const [rawId, action, subAction] = rest.split("/");
     const sessionId = decodeURIComponent(rawId ?? "");
     if (!sessionId) return json({ error: "Missing session id." }, 400);
+    if (action === "memory" && subAction === "generate") {
+      if (req.method !== "POST") return methodNotAllowed();
+      const { generateSessionSummary } = await import("./sessions.js");
+      return generateSessionSummary(req, sessionId);
+    }
     if (action === "messages") {
       if (req.method !== "POST") return methodNotAllowed();
       const { sendMessage } = await import("./sessions.js");
@@ -267,6 +281,16 @@ async function dispatch(request: Request): Promise<Response> {
       if (req.method !== "POST") return methodNotAllowed();
       const { archiveSession } = await import("./sessions.js");
       return archiveSession(req, sessionId);
+    }
+    if (action === "new") {
+      if (req.method !== "POST") return methodNotAllowed();
+      const { newSession } = await import("./sessions.js");
+      return newSession(req, sessionId);
+    }
+    if (action === "active") {
+      if (req.method !== "POST") return methodNotAllowed();
+      const { setActiveMessage } = await import("./sessions.js");
+      return setActiveMessage(req, sessionId);
     }
     if (action === "refresh") {
       if (req.method !== "POST") return methodNotAllowed();
@@ -281,9 +305,19 @@ async function dispatch(request: Request): Promise<Response> {
       return setSessionOverrides(req, sessionId);
     }
     if (!action) {
-      if (req.method !== "GET") return methodNotAllowed();
-      const { getSession } = await import("./sessions.js");
-      return getSession(req, sessionId);
+      if (req.method === "GET") {
+        const { getSession } = await import("./sessions.js");
+        return getSession(req, sessionId);
+      }
+      if (req.method === "PATCH") {
+        const { updateSession } = await import("./sessions.js");
+        return updateSession(req, sessionId);
+      }
+      if (req.method === "DELETE") {
+        const { deleteSession } = await import("./sessions.js");
+        return deleteSession(req, sessionId);
+      }
+      return methodNotAllowed();
     }
     return json({ error: "Not found" }, 404);
   }

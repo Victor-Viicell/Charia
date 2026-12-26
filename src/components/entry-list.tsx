@@ -1,5 +1,7 @@
 import { For, Show, createSignal } from "solid-js";
 
+import { ConfirmDialog } from "~/components/confirm-dialog";
+
 import { FieldError, LabeledField } from "~/components/form-field";
 import {
   ArrowDownIcon,
@@ -89,6 +91,9 @@ export interface EntryListProps {
 export function EntryList(props: EntryListProps) {
   const [editing, setEditing] = createSignal<LorebookEntryDraft | null>(null);
   const [dialogOpen, setDialogOpen] = createSignal(false);
+  const [pendingDelete, setPendingDelete] = createSignal<
+    LorebookEntryDraft | null
+  >(null);
   const totalTokens = () =>
     props.value.reduce((sum, entry) => sum + countTokens(entry.content), 0);
 
@@ -199,7 +204,7 @@ export function EntryList(props: EntryListProps) {
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`Delete entry ${index + 1}`}
-                onClick={() => remove(entry().id)}
+                onClick={() => setPendingDelete(entry())}
               >
                 <TrashIcon />
               </Button>
@@ -216,6 +221,26 @@ export function EntryList(props: EntryListProps) {
       </div>
 
       <FieldError message={props.error} />
+
+      <ConfirmDialog
+        open={pendingDelete() !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
+        }}
+        title="Delete this entry?"
+        description={
+          pendingDelete()?.title.trim()
+            ? `“${pendingDelete()!.title.trim()}” will be removed from this lorebook.`
+            : "This entry will be removed from this lorebook."
+        }
+        confirmLabel="Delete entry"
+        onConfirm={() => {
+          const entry = pendingDelete();
+          if (!entry) return;
+          remove(entry.id);
+          setPendingDelete(null);
+        }}
+      />
 
       <Dialog
         open={dialogOpen()}

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -10,7 +10,7 @@ import { botFormSchema } from "../src/lib/schemas.js";
 import { formatTag } from "../src/lib/tag-format.js";
 import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
-import { bots, chatMessages, chatSessions, user, type BotRow } from "./db/schema.js";
+import { bots, chatMessages, chatSessions, lorebooks, user, type BotRow } from "./db/schema.js";
 import { engagementSummaries, type EngagementCounts } from "./engagement.js";
 import { json, readJson } from "./http.js";
 import { countTokens } from "./tokens.js";
@@ -81,18 +81,23 @@ async function sessionStats(
   return result;
 }
 
-/** URL-safe slug, falling back to `untitled` for empty input. */
+/** URL-safe public ID, shortened to stay convenient to copy and paste. */
 function slugify(value: string): string {
-  return (
-    value
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "untitled"
-  );
+  const slug = value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48)
+    .replace(/-+$/g, "");
+  return slug || "untitled";
 }
 
 /** Return `base`, or `base-2`, `base-3`, … until it is unused. */
+/**
+ * Display names may repeat freely; only the public ID (slug) must be unique,
+ * so collisions get a `-2`, `-3`, … suffix while the name stays untouched.
+ */
 async function uniqueSlug(base: string): Promise<string> {
   let candidate = base;
   let suffix = 1;
@@ -296,6 +301,37 @@ export async function createBot(request: Request): Promise<Response> {
   const id = crypto.randomUUID();
   const tags = [...new Set(data.tags.map(formatTag).filter(Boolean))];
 
+  // Pasted public IDs resolve to internal lorebook IDs for snapshots. The list
+  // is ordered; legacy single `lorebookId` is still accepted.
+  const linkedLorebookIds: string[] = [];
+  const requestedLorebookIds = [
+    ...new Set(
+      (data.lorebookIds ??
+        (data.lorebookId ? [data.lorebookId] : [])
+      ).filter((value): value is string => Boolean(value)),
+    ),
+  ].slice(0, 20);
+  for (const rawId of requestedLorebookIds) {
+    const [book] = await db
+      .select({
+        id: lorebooks.id,
+        ownerId: lorebooks.ownerId,
+        visibility: lorebooks.visibility,
+      })
+      .from(lorebooks)
+      .where(or(eq(lorebooks.id, rawId), eq(lorebooks.slug, rawId)))
+      .limit(1);
+    if (!book || (book.visibility === "private" && book.ownerId !== ownerId)) {
+      return json(
+        { error: "Lorebook not found. Check its ID and try again." },
+        400,
+      );
+    }
+    if (!linkedLorebookIds.includes(book.id)) {
+      linkedLorebookIds.push(book.id);
+    }
+  }
+
   try {
     await db.insert(bots).values({
       id,
@@ -307,6 +343,8 @@ export async function createBot(request: Request): Promise<Response> {
       inChatName: data.inChatName,
       avatarUrl,
       avatarKey,
+      lorebookId: linkedLorebookIds[0] ?? null,
+      lorebookIds: linkedLorebookIds,
       tags,
       languages: data.languages,
       visibility: data.visibility,

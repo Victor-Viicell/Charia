@@ -102,6 +102,13 @@ export const botFormSchema = z
       .string()
       .trim()
       .max(2000, "Keep the custom instruction under 2000 characters."),
+    /** Legacy single lorebook link, kept for older bot files. */
+    lorebookId: z.string().trim().max(200).nullable().optional(),
+    /** Lorebooks linked to this bot, in insertion order. */
+    lorebookIds: z
+      .array(z.string().trim().min(1).max(200))
+      .max(20)
+      .optional(),
   })
   .superRefine((value, ctx) => {
     for (const language of value.languages) {

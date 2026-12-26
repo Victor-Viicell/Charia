@@ -1,7 +1,11 @@
 import { Show, createEffect, createMemo, createSignal } from "solid-js";
 
 import { BehaviorSettingsFields } from "~/components/behavior-settings";
-import { RadioTowerIcon } from "~/components/icons";
+import {
+  LockIcon,
+  RadioTowerIcon,
+  SlidersIcon,
+} from "~/components/icons";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -173,6 +177,9 @@ export function BotSettingsDialog(props: BotSettingsDialogProps) {
       <DialogContent class="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
         <form onSubmit={submit} class="space-y-4">
           <DialogHeader>
+            <span class="bg-primary/10 text-primary mb-1 grid size-10 place-items-center rounded-full">
+              <SlidersIcon class="size-5" />
+            </span>
             <DialogTitle>Bot settings</DialogTitle>
             <DialogDescription>
               Override the definitions this session uses. Unchanged fields
@@ -181,99 +188,114 @@ export function BotSettingsDialog(props: BotSettingsDialogProps) {
             </DialogDescription>
           </DialogHeader>
 
-          <div class="text-muted-foreground flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs">
-            <span>
+          <div class="border-border bg-muted/40 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs">
+            <span class="text-muted-foreground flex items-center gap-1.5">
+              <LockIcon class="size-3.5" />
               Snapshot from{" "}
               {relativeTime(
                 props.snapshotAt ?? props.snapshot?.capturedAt ?? 0,
               )}
             </span>
             <Show when={overridesActive()}>
-              <span class="text-primary font-medium">Overrides active</span>
+              <span class="bg-primary/10 text-primary rounded-full px-2 py-0.5 text-[11px] font-medium">
+                Overrides active
+              </span>
             </Show>
           </div>
 
-          <div class="space-y-1.5">
-            <label class="text-sm font-medium" for="override-in-chat-name">
-              In-session name
-            </label>
-            <Input
-              id="override-in-chat-name"
-              value={inChatName()}
-              maxlength={80}
-              onValueChange={(value) => setInChatName(value)}
-              placeholder="Name shown in this chat…"
-            />
+          <div class="space-y-4">
+            <div class="space-y-1.5">
+              <label class="text-sm font-medium" for="override-in-chat-name">
+                In-session name
+              </label>
+              <Input
+                id="override-in-chat-name"
+                value={inChatName()}
+                maxlength={80}
+                onValueChange={(value) => setInChatName(value)}
+                placeholder="Name shown in this chat…"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <label class="text-sm font-medium" for="override-description">
+                Description
+              </label>
+              <Textarea
+                id="override-description"
+                rows={4}
+                value={description()}
+                onInput={(event) => setDescription(event.currentTarget.value)}
+                placeholder="Describe the character…"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <label class="text-sm font-medium" for="override-scenario">
+                Scenario
+              </label>
+              <Textarea
+                id="override-scenario"
+                rows={3}
+                value={scenario()}
+                onInput={(event) => setScenario(event.currentTarget.value)}
+                placeholder="Where the scene opens…"
+              />
+            </div>
+
+            <div class="space-y-2">
+              <div class="space-y-1">
+                <p class="text-sm font-medium">Behavior</p>
+                <p class="text-muted-foreground text-xs">
+                  Shapes how the bot writes without adding raw prompt text
+                  here.
+                </p>
+              </div>
+              <BehaviorSettingsFields
+                value={behavior()}
+                onChange={(id, value) =>
+                  setBehavior((current) => ({ ...current, [id]: value }))
+                }
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <label
+                class="text-sm font-medium"
+                for="override-custom-instruction"
+              >
+                Custom instruction
+              </label>
+              <Textarea
+                id="override-custom-instruction"
+                rows={3}
+                value={customInstruction()}
+                onInput={(event) =>
+                  setCustomInstruction(event.currentTarget.value)
+                }
+                placeholder="Extra instructions appended to the prompt…"
+              />
+            </div>
           </div>
 
-          <div class="space-y-1.5">
-            <label class="text-sm font-medium" for="override-description">
-              Description
-            </label>
-            <Textarea
-              id="override-description"
-              rows={4}
-              value={description()}
-              onInput={(event) => setDescription(event.currentTarget.value)}
-              placeholder="Describe the character…"
-            />
-          </div>
-
-          <div class="space-y-1.5">
-            <label class="text-sm font-medium" for="override-scenario">
-              Scenario
-            </label>
-            <Textarea
-              id="override-scenario"
-              rows={3}
-              value={scenario()}
-              onInput={(event) => setScenario(event.currentTarget.value)}
-              placeholder="Where the scene opens…"
-            />
-          </div>
-
-          <div class="space-y-2">
-            <p class="text-sm font-medium">Behavior</p>
-            <BehaviorSettingsFields
-              value={behavior()}
-              onChange={(id, value) =>
-                setBehavior((current) => ({ ...current, [id]: value }))
-              }
-            />
-          </div>
-
-          <div class="space-y-1.5">
-            <label
-              class="text-sm font-medium"
-              for="override-custom-instruction"
-            >
-              Custom instruction
-            </label>
-            <Textarea
-              id="override-custom-instruction"
-              rows={3}
-              value={customInstruction()}
-              onInput={(event) =>
-                setCustomInstruction(event.currentTarget.value)
-              }
-              placeholder="Extra instructions appended to the prompt…"
-            />
-          </div>
-
-          <div class="space-y-1.5">
-            <p class="text-sm font-medium">System prompt</p>
-            <p class="text-muted-foreground text-xs">
-              Built automatically from the description, scenario, behavior, and
-              custom instruction above. It is not edited directly.
-            </p>
-            <pre class="border-border bg-muted/40 max-h-48 overflow-y-auto rounded-lg border p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+          <div class="border-border bg-muted/40 space-y-2 rounded-lg border p-3">
+            <div class="space-y-1">
+              <p class="text-sm font-medium">System prompt</p>
+              <p class="text-muted-foreground text-xs">
+                Built automatically from the description, scenario, behavior,
+                and custom instruction above. It is not edited directly.
+              </p>
+            </div>
+            <pre class="border-border bg-background/60 max-h-48 overflow-y-auto rounded-md border p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
               {derivedSystemPrompt() || "No prompt content yet."}
             </pre>
           </div>
 
           <Show when={error()}>
             {(message) => (
-              <p class="text-destructive text-sm">{message()}</p>
+              <p class="text-destructive text-sm" role="alert">
+                {message()}
+              </p>
             )}
           </Show>
 

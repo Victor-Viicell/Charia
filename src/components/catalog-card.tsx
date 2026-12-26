@@ -1,10 +1,13 @@
 import { useNavigate } from "@solidjs/router";
-import { For, Show, createEffect, createSignal, onSettled } from "solid-js";
+import { For, Show, createEffect, createSignal, onCleanup, onSettled } from "solid-js";
 import { type JSX } from "@solidjs/web";
 
 import {
   BookIcon,
   BotIcon,
+  CheckIcon,
+  CopyIcon,
+  DownloadIcon,
   HeartIcon,
   InboxIcon,
   LayersIcon,
@@ -22,7 +25,25 @@ import {
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
 import { getInitials } from "~/components/layout/app-shell";
+import { useAuth } from "~/lib/auth";
 import type { CatalogItem, CatalogKind } from "~/lib/catalog";
+import { copyText } from "~/lib/clipboard";
+import {
+  downloadBotRecord,
+  downloadLorebookRecord,
+} from "~/lib/content-export";
+import {
+  fetchBot,
+  fetchLorebook,
+  openSession,
+  type EngagementTargetType,
+} from "~/lib/content";
+import {
+  ensureFavoritesLoaded,
+  isFavorited,
+  setFavorite,
+} from "~/lib/favorites";
+import { profilePreferences } from "~/lib/profile-preferences";
 import { cn } from "~/lib/utils";
 
 const DETAIL_BASE: Record<CatalogKind, string> = {
@@ -215,6 +236,76 @@ function TagOverflow(props: { tags: string[] }) {
 /** Card linking to a catalog item's detail page. */
 export function CatalogCard(props: CatalogCardProps) {
   const navigate = useNavigate();
+  const [idCopied, setIdCopied] = createSignal(false);
+  let idCopyTimer: number | undefined;
+  onCleanup(() => {
+    if (idCopyTimer) window.clearTimeout(idCopyTimer);
+  });
+  const copyId = async () => {
+    try {
+      await copyText(props.item.id);
+      setIdCopied(true);
+      if (idCopyTimer) window.clearTimeout(idCopyTimer);
+      idCopyTimer = window.setTimeout(() => setIdCopied(false), 1500);
+    } catch {
+      // Clipboard access can be blocked; leave the icon unchanged.
+    }
+  };
+  const auth = useAuth();
+  const targetType = (): EngagementTargetType =>
+    props.kind === "lorebooks" ? "lorebook" : "bot";
+  const favorited = () => isFavorited(targetType(), props.item.id);
+  const [actionBusy, setActionBusy] = createSignal(false);
+  onSettled(() => {
+    void ensureFavoritesLoaded();
+  });
+  const startSession = async () => {
+    if (actionBusy()) return;
+    if (!auth.isAuthenticated()) {
+      navigate("/login");
+      return;
+    }
+    setActionBusy(true);
+    try {
+      const { session } = await openSession(
+        props.item.id,
+        profilePreferences().preferredLanguage || undefined,
+      );
+      navigate(`/sessions/${encodeURIComponent(session.id)}`);
+    } catch {
+      // Session creation can fail for private or removed bots; stay put.
+    } finally {
+      setActionBusy(false);
+    }
+  };
+  const toggleFavorite = async () => {
+    if (!auth.isAuthenticated()) {
+      navigate("/login");
+      return;
+    }
+    try {
+      await setFavorite(targetType(), props.item.id, !favorited());
+    } catch {
+      // Leave the cached state untouched when the request fails.
+    }
+  };
+  const download = async () => {
+    try {
+      if (props.kind === "bots") {
+        downloadBotRecord(await fetchBot(props.item.id));
+      } else if (props.kind === "lorebooks") {
+        downloadLorebookRecord(await fetchLorebook(props.item.id));
+      }
+    } catch {
+      // Download failures leave the browser without a file.
+    }
+  };
+  const runMenuAction = (value: unknown) => {
+    if (value === "new-session") void startSession();
+    else if (value === "copy-id") void copyId();
+    else if (value === "favorite") void toggleFavorite();
+    else if (value === "download") void download();
+  };
   const href = () =>
     `${DETAIL_BASE[props.kind]}/${encodeURIComponent(props.item.id)}`;
   const authorHref = () => {
@@ -280,9 +371,29 @@ export function CatalogCard(props: CatalogCardProps) {
     <a href={href()} class="group block h-full focus-visible:outline-none">
       <article class={cardShellClass()}>
         <div class="bg-muted/60 border-border flex items-center justify-between gap-2 border-b px-3 py-2">
-          <h3 class="min-w-0 truncate text-sm font-semibold transition-colors group-hover:text-primary">
-            {props.item.title}
-          </h3>
+          <div class="flex min-w-0 items-center gap-1.5">
+            <h3 class="min-w-0 truncate text-sm font-semibold transition-colors group-hover:text-primary">
+              {props.item.title}
+            </h3>
+            <button
+              type="button"
+              class="text-muted-foreground hover:text-foreground grid size-6 shrink-0 cursor-pointer place-items-center rounded-md transition-colors"
+              aria-label={idCopied() ? "ID copied" : "Copy ID"}
+              title={`Copy ID: ${props.item.id}`}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                void copyId();
+              }}
+            >
+              <Show
+                when={idCopied()}
+                fallback={<CopyIcon class="size-3.5" />}
+              >
+                <CheckIcon class="size-3.5" />
+              </Show>
+            </button>
+          </div>
           <span class="text-muted-foreground inline-flex shrink-0 items-center gap-2 text-xs tabular-nums">
             <Show when={props.kind === "bots"}>
               <span
@@ -397,10 +508,50 @@ export function CatalogCard(props: CatalogCardProps) {
                 )}
               </Show>
               <span
-                aria-hidden="true"
-                class="text-muted-foreground ml-auto shrink-0"
+                class="ml-auto shrink-0"
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                }}
+                onPointerDown={(event) => event.stopPropagation()}
               >
-                <MoreHorizontalIcon class="size-4 rotate-90" />
+                <DropdownMenu onAction={runMenuAction}>
+                  <DropdownMenuTrigger
+                    render={(partProps) => (
+                      <button
+                        {...partProps}
+                        type="button"
+                        class="text-muted-foreground hover:text-foreground grid size-6 cursor-pointer place-items-center rounded-md transition-colors"
+                        aria-label="More actions"
+                        title="More actions"
+                      >
+                        <MoreHorizontalIcon class="size-4" />
+                      </button>
+                    )}
+                  />
+                  <DropdownMenuContent align="end">
+                    <Show when={props.kind === "bots"}>
+                      <DropdownMenuItem value="new-session">
+                        <MessageIcon class="size-4" />
+                        New session
+                      </DropdownMenuItem>
+                    </Show>
+                    <DropdownMenuItem value="copy-id">
+                      <CopyIcon class="size-4" />
+                      Copy ID
+                    </DropdownMenuItem>
+                    <DropdownMenuItem value="favorite">
+                      <HeartIcon
+                        class={cn("size-4", favorited() && "fill-current")}
+                      />
+                      {favorited() ? "Remove favorite" : "Favorite"}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem value="download">
+                      <DownloadIcon class="size-4" />
+                      Download
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </span>
             </div>
             </div>

@@ -96,6 +96,7 @@ export const PublicShell: ParentComponent<PublicShellProps> = (props) => (
     <main class={cn("flex-1", !props.bleed && "px-4 py-6 md:px-6 lg:px-8")}>
       <div
         class={cn(
+          !props.bleed && "app-content-container",
           !props.bleed &&
             (props.fullWidth
               ? "w-full"

@@ -2,6 +2,7 @@ import { type JSX } from "@solidjs/web";
 import { Show, createEffect, createSignal, onSettled } from "solid-js";
 
 import { BotIcon, EyeIcon, PlusIcon, type IconProps } from "~/components/icons";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { ImageCropDialog } from "~/components/image-crop-dialog";
 import { Button } from "~/components/ui/button";
 import {
@@ -42,6 +43,7 @@ export function AvatarField(props: AvatarFieldProps) {
   const [preview, setPreview] = createSignal<string | null>(null);
   const [cropSource, setCropSource] = createSignal<string | null>(null);
   const [viewerOpen, setViewerOpen] = createSignal(false);
+  const [confirmRemoveOpen, setConfirmRemoveOpen] = createSignal(false);
   const [input, setInput] = createSignal<HTMLInputElement>();
 
   let previewUrl: string | null = null;
@@ -172,7 +174,7 @@ export function AvatarField(props: AvatarFieldProps) {
             variant="ghost"
             size="sm"
             disabled={props.disabled}
-            onClick={clearAvatar}
+            onClick={() => setConfirmRemoveOpen(true)}
           >
             Remove
           </Button>
@@ -217,6 +219,16 @@ export function AvatarField(props: AvatarFieldProps) {
           </Show>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={confirmRemoveOpen()}
+        onOpenChange={setConfirmRemoveOpen}
+        title="Remove avatar?"
+        description="This image will be removed. You can upload a new avatar later."
+        confirmLabel="Remove avatar"
+        busyLabel="Removing…"
+        onConfirm={clearAvatar}
+      />
     </div>
   );
 }

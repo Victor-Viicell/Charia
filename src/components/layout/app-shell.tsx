@@ -641,7 +641,12 @@ export const AppShell: ParentComponent<AppShellProps> = (props) => {
         </Show>
 
         <main class="min-w-0 flex-1 overflow-y-auto px-4 py-6 md:px-6 lg:px-8">
-          <div class={cn("w-full", !props.fullWidth && "mx-auto max-w-6xl")}>
+          <div
+            class={cn(
+              "app-content-container w-full",
+              !props.fullWidth && "mx-auto max-w-6xl",
+            )}
+          >
             {props.children}
           </div>
         </main>

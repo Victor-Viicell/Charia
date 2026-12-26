@@ -31,16 +31,22 @@ type LorebookSummary = {
   favorites: number;
 };
 
+/** URL-safe public ID, shortened to stay convenient to copy and paste. */
 function slugify(value: string): string {
-  return (
-    value
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "untitled"
-  );
+  const slug = value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48)
+    .replace(/-+$/g, "");
+  return slug || "untitled";
 }
 
+/**
+ * Display names may repeat freely; only the public ID (slug) must be unique,
+ * so collisions get a `-2`, `-3`, … suffix while the name stays untouched.
+ */
 async function uniqueSlug(base: string): Promise<string> {
   let candidate = base;
   let suffix = 1;

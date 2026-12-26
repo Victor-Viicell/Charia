@@ -44,7 +44,9 @@ function isProtectedPath(pathname: string): boolean {
 function isFullWidthPath(pathname: string): boolean {
   if (pathname === "/" || pathname === "/home") return true;
   if (/^\/(?:bots|lorebooks|users|tags)\/[^/]+\/?$/.test(pathname)) return true;
-  return /^\/(?:search|bots|lorebooks|users|tags)\/?$/.test(pathname);
+  return /^\/(?:search|bots|lorebooks|users|tags|my_bots|my_lorebooks|my_favorites|my_sessions)\/?$/.test(
+    pathname,
+  );
 }
 
 /**

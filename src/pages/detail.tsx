@@ -49,7 +49,7 @@ import {
   type BotRecord,
   type LorebookRecord,
 } from "~/lib/content";
-import { downloadBotFile } from "~/lib/bot-file";
+
 import {
   BEHAVIOR_GROUPS,
   DEFAULT_BEHAVIOR,
@@ -57,13 +57,15 @@ import {
   buildSystemPrompt,
 } from "~/lib/behavior";
 import { loadCatalogItems } from "~/lib/catalog-source";
-import { downloadLorebookFile } from "~/lib/lorebook-file";
+import {
+  downloadBotRecord,
+  downloadLorebookRecord,
+  resolvedEntries,
+} from "~/lib/content-export";
 import { loadPersonas, personas } from "~/lib/personas";
 import { profilePreferences } from "~/lib/profile-preferences";
 import {
   DEFAULT_LOREBOOK_SETTINGS,
-  botFormSchema,
-  lorebookFormSchema,
   type LorebookEntry,
   type LorebookSettings,
 } from "~/lib/schemas";
@@ -465,7 +467,7 @@ export function EntityDetail(props: EntityDetailProps) {
                   Browse all
                 </a>
               </div>
-              <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+              <div class="card-grid">
                 <For each={related()}>
                   {(entry) => <CatalogCard item={entry} kind={props.kind} />}
                 </For>
@@ -698,51 +700,6 @@ function botTokenCounts(bot: BotDetail): {
   };
 }
 
-function exportBotRecord(bot: BotRecord) {
-  const languages = bot.languages?.length
-    ? bot.languages
-    : Object.keys(bot.greetings ?? {}).length
-      ? Object.keys(bot.greetings)
-      : ["English"];
-  const parsed = botFormSchema.safeParse({
-    name: bot.name,
-    tagline: bot.tagline,
-    creatorNote: bot.creatorNote,
-    inChatName: bot.inChatName,
-    tags: bot.tags,
-    languages,
-    visibility: bot.visibility,
-    anonymous: bot.anonymous,
-    nsfw: bot.nsfw,
-    description: bot.description,
-    scenario: bot.scenario,
-    greetings: bot.greetings,
-    behavior: bot.behavior,
-    customInstruction: bot.customInstruction,
-  });
-  if (parsed.success) downloadBotFile(parsed.data);
-}
-
-function resolvedEntries(book: LorebookRecord): LorebookEntry[] {
-  if (book.entries?.length) return book.entries;
-  if (!book.body) return [];
-  return [
-    {
-      title: book.name,
-      keywords: [],
-      secondaryKeywords: [],
-      content: book.body,
-      enabled: true,
-      insertionOrder: 10,
-      caseSensitive: false,
-      priority: 10,
-      selective: false,
-      selectiveLogic: "and",
-      constant: false,
-      probability: 100,
-    },
-  ];
-}
 
 function lorebookDetail(record: LorebookRecord): LorebookDetail {
   return {
@@ -866,21 +823,6 @@ function LorebookDefinitionPanel(props: { book: LorebookDetail }) {
   );
 }
 
-function exportLorebookRecord(book: LorebookRecord) {
-  const parsed = lorebookFormSchema.safeParse({
-    name: book.name,
-    summary: book.summary,
-    creatorNote: book.creatorNote,
-    tags: book.tags,
-    languages: book.languages?.length ? book.languages : ["English"],
-    visibility: book.visibility,
-    anonymous: book.anonymous,
-    nsfw: book.nsfw,
-    settings: book.settings ?? DEFAULT_LOREBOOK_SETTINGS,
-    entries: resolvedEntries(book),
-  });
-  if (parsed.success) downloadLorebookFile(parsed.data);
-}
 
 async function loadRelated(
   kind: "bots" | "lorebooks",
@@ -908,7 +850,10 @@ export function BotDetailPage() {
     }
     setOpening(true);
     try {
-      const { session } = await openSession(slug);
+      const { session } = await openSession(
+        slug,
+        profilePreferences().preferredLanguage || undefined,
+      );
       navigate(`/sessions/${encodeURIComponent(session.id)}`);
     } catch {
       setOpening(false);
@@ -942,7 +887,7 @@ export function BotDetailPage() {
     return {
       bot,
       related: related.filter((item) => item.id !== bot.slug),
-      onDownload: () => exportBotRecord(record),
+      onDownload: () => downloadBotRecord(record),
     };
   });
 
@@ -1025,7 +970,7 @@ export function LorebookDetailPage() {
     return {
       book,
       related: related.filter((item) => item.id !== book.slug),
-      onDownload: () => exportLorebookRecord(record),
+      onDownload: () => downloadLorebookRecord(record),
     };
   });
 
