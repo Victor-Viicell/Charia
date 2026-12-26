@@ -203,9 +203,9 @@ export function ProfilePage() {
     const user = auth.user();
     const prefs = profilePreferences();
     return (
-      username() !== (user?.username ?? "") ||
-      displayName() !== (user?.displayName ?? "") ||
-      bio() !== prefs.bio ||
+      username().trim() !== (user?.username ?? "") ||
+      displayName().trim() !== (user?.displayName ?? "") ||
+      bio().trim() !== prefs.bio.trim() ||
       followedTags().join("\u0000") !== prefs.followedTags.join("\u0000") ||
       blockedTags().join("\u0000") !== prefs.blockedTags.join("\u0000") ||
       defaultSort() !== prefs.defaultSort ||

@@ -1,7 +1,6 @@
 import { For, Show, createEffect, createSignal } from "solid-js";
 
-import { PersonasDialog } from "~/components/personas-dialog";
-import { SettingsIcon, TrashIcon, UsersIcon } from "~/components/icons";
+import { SettingsIcon, TrashIcon } from "~/components/icons";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -11,18 +10,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { Input } from "~/components/ui/input";
 import {
   NativeSelect,
   NativeSelectOption,
 } from "~/components/ui/native-select";
-import { useAuth } from "~/lib/auth";
 import {
   updateSession,
   type SessionDetail,
   type SessionSettings,
 } from "~/lib/content";
-import { loadPersonas, personas } from "~/lib/personas";
 
 export interface SessionSettingsDialogProps {
   open: boolean;
@@ -35,35 +31,22 @@ export interface SessionSettingsDialogProps {
   onArchive: () => void;
 }
 
-/** Session-level preferences: display title, speaking persona, and archiving. */
+/** Session-level preferences: language and archiving. */
 export function SessionSettingsDialog(props: SessionSettingsDialogProps) {
-  const auth = useAuth();
-  const [title, setTitle] = createSignal("");
-  const [personaId, setPersonaId] = createSignal("");
   const [language, setLanguage] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  const [personasOpen, setPersonasOpen] = createSignal(false);
 
   createEffect(
     () => props.open,
     (open) => {
-      if (!open) {
-        setPersonasOpen(false);
-        return;
-      }
-      setTitle(props.settings.title ?? "");
-      setPersonaId(props.settings.personaId ?? "");
+      if (!open) return;
       setLanguage(
         props.settings.language && props.languages.includes(props.settings.language)
           ? props.settings.language
           : (props.languages[0] ?? ""),
       );
       setError(null);
-      const current = auth.user();
-      if (current) {
-        void loadPersonas(current.email).catch(() => undefined);
-      }
     },
   );
 
@@ -75,8 +58,6 @@ export function SessionSettingsDialog(props: SessionSettingsDialogProps) {
     try {
       const updated = await updateSession(props.sessionId, {
         settings: {
-          title: title().trim() || undefined,
-          personaId: personaId() || null,
           language: language() || undefined,
         },
       });
@@ -94,8 +75,7 @@ export function SessionSettingsDialog(props: SessionSettingsDialogProps) {
   };
 
   return (
-    <>
-      <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent class="sm:max-w-md">
         <form onSubmit={submit} class="space-y-4">
           <DialogHeader>
@@ -108,59 +88,6 @@ export function SessionSettingsDialog(props: SessionSettingsDialogProps) {
               live in Bot settings.
             </DialogDescription>
           </DialogHeader>
-
-          <div class="space-y-1.5">
-            <label class="text-sm font-medium" for="session-title">
-              Session title
-            </label>
-            <Input
-              id="session-title"
-              value={title()}
-              maxlength={120}
-              placeholder="Optional name for your session list…"
-              onValueChange={(value) => setTitle(value)}
-            />
-            <p class="text-muted-foreground text-xs">
-              Shown in your session list and tree. The chat header keeps the
-              bot's name.
-            </p>
-          </div>
-
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between gap-2">
-              <label class="text-sm font-medium" for="session-persona">
-                Your persona
-              </label>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={() => setPersonasOpen(true)}
-              >
-                <UsersIcon class="size-3.5" />
-                Manage personas
-              </Button>
-            </div>
-            <NativeSelect
-              id="session-persona"
-              class="w-full"
-              value={personaId()}
-              onChange={(event) => setPersonaId(event.currentTarget.value)}
-            >
-              <NativeSelectOption value="">No persona</NativeSelectOption>
-              <For each={personas()}>
-                {(persona) => (
-                  <NativeSelectOption value={persona.id}>
-                    {persona.name}
-                    {persona.isDefault ? " (default)" : ""}
-                  </NativeSelectOption>
-                )}
-              </For>
-            </NativeSelect>
-            <p class="text-muted-foreground text-xs">
-              The identity you speak as in this session.
-            </p>
-          </div>
 
           <Show when={props.languages.length > 0}>
             <div class="space-y-1.5">
@@ -224,17 +151,6 @@ export function SessionSettingsDialog(props: SessionSettingsDialogProps) {
           </DialogFooter>
         </form>
       </DialogContent>
-      </Dialog>
-
-      <PersonasDialog
-        open={personasOpen()}
-        onOpenChange={setPersonasOpen}
-        selectedId={personaId()}
-        onSelect={(persona) => setPersonaId(persona.id)}
-        onDeleted={(id) => {
-          if (personaId() === id) setPersonaId("");
-        }}
-      />
-    </>
+    </Dialog>
   );
 }

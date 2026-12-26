@@ -1,25 +1,32 @@
-import {
-  For,
-  Show,
-  createEffect,
-  createSignal,
-  onSettled,
-} from "solid-js";
+import { For, Show, createEffect, createSignal } from "solid-js";
 
+import { AvatarField } from "~/components/avatar-field";
 import { ConfirmDialog } from "~/components/confirm-dialog";
-import { ImageCropDialog } from "~/components/image-crop-dialog";
+import { LabeledField } from "~/components/form-field";
+import {
+  LorebookLinkField,
+  type LinkedLorebook,
+} from "~/components/lorebook-link-field";
 import { SuggestionChips } from "~/components/suggestion-chips";
+import { TokenHint } from "~/components/token-count";
 import {
   ArrowLeftIcon,
-  CameraIcon,
   CheckIcon,
   PencilIcon,
   PlusIcon,
+  SlidersIcon,
   TrashIcon,
   UserIcon,
 } from "~/components/icons";
 import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
 import { Button } from "~/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "~/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -33,7 +40,6 @@ import { Textarea } from "~/components/ui/textarea";
 import { useAuth } from "~/lib/auth";
 import { DESCRIPTION_SUGGESTIONS } from "~/lib/character-templates";
 import { deleteUpload } from "~/lib/content";
-import { isUploadableImage } from "~/lib/image";
 import {
   addPersona,
   editPersona,
@@ -44,8 +50,6 @@ import {
 import { personaFormSchema, type Persona } from "~/lib/schemas";
 import { uploadFiles } from "~/lib/uploadthing";
 
-const DESCRIPTION_MAX = 625;
-
 /** The character sections from the bot description suggestions. */
 const CHARACTER_SNIPPETS = DESCRIPTION_SUGGESTIONS.filter(
   (suggestion) => suggestion.group === "character",
@@ -54,8 +58,10 @@ const CHARACTER_SNIPPETS = DESCRIPTION_SUGGESTIONS.filter(
 export interface PersonasDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** When given, choosing a persona row applies it. */
-  onSelect?: (persona: Persona) => void;
+  /** When given, choosing a persona row applies it. Null means no persona. */
+  onSelect?: (persona: Persona | null) => void;
+  /** Offer a "No persona" choice at the top of the list. */
+  allowNone?: boolean;
   /** Currently selected persona id, to highlight its row. */
   selectedId?: string | null;
   /** Called after a persona is deleted, e.g. to clear a stale selection. */
@@ -83,102 +89,38 @@ export function PersonasDialog(props: PersonasDialogProps) {
   const [name, setName] = createSignal("");
   const [description, setDescription] = createSignal("");
   const [isDefault, setIsDefault] = createSignal(false);
+  const [linkedLorebooks, setLinkedLorebooks] = createSignal<LinkedLorebook[]>(
+    [],
+  );
   const [errors, setErrors] = createSignal<{
     name?: string;
     description?: string;
+    lorebookIds?: string;
   }>({});
 
   const [avatarFile, setAvatarFile] = createSignal<File | null>(null);
-  const [avatarPreview, setAvatarPreview] = createSignal<string | null>(null);
   const [avatarCleared, setAvatarCleared] = createSignal(false);
   const [avatarError, setAvatarError] = createSignal<string | null>(null);
-  const [cropSource, setCropSource] = createSignal<string | null>(null);
-  let previewUrl: string | null = null;
-  let cropUrl: string | null = null;
-  let fileInput: HTMLInputElement | undefined;
   let descriptionEl: HTMLTextAreaElement | undefined;
 
   const editingPersona = () =>
     personas().find((persona) => persona.id === editingId()) ?? null;
 
-  const avatarSrc = () =>
-    avatarPreview() ??
-    (avatarCleared() ? null : (editingPersona()?.avatarUrl ?? null));
-
-  const clearAvatarState = () => {
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-      previewUrl = null;
-    }
-    if (cropUrl) {
-      URL.revokeObjectURL(cropUrl);
-      cropUrl = null;
-    }
+  const resetAvatar = () => {
     setAvatarFile(null);
-    setAvatarPreview(null);
     setAvatarCleared(false);
     setAvatarError(null);
-    setCropSource(null);
-    if (fileInput) fileInput.value = "";
   };
-
-  onSettled(() => () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    if (cropUrl) URL.revokeObjectURL(cropUrl);
-  });
 
   const resetForm = () => {
     setEditingId(null);
     setName("");
     setDescription("");
     setIsDefault(false);
+    setLinkedLorebooks([]);
     setErrors({});
     setSaveError(null);
-    clearAvatarState();
-  };
-
-  const closeCrop = () => {
-    setCropSource(null);
-    if (cropUrl) {
-      URL.revokeObjectURL(cropUrl);
-      cropUrl = null;
-    }
-  };
-
-  const pickAvatar = (event: Event) => {
-    const input = event.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = "";
-    if (!file) return;
-    setAvatarError(null);
-    if (!isUploadableImage(file)) {
-      setAvatarError("Choose an image file under 10 MB.");
-      return;
-    }
-    if (cropUrl) URL.revokeObjectURL(cropUrl);
-    cropUrl = URL.createObjectURL(file);
-    setCropSource(cropUrl);
-  };
-
-  const acceptCrop = (blob: Blob) => {
-    const file = new File([blob], "persona.webp", { type: "image/webp" });
-    closeCrop();
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = URL.createObjectURL(file);
-    setAvatarFile(file);
-    setAvatarPreview(previewUrl);
-    setAvatarCleared(false);
-  };
-
-  const removeAvatar = () => {
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-      previewUrl = null;
-    }
-    setAvatarFile(null);
-    setAvatarPreview(null);
-    setAvatarCleared(true);
-    setAvatarError(null);
+    resetAvatar();
   };
 
   const startCreate = () => {
@@ -192,6 +134,15 @@ export function PersonasDialog(props: PersonasDialogProps) {
     setName(persona.name);
     setDescription(persona.description);
     setIsDefault(Boolean(persona.isDefault));
+    setLinkedLorebooks(
+      (persona.lorebooks ?? []).map((book) => ({
+        id: book.id,
+        slug: book.slug,
+        name: book.name,
+        avatarUrl: book.avatarUrl ?? null,
+        entryCount: book.entryCount,
+      })),
+    );
     setView("form");
   };
 
@@ -229,7 +180,7 @@ export function PersonasDialog(props: PersonasDialogProps) {
     const current = description();
     const next =
       current.trim().length > 0 ? `${current.trimEnd()}\n${snippet}` : snippet;
-    setDescription(next.slice(0, DESCRIPTION_MAX));
+    setDescription(next);
     setErrors((value) => ({ ...value, description: undefined }));
     descriptionEl?.focus();
   };
@@ -247,9 +198,14 @@ export function PersonasDialog(props: PersonasDialogProps) {
     const parsed = personaFormSchema.safeParse({
       name: name(),
       description: description(),
+      lorebookIds: linkedLorebooks().map((book) => book.id),
     });
     if (!parsed.success) {
-      const nextErrors: { name?: string; description?: string } = {};
+      const nextErrors: {
+        name?: string;
+        description?: string;
+        lorebookIds?: string;
+      } = {};
       for (const issue of parsed.error.issues) {
         const key = issue.path[0];
         if (key === "name" && !nextErrors.name) {
@@ -257,6 +213,9 @@ export function PersonasDialog(props: PersonasDialogProps) {
         }
         if (key === "description" && !nextErrors.description) {
           nextErrors.description = issue.message;
+        }
+        if (key === "lorebookIds" && !nextErrors.lorebookIds) {
+          nextErrors.lorebookIds = issue.message;
         }
       }
       setErrors(nextErrors);
@@ -330,7 +289,7 @@ export function PersonasDialog(props: PersonasDialogProps) {
     <>
       <Dialog open={props.open} onOpenChange={props.onOpenChange}>
         <DialogContent
-          class="max-h-[90dvh] w-[calc(100%-2rem)] min-w-0 gap-0 overflow-x-hidden overflow-y-auto p-0 sm:max-w-sm"
+          class="max-h-[90dvh] w-[calc(100%-2rem)] min-w-0 gap-0 overflow-x-hidden overflow-y-auto p-0 sm:max-w-md"
           showCloseButton={false}
         >
           <DialogHeader class="sr-only">
@@ -379,6 +338,30 @@ export function PersonasDialog(props: PersonasDialogProps) {
                 <span class="text-sm font-medium">Add Persona</span>
               </button>
 
+              <Show when={props.onSelect && props.allowNone}>
+                <button
+                  type="button"
+                  class="hover:bg-muted flex w-full cursor-pointer items-center gap-3 rounded-lg px-2 py-2.5 text-left transition-colors"
+                  onClick={() => {
+                    props.onSelect?.(null);
+                    props.onOpenChange(false);
+                  }}
+                >
+                  <span class="bg-muted text-muted-foreground grid size-10 shrink-0 place-items-center rounded-full">
+                    <UserIcon class="size-5" />
+                  </span>
+                  <span class="min-w-0 flex-1">
+                    <span class="block text-sm font-medium">No persona</span>
+                    <span class="text-muted-foreground block text-[11px]">
+                      Use your account name
+                    </span>
+                  </span>
+                  <Show when={props.selectedId === null || props.selectedId === undefined}>
+                    <CheckIcon class="text-primary size-4 shrink-0" />
+                  </Show>
+                </button>
+              </Show>
+
               <Show
                 when={!loading() || personas().length > 0}
                 fallback={
@@ -415,9 +398,25 @@ export function PersonasDialog(props: PersonasDialogProps) {
                               <p class="truncate text-sm font-medium">
                                 {persona.name}
                               </p>
-                              <Show when={persona.isDefault}>
+                              <Show
+                                when={
+                                  persona.isDefault ||
+                                  (persona.lorebooks?.length ?? 0) > 0
+                                }
+                              >
                                 <p class="text-muted-foreground text-[11px]">
-                                  Default persona
+                                  {[
+                                    persona.isDefault ? "Default persona" : null,
+                                    (persona.lorebooks?.length ?? 0) > 0
+                                      ? `${persona.lorebooks?.length} ${
+                                          persona.lorebooks?.length === 1
+                                            ? "lorebook"
+                                            : "lorebooks"
+                                        }`
+                                      : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
                                 </p>
                               </Show>
                             </div>
@@ -468,135 +467,140 @@ export function PersonasDialog(props: PersonasDialogProps) {
 
           <Show when={view() === "form"}>
             <form onSubmit={submit} class="w-full min-w-0 space-y-4 px-4 pb-5">
-              <div class="flex flex-col items-center gap-2 pt-1">
-                <div class="relative">
-                  <Avatar class="size-24">
-                    <Show when={avatarSrc()}>
-                      {(src) => <AvatarImage src={src() ?? ""} alt="" />}
-                    </Show>
-                    <AvatarFallback>
-                      <UserIcon class="size-10" />
-                    </AvatarFallback>
-                  </Avatar>
-                  <input
-                    ref={fileInput}
-                    type="file"
-                    accept="image/*"
-                    class="sr-only"
-                    onChange={pickAvatar}
+              <Card>
+                <CardHeader>
+                  <CardTitle class="flex items-center gap-2 text-base">
+                    <span class="bg-primary/10 text-primary grid size-8 place-items-center rounded-lg">
+                      <UserIcon class="size-4" />
+                    </span>
+                    Info
+                  </CardTitle>
+                  <CardDescription>
+                    Shown on your messages and in persona lists.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-5">
+                  <AvatarField
+                    file={avatarFile()}
+                    onFileChange={(file) => {
+                      setAvatarError(null);
+                      setAvatarFile(file);
+                      if (file) setAvatarCleared(false);
+                    }}
+                    currentUrl={
+                      avatarCleared()
+                        ? null
+                        : (editingPersona()?.avatarUrl ?? null)
+                    }
+                    onRemove={() => setAvatarCleared(true)}
+                    disabled={saving()}
+                    error={avatarError()}
+                    onError={setAvatarError}
+                    icon={UserIcon}
+                    hint="PNG, JPG, or WebP up to 10 MB. Cropped to a 512×512 square."
+                    uploadLabel="Upload avatar"
+                    changeLabel="Change avatar"
                   />
-                  <button
-                    type="button"
-                    class="bg-primary text-primary-foreground ring-popover absolute right-0 bottom-0 grid size-8 cursor-pointer place-items-center rounded-full ring-2 transition-opacity hover:opacity-90"
-                    aria-label="Upload persona avatar"
-                    title="Upload persona avatar"
-                    onClick={() => fileInput?.click()}
-                  >
-                    <CameraIcon class="size-4" />
-                  </button>
-                </div>
-                <Show when={avatarSrc()}>
-                  <button
-                    type="button"
-                    class="text-muted-foreground hover:text-foreground text-xs underline underline-offset-2"
-                    onClick={removeAvatar}
-                  >
-                    Remove photo
-                  </button>
-                </Show>
-                <Show when={avatarError()}>
-                  {(message) => (
-                    <p class="text-destructive text-xs" role="alert">
-                      {message()}
-                    </p>
-                  )}
-                </Show>
-              </div>
 
-              <div class="space-y-1.5">
-                <label class="text-sm font-medium" for="personas-dialog-name">
-                  My Name
-                </label>
-                <Input
-                  id="personas-dialog-name"
-                  value={name()}
-                  placeholder="Enter a name"
-                  aria-invalid={errors().name ? "true" : undefined}
-                  onValueChange={(value) => {
-                    setName(value);
-                    setErrors((current) => ({ ...current, name: undefined }));
-                  }}
-                />
-                <Show when={errors().name}>
-                  {(message) => (
-                    <p class="text-destructive text-xs" role="alert">
-                      {message()}
-                    </p>
-                  )}
-                </Show>
-              </div>
+                  <LabeledField
+                    id="personas-dialog-name"
+                    label="My Name"
+                    error={errors().name}
+                  >
+                    <Input
+                      id="personas-dialog-name"
+                      value={name()}
+                      placeholder="Enter a name"
+                      aria-invalid={errors().name ? "true" : undefined}
+                      onValueChange={(value) => {
+                        setName(value);
+                        setErrors((current) => ({
+                          ...current,
+                          name: undefined,
+                        }));
+                      }}
+                    />
+                  </LabeledField>
 
-              <div class="space-y-1.5">
-                <label
-                  class="text-sm font-medium"
-                  for="personas-dialog-description"
-                >
-                  My Description
-                </label>
-                <Textarea
-                  ref={descriptionEl}
-                  id="personas-dialog-description"
-                  rows={4}
-                  maxlength={DESCRIPTION_MAX}
-                  value={description()}
-                  placeholder="Describe any background details you would like the bots to remember about you"
-                  aria-invalid={errors().description ? "true" : undefined}
-                  onInput={(event) => {
-                    setDescription(event.currentTarget.value);
-                    setErrors((current) => ({
-                      ...current,
-                      description: undefined,
-                    }));
-                  }}
-                />
-                <div class="flex items-center justify-between gap-2">
-                  <Show when={errors().description}>
-                    {(message) => (
-                      <p class="text-destructive text-xs" role="alert">
-                        {message()}
+                  <div class="flex items-center justify-between gap-4 rounded-lg border p-3">
+                    <div class="space-y-0.5">
+                      <p class="text-sm font-medium">Set as Default</p>
+                      <p class="text-muted-foreground text-xs">
+                        Use this persona automatically in new chats.
                       </p>
-                    )}
-                  </Show>
-                  <p class="text-muted-foreground ml-auto text-[11px] tabular-nums">
-                    {description().length}/{DESCRIPTION_MAX}
-                  </p>
-                </div>
-              </div>
+                    </div>
+                    <Switch
+                      aria-label="Set as default persona"
+                      checked={isDefault()}
+                      onCheckedChange={(checked) => setIsDefault(checked)}
+                    />
+                  </div>
+                </CardContent>
+              </Card>
 
-              <Show when={remainingSnippets().length > 0}>
-                <SuggestionChips
-                  ariaLabel="Description suggestions"
-                  suggestions={remainingSnippets().map((snippet) => ({
-                    label: snippet.label,
-                    onSelect: () => appendSnippet(snippet.text),
-                  }))}
-                />
-              </Show>
+              <Card>
+                <CardHeader>
+                  <CardTitle class="flex items-center gap-2 text-base">
+                    <span class="bg-primary/10 text-primary grid size-8 place-items-center rounded-lg">
+                      <SlidersIcon class="size-4" />
+                    </span>
+                    Definition
+                  </CardTitle>
+                  <CardDescription>
+                    Tell bots who you are and what they should remember about
+                    you.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-4">
+                  <LabeledField
+                    id="personas-dialog-description"
+                    label="My Description"
+                    hint="Pick a suggestion below to start, then keep only the lines you need."
+                    error={errors().description}
+                    action={<TokenHint text={description()} />}
+                  >
+                    <Textarea
+                      ref={descriptionEl}
+                      id="personas-dialog-description"
+                      rows={8}
+                      value={description()}
+                      placeholder="Describe any background details you would like the bots to remember about you"
+                      aria-invalid={errors().description ? "true" : undefined}
+                      onInput={(event) => {
+                        setDescription(event.currentTarget.value);
+                        setErrors((current) => ({
+                          ...current,
+                          description: undefined,
+                        }));
+                      }}
+                    />
+                    <Show when={remainingSnippets().length > 0}>
+                      <SuggestionChips
+                        class="mt-2"
+                        ariaLabel="Description suggestions"
+                        suggestions={remainingSnippets().map((snippet) => ({
+                          label: snippet.label,
+                          onSelect: () => appendSnippet(snippet.text),
+                        }))}
+                      />
+                    </Show>
+                  </LabeledField>
 
-              <div class="flex items-center justify-between gap-4 py-1">
-                <label
-                  class="cursor-pointer text-sm font-medium"
-                  for="personas-dialog-default"
-                >
-                  Set as Default
-                </label>
-                <Switch
-                  id="personas-dialog-default"
-                  aria-label="Set as default persona"
-                  checked={isDefault()}
-                  onCheckedChange={(checked) => setIsDefault(checked)}
-                />
-              </div>
+                  <LorebookLinkField
+                    value={linkedLorebooks()}
+                    onChange={(value) => {
+                      setLinkedLorebooks(value);
+                      setErrors((current) => ({
+                        ...current,
+                        lorebookIds: undefined,
+                      }));
+                    }}
+                    error={errors().lorebookIds}
+                    description="Linked lorebooks add their World Info to every session that uses this persona, alongside the session's own lorebooks."
+                    removeTarget="persona"
+                  />
+                </CardContent>
+              </Card>
 
               <Show when={saveError()}>
                 {(message) => (
@@ -606,41 +610,42 @@ export function PersonasDialog(props: PersonasDialogProps) {
                 )}
               </Show>
 
-              <Button
-                type="submit"
-                class="h-11 w-full rounded-xl text-sm font-semibold"
-                disabled={saving() || !name().trim()}
-              >
-                {saving() ? "Saving…" : "Save"}
-              </Button>
-
-              <Show when={editingId()}>
+              <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <Show when={editingId()}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    class="text-destructive hover:text-destructive w-full sm:mr-auto sm:w-auto"
+                    onClick={() => {
+                      const persona = editingPersona();
+                      if (persona) setPendingDelete(persona);
+                    }}
+                  >
+                    <TrashIcon class="size-4" />
+                    Delete persona
+                  </Button>
+                </Show>
                 <Button
                   type="button"
                   variant="ghost"
-                  class="text-destructive hover:text-destructive w-full"
-                  onClick={() => {
-                    const persona = editingPersona();
-                    if (persona) setPendingDelete(persona);
-                  }}
+                  class="w-full sm:w-auto"
+                  onClick={goBack}
                 >
-                  <TrashIcon class="size-4" />
-                  Delete persona
+                  Cancel
                 </Button>
-              </Show>
+                <Button
+                  type="submit"
+                  class="w-full sm:w-auto"
+                  disabled={saving() || !name().trim()}
+                >
+                  <CheckIcon class="size-4" />
+                  {saving() ? "Saving…" : "Save"}
+                </Button>
+              </div>
             </form>
           </Show>
         </DialogContent>
       </Dialog>
-
-      <ImageCropDialog
-        open={cropSource() !== null}
-        src={cropSource()}
-        title="Crop avatar"
-        description="Drag the image to frame it, scroll or pinch to zoom."
-        onCancel={closeCrop}
-        onConfirm={acceptCrop}
-      />
 
       <ConfirmDialog
         open={pendingDelete() !== null}

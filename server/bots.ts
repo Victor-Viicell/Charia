@@ -247,18 +247,17 @@ export async function getBot(request: Request, slug: string): Promise<Response> 
 
   if (!row) return json({ error: "Bot not found." }, 404);
 
+  const ownerId = await currentUserId(request);
   // Only private bots are hidden from other users; unlisted ones stay
   // reachable by direct link.
-  if (row.bot.visibility === "private") {
-    const ownerId = await currentUserId(request);
-    if (ownerId !== row.bot.ownerId) {
-      return json({ error: "Bot not found." }, 404);
-    }
+  if (row.bot.visibility === "private" && ownerId !== row.bot.ownerId) {
+    return json({ error: "Bot not found." }, 404);
   }
 
   return json({
     bot: {
       ...row.bot,
+      isOwner: ownerId === row.bot.ownerId,
       byline: row.bot.anonymous
         ? "Anonymous"
         : `@${ownerHandle(row.ownerName, row.ownerUsername)}`,

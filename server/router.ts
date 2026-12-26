@@ -355,9 +355,19 @@ async function dispatch(request: Request): Promise<Response> {
   }
 
   if (path.startsWith("/api/bots/")) {
-    if (req.method !== "GET") return methodNotAllowed();
-    const slug = decodeURIComponent(path.slice("/api/bots/".length));
+    const rest = path.slice("/api/bots/".length);
+    const [rawSlug, action] = rest.split("/");
+    const slug = decodeURIComponent(rawSlug ?? "");
     if (!slug) return json({ error: "Missing slug." }, 400);
+    if (action === "localization") {
+      if (req.method !== "PATCH" && req.method !== "PUT") {
+        return methodNotAllowed();
+      }
+      const { updateBotLocalization } = await import("./localization.js");
+      return updateBotLocalization(req, slug);
+    }
+    if (action) return json({ error: "Not found" }, 404);
+    if (req.method !== "GET") return methodNotAllowed();
     const { getBot } = await import("./bots.js");
     return getBot(req, slug);
   }
@@ -370,11 +380,27 @@ async function dispatch(request: Request): Promise<Response> {
   }
 
   if (path.startsWith("/api/lorebooks/")) {
-    if (req.method !== "GET") return methodNotAllowed();
-    const slug = decodeURIComponent(path.slice("/api/lorebooks/".length));
+    const rest = path.slice("/api/lorebooks/".length);
+    const [rawSlug, action] = rest.split("/");
+    const slug = decodeURIComponent(rawSlug ?? "");
     if (!slug) return json({ error: "Missing slug." }, 400);
+    if (action === "localization") {
+      if (req.method !== "PATCH" && req.method !== "PUT") {
+        return methodNotAllowed();
+      }
+      const { updateLorebookLocalization } = await import("./localization.js");
+      return updateLorebookLocalization(req, slug);
+    }
+    if (action) return json({ error: "Not found" }, 404);
+    if (req.method !== "GET") return methodNotAllowed();
     const { getLorebook } = await import("./lorebooks.js");
     return getLorebook(req, slug);
+  }
+
+  if (path === "/api/localize/translate") {
+    if (req.method !== "POST") return methodNotAllowed();
+    const { translateText } = await import("./localization.js");
+    return translateText(req);
   }
 
   return json({ error: "Not found" }, 404);

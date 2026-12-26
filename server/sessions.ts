@@ -310,6 +310,7 @@ function snapshotBot(bot: BotRow, capturedAt: Date): BotSnapshot {
     customInstruction: bot.customInstruction,
     systemPrompt: bot.systemPrompt,
     languages: bot.languages ?? [],
+    translations: bot.translations ?? {},
     tags: bot.tags ?? [],
     nsfw: bot.nsfw,
     createdAt: bot.createdAt.getTime(),
@@ -329,6 +330,7 @@ function snapshotLorebook(
     summary: book.summary,
     avatarUrl: book.avatarUrl,
     languages: book.languages ?? [],
+    translations: book.translations ?? {},
     entries: book.entries ?? [],
     scanDepth: book.scanDepth,
     tokenBudget: book.tokenBudget,
@@ -376,6 +378,26 @@ async function captureSnapshots(
     lorebookSnapshot: lorebookSnapshots[0] ?? null,
     lorebookSnapshots,
   };
+}
+
+/** Snapshot a persona's linked lorebooks so they join the session's World Info. */
+async function personaLinkedLorebooks(
+  ids: string[] | null | undefined,
+): Promise<LorebookSnapshot[]> {
+  const unique = [...new Set((ids ?? []).filter(Boolean))];
+  if (unique.length === 0) return [];
+  const books = await db
+    .select()
+    .from(lorebooks)
+    .where(inArray(lorebooks.id, unique));
+  const byId = new Map(books.map((book) => [book.id, book]));
+  const capturedAt = new Date();
+  const snapshots: LorebookSnapshot[] = [];
+  for (const id of unique) {
+    const book = byId.get(id);
+    if (book) snapshots.push(snapshotLorebook(book, capturedAt));
+  }
+  return snapshots;
 }
 
 async function messagesFor(sessionId: string): Promise<ChatMessageRow[]> {
@@ -1286,15 +1308,27 @@ const sessionPatchSchema = z.object({
   settings: sessionSettingsSchema.optional(),
 });
 
-function cleanSettings(
+/** Apply a partial settings patch on top of the session's current settings. */
+function mergeSettings(
+  existing: SessionSettings | null | undefined,
   value: z.infer<typeof sessionSettingsSchema>,
 ): SessionSettings {
-  const result: SessionSettings = {};
-  const title = value.title?.trim();
-  if (title) result.title = title;
-  if (value.personaId) result.personaId = value.personaId;
-  const language = value.language?.trim();
-  if (language) result.language = language;
+  const result: SessionSettings = { ...(existing ?? {}) };
+  if (value.title !== undefined) {
+    const title = value.title.trim();
+    if (title) result.title = title;
+    else delete result.title;
+  }
+  if (value.language !== undefined) {
+    const language = value.language.trim();
+    if (language) result.language = language;
+    else delete result.language;
+  }
+  if (value.personaId !== undefined) {
+    // Null clears the persona; a string selects one.
+    if (value.personaId) result.personaId = value.personaId;
+    else delete result.personaId;
+  }
   return result;
 }
 
@@ -1398,8 +1432,11 @@ export async function updateSession(
       : null;
   }
   if (parsed.data.settings !== undefined) {
-    const nextSettings = cleanSettings(parsed.data.settings);
-    patch.settings = nextSettings;
+    const nextSettings = mergeSettings(
+      row.session.settings,
+      parsed.data.settings,
+    );
+    patch.settings = Object.keys(nextSettings).length > 0 ? nextSettings : null;
     const requestedLanguage = nextSettings.language;
     if (
       requestedLanguage &&
@@ -1579,6 +1616,7 @@ async function generateAssistantReply(
   const path = parentId ? activePath(rows, parentId) : [];
 
   let persona: { name: string; description: string } | null = null;
+  let personaLorebooks: LorebookSnapshot[] = [];
   const personaId = session.settings?.personaId;
   if (personaId) {
     const [row] = await db
@@ -1588,6 +1626,7 @@ async function generateAssistantReply(
       .limit(1);
     if (row && row.userId === userId) {
       persona = { name: row.name, description: row.description ?? "" };
+      personaLorebooks = await personaLinkedLorebooks(row.lorebookIds);
     }
   }
 
@@ -1604,6 +1643,7 @@ async function generateAssistantReply(
     persona,
     accountName,
     memorySummary: normalizeMemory(session.memory)?.summary ?? null,
+    personaLorebooks,
   });
 
   const result = await requestChatCompletion(
@@ -1653,6 +1693,7 @@ export async function impersonateSession(
   const path = activePath(rows, leafId);
 
   let persona: { name: string; description: string } | null = null;
+  let personaLorebooks: LorebookSnapshot[] = [];
   const personaId = owned.session.settings?.personaId;
   if (personaId) {
     const [row] = await db
@@ -1662,6 +1703,7 @@ export async function impersonateSession(
       .limit(1);
     if (row && row.userId === userId) {
       persona = { name: row.name, description: row.description ?? "" };
+      personaLorebooks = await personaLinkedLorebooks(row.lorebookIds);
     }
   }
 
@@ -1684,6 +1726,7 @@ export async function impersonateSession(
     persona,
     accountName,
     memorySummary: normalizeMemory(owned.session.memory)?.summary ?? null,
+    personaLorebooks,
   });
   messages.push({
     role: "system",

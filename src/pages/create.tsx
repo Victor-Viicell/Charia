@@ -18,11 +18,9 @@ import {
   BookIcon,
   BotIcon,
   EyeIcon,
-  LanguagesIcon,
   PlusIcon,
   SettingsIcon,
   SlidersIcon,
-  TriangleAlertIcon,
 } from "~/components/icons";
 import { ImageCropDialog } from "~/components/image-crop-dialog";
 import {
@@ -72,7 +70,7 @@ import { parseBotFile } from "~/lib/bot-file";
 import { parseLorebookFile } from "~/lib/lorebook-file";
 import { createBot, createLorebook, deleteUpload, ApiError } from "~/lib/content";
 import { isUploadableImage } from "~/lib/image";
-import { cn } from "~/lib/utils";
+
 import { buildPromptSections } from "~/lib/prompt-sections";
 import type { MacroContext } from "~/lib/macros";
 import {
@@ -146,9 +144,7 @@ function normalizeDraftGreetings(fields: BotDraftFields): {
   }
 
   const map = (raw as Record<string, GreetingDraft[]>) ?? {};
-  const languages = fields.languages?.length
-    ? [...fields.languages]
-    : [DEFAULT_LANGUAGE];
+  const languages = [fields.languages?.[0] ?? DEFAULT_LANGUAGE];
   const greetings: Record<string, GreetingDraft[]> = {};
   const defaults: Record<string, string> = { ...(fields.defaultGreetingIds ?? {}) };
   for (const language of languages) {
@@ -278,31 +274,24 @@ export function CreateBotPage() {
   const setActiveDefault = (id: string) =>
     setDefaultsByLang((prev) => ({ ...prev, [activeLanguage()]: id }));
 
-  /** A language only counts as covered once at least one greeting has text. */
-  const hasGreeting = (language: string) =>
-    (greetingsByLang()[language] ?? []).some(
-      (greeting) => greeting.text.trim().length > 0,
-    );
-  const missingGreetingLanguages = createMemo(() =>
-    languages().filter((language) => !hasGreeting(language)),
-  );
-  /** "Spanish and French have no greetings and will be left out…" */
-  const missingGreetingSummary = () => {
-    const missing = missingGreetingLanguages();
-    if (missing.length === 0) return "";
-    const list =
-      missing.length === 1
-        ? missing[0]
-        : `${missing.slice(0, -1).join(", ")} and ${missing[missing.length - 1]}`;
-    return missing.length === 1
-      ? `${list} has no greeting and will be left out when you publish.`
-      : `${list} have no greetings and will be left out when you publish.`;
-  };
-
-  /** Keep the greeting maps in sync when languages are added or removed. */
+  /** Keep the default language and its greeting drafts in sync. */
   const syncLanguages = (next: string[]) => {
     const greetings = { ...greetingsByLang() };
     const defaults = { ...defaultsByLang() };
+    const previous = languages()[0];
+    const target = next[0];
+    if (
+      previous &&
+      target &&
+      previous !== target &&
+      !greetings[target] &&
+      greetings[previous]
+    ) {
+      greetings[target] = greetings[previous].map((greeting) => ({
+        ...greeting,
+      }));
+      defaults[target] = defaults[previous] ?? greetings[target][0]?.id ?? "";
+    }
 
     for (const language of next) {
       if (!greetings[language] || greetings[language].length === 0) {
@@ -583,7 +572,7 @@ export function CreateBotPage() {
     setCustomInstruction(bot.customInstruction);
     setLinkedLorebooks([]);
 
-    const nextLanguages = [...bot.languages];
+    const nextLanguages = [bot.languages[0] ?? DEFAULT_LANGUAGE];
     const greetings: Record<string, GreetingDraft[]> = {};
     const defaults: Record<string, string> = {};
     for (const language of nextLanguages) {
@@ -628,9 +617,7 @@ export function CreateBotPage() {
 
     const collected = collectBotValues();
     if (collected.publishedLanguages.length === 0) {
-      setErrors({
-        greetings: "Write a greeting in at least one language to publish.",
-      });
+      setErrors({ greetings: "Write a greeting to publish." });
       return;
     }
 
@@ -904,20 +891,38 @@ export function CreateBotPage() {
               error={errors().tags}
             />
 
-            <TagField
-              id="bot-languages"
-              name="languages"
-              label="Languages"
-              icon={LanguagesIcon}
-              value={languages()}
-              onValueChange={syncLanguages}
-              suggestions={LANGUAGES}
-              preserveCase
-              max={10}
-              placeholder="Add a language…"
-              description="Required. Each language gets its own greetings."
+            <LabeledField
+              id="bot-language"
+              label="Default language"
+              hint="Write your bot in one language first. You can add translations later from the bot's page."
               error={errors().languages}
-            />
+            >
+              <Select
+                value={languages()[0] ?? DEFAULT_LANGUAGE}
+                onValueChange={(value) => {
+                  if (!value) return;
+                  syncLanguages([value]);
+                  clear("languages");
+                }}
+                items={LANGUAGES.map((language) => ({
+                  value: language,
+                  label: language,
+                }))}
+              >
+                <SelectTrigger id="bot-language" class="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <For each={LANGUAGES}>
+                    {(language) => (
+                      <SelectItem value={language} label={language}>
+                        {language}
+                      </SelectItem>
+                    )}
+                  </For>
+                </SelectContent>
+              </Select>
+            </LabeledField>
 
             <div class="space-y-3">
               <div class="flex items-center justify-between gap-4 rounded-lg border p-3">
@@ -1014,67 +1019,6 @@ export function CreateBotPage() {
                 placeholder="Set the scene for the first message…"
               />
             </LabeledField>
-
-            {/* Which language's greetings are on screen. A dropdown, the same control as visibility:
-                a strip of tabs grew a second row past three languages and read as filtering. */}
-            <Show when={languages().length > 0}>
-              <Select
-                value={activeLanguage()}
-                onValueChange={(value) => {
-                  if (value) setActiveLanguage(value);
-                }}
-                items={languages().map((language) => ({
-                  value: language,
-                  label: language,
-                }))}
-              >
-                <SelectTrigger
-                  id="greeting-language"
-                  aria-label="Greeting language"
-                  class={cn(
-                    "h-10 w-full justify-start gap-2 rounded-lg px-3 font-normal data-[size=default]:h-10",
-                    missingGreetingLanguages().length > 0 &&
-                      "border-ctp-yellow/60 focus-visible:border-ctp-yellow focus-visible:ring-ctp-yellow/30",
-                  )}
-                >
-                  <span class="text-muted-foreground flex w-28 shrink-0 items-center gap-2">
-                    <LanguagesIcon class="size-4 shrink-0" />
-                    <span class="truncate">Greetings in</span>
-                  </span>
-                  <span
-                    class="bg-border h-5 w-px shrink-0"
-                    aria-hidden="true"
-                  />
-                  <SelectValue class="min-w-0 truncate" />
-                  <Show when={missingGreetingLanguages().length > 0}>
-                    <TriangleAlertIcon class="text-ctp-yellow" />
-                  </Show>
-                </SelectTrigger>
-                <SelectContent>
-                  <For each={languages()}>
-                    {(language) => (
-                      <SelectItem value={language} label={language}>
-                        <span class="flex min-w-0 flex-1 items-center gap-2">
-                          <span class="truncate">{language}</span>
-                          <Show when={!hasGreeting(language)}>
-                            <span class="text-ctp-yellow flex items-center gap-1 text-xs whitespace-nowrap">
-                              <TriangleAlertIcon class="size-3.5" />
-                              No greeting
-                            </span>
-                          </Show>
-                        </span>
-                      </SelectItem>
-                    )}
-                  </For>
-                </SelectContent>
-              </Select>
-              <Show when={missingGreetingLanguages().length > 0}>
-                <p class="text-ctp-yellow flex items-start gap-1.5 text-xs">
-                  <TriangleAlertIcon class="mt-0.5 size-3.5" />
-                  <span>{missingGreetingSummary()}</span>
-                </p>
-              </Show>
-            </Show>
 
             <GreetingList
               value={activeGreetings()}
@@ -1285,7 +1229,7 @@ export function CreateLorebookPage() {
     summary: summary(),
     creatorNote: creatorNote(),
     tags: tags(),
-    languages: languages(),
+    languages: [languages()[0] ?? DEFAULT_LANGUAGE],
     visibility: visibility(),
     anonymous: anonymous(),
     nsfw: nsfw(),
@@ -1362,7 +1306,7 @@ export function CreateLorebookPage() {
           setSummary(f.summary);
           setCreatorNote(f.creatorNote);
           setTags(f.tags);
-          setLanguages(f.languages.length ? f.languages : [DEFAULT_LANGUAGE]);
+          setLanguages([f.languages[0] ?? DEFAULT_LANGUAGE]);
           setVisibility(f.visibility);
           setAnonymous(f.anonymous);
           setNsfw(f.nsfw);
@@ -1427,7 +1371,7 @@ export function CreateLorebookPage() {
     setSummary(book.summary);
     setCreatorNote(book.creatorNote);
     setTags(book.tags);
-    setLanguages(book.languages.length ? book.languages : [DEFAULT_LANGUAGE]);
+    setLanguages([book.languages[0] ?? DEFAULT_LANGUAGE]);
     setVisibility(book.visibility);
     setAnonymous(book.anonymous);
     setNsfw(book.nsfw);
@@ -1654,23 +1598,38 @@ export function CreateLorebookPage() {
               error={errors().tags}
             />
 
-            <TagField
-              id="lorebook-languages"
-              name="languages"
-              label="Languages"
-              icon={LanguagesIcon}
-              value={languages()}
-              onValueChange={(next) => {
-                setLanguages(next);
-                clear("languages");
-              }}
-              suggestions={LANGUAGES}
-              preserveCase
-              max={10}
-              placeholder="Add a language…"
-              description="Required. The languages this lorebook is written in."
+            <LabeledField
+              id="lorebook-language"
+              label="Default language"
+              hint="Write your lorebook in one language first. You can add translations later from the lorebook's page."
               error={errors().languages}
-            />
+            >
+              <Select
+                value={languages()[0] ?? DEFAULT_LANGUAGE}
+                onValueChange={(value) => {
+                  if (!value) return;
+                  setLanguages([value]);
+                  clear("languages");
+                }}
+                items={LANGUAGES.map((language) => ({
+                  value: language,
+                  label: language,
+                }))}
+              >
+                <SelectTrigger id="lorebook-language" class="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <For each={LANGUAGES}>
+                    {(language) => (
+                      <SelectItem value={language} label={language}>
+                        {language}
+                      </SelectItem>
+                    )}
+                  </For>
+                </SelectContent>
+              </Select>
+            </LabeledField>
 
             <div class="space-y-3">
               <div class="flex items-center justify-between gap-4 rounded-lg border p-3">

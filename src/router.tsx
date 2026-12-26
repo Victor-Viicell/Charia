@@ -20,6 +20,12 @@ import {
   MyLorebooksPage,
   MySessionsPage,
 } from "~/pages/library";
+import {
+  LocalizeBotLanguagePage,
+  LocalizeBotPage,
+  LocalizeLorebookLanguagePage,
+  LocalizeLorebookPage,
+} from "~/pages/localize";
 import { LoginPage } from "~/pages/login";
 import { NotFoundPage } from "~/pages/not-found";
 import { NotificationsPage } from "~/pages/notifications";
@@ -50,7 +56,17 @@ export const routes = defineRoutes([
 
   // Detail pages
   { path: "/bots/:bot_id", component: BotDetailPage },
+  { path: "/bots/:bot_id/localize", component: LocalizeBotPage },
+  {
+    path: "/bots/:bot_id/localize/:language",
+    component: LocalizeBotLanguagePage,
+  },
   { path: "/lorebooks/:lorebook_id", component: LorebookDetailPage },
+  { path: "/lorebooks/:lorebook_id/localize", component: LocalizeLorebookPage },
+  {
+    path: "/lorebooks/:lorebook_id/localize/:language",
+    component: LocalizeLorebookLanguagePage,
+  },
   { path: "/users/:user_username", component: UserDetailPage },
   { path: "/tags/:tag_name", component: TagDetailPage },
 

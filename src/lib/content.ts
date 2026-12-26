@@ -1,5 +1,9 @@
 import type { BehaviorSettings } from "./behavior";
 import type {
+  BotTranslations,
+  LorebookTranslations,
+} from "./localization";
+import type {
   BotFormValues,
   LorebookEntry,
   LorebookFormValues,
@@ -46,6 +50,9 @@ export interface BotRecord extends Omit<BotSummary, "createdAt"> {
   scenario: string;
   lorebookId: string | null;
   lorebookIds: string[];
+  translations?: BotTranslations;
+  /** True when the signed-in reader owns this bot. */
+  isOwner?: boolean;
   /** Greeting variations keyed by language. */
   greetings: Record<
     string,
@@ -83,6 +90,9 @@ export interface LorebookRecord extends Omit<LorebookSummary, "createdAt"> {
   anonymous: boolean;
   settings: LorebookSettings;
   entries: LorebookEntry[];
+  translations?: LorebookTranslations;
+  /** True when the signed-in reader owns this lorebook. */
+  isOwner?: boolean;
   /** Legacy single-blob body; present for older rows only. */
   body: string;
   createdAt: string | number;
@@ -338,6 +348,49 @@ export async function createLorebook(
     body: JSON.stringify(values),
   });
   return data.lorebook;
+}
+
+/** Save a bot's language list, translation overrides, and localized greetings. */
+export async function updateBotLocalization(
+  slug: string,
+  values: {
+    languages: string[];
+    translations: BotTranslations;
+    greetings?: BotRecord["greetings"];
+  },
+): Promise<void> {
+  await request(`/api/bots/${encodeURIComponent(slug)}/localization`, {
+    method: "PATCH",
+    body: JSON.stringify(values),
+  });
+}
+
+/** Save a lorebook's language list and translation overrides. */
+export async function updateLorebookLocalization(
+  slug: string,
+  values: {
+    languages: string[];
+    translations: LorebookTranslations;
+  },
+): Promise<void> {
+  await request(`/api/lorebooks/${encodeURIComponent(slug)}/localization`, {
+    method: "PATCH",
+    body: JSON.stringify(values),
+  });
+}
+
+/** AI-translate one field to a target language using the reader's provider key. */
+export async function translateFieldText(values: {
+  text: string;
+  from?: string;
+  to: string;
+  context?: string;
+}): Promise<string> {
+  const data = await request<{ text: string }>("/api/localize/translate", {
+    method: "POST",
+    body: JSON.stringify(values),
+  });
+  return data.text;
 }
 
 /** The signed-in user's saved personas, oldest first. */

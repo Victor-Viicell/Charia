@@ -8,6 +8,10 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
+import type {
+  BotTranslations,
+  LorebookTranslations,
+} from "../../src/lib/localization.js";
 import { user } from "./auth-schema.js";
 
 // Re-export the Better Auth tables so `drizzle-kit` sees the whole schema from
@@ -52,6 +56,11 @@ export const personas = sqliteTable(
     avatarKey: text("avatar_key"),
     /** The persona used by default when a session does not pick one. */
     isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
+    /** Ordered lorebooks this persona adds to every session that uses it. */
+    lorebookIds: text("lorebook_ids", { mode: "json" })
+      .$type<string[]>()
+      .notNull()
+      .default([]),
     createdAt: timestamp("created_at"),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" })
       .$onUpdate(() => /* @__PURE__ */ new Date())
@@ -106,6 +115,11 @@ export const bots = sqliteTable(
       .$type<string[]>()
       .notNull()
       .default(sql`'[]'`),
+    /** Localized definition fields keyed by language. */
+    translations: text("translations", { mode: "json" })
+      .$type<BotTranslations>()
+      .notNull()
+      .default(sql`'{}'`),
     visibility: text("visibility").notNull().default("public"),
     anonymous: integer("anonymous", { mode: "boolean" })
       .notNull()
@@ -181,6 +195,11 @@ export const lorebooks = sqliteTable(
       .$type<string[]>()
       .notNull()
       .default(sql`'[]'`),
+    /** Localized lorebook metadata and entry fields keyed by language. */
+    translations: text("translations", { mode: "json" })
+      .$type<LorebookTranslations>()
+      .notNull()
+      .default(sql`'{}'`),
     visibility: text("visibility").notNull().default("public"),
     anonymous: integer("anonymous", { mode: "boolean" })
       .notNull()
@@ -434,6 +453,7 @@ export interface BotSnapshot {
   customInstruction: string;
   systemPrompt: string;
   languages: string[];
+  translations?: BotTranslations;
   tags: string[];
   nsfw: boolean;
   createdAt: number;
@@ -450,6 +470,7 @@ export interface LorebookSnapshot {
   summary: string;
   avatarUrl: string | null;
   languages: string[];
+  translations?: LorebookTranslations;
   entries: LorebookEntryRow[];
   scanDepth: number;
   tokenBudget: number;

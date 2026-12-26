@@ -101,6 +101,8 @@ export interface ContentDetailProps {
   ownerUsername: string | null;
   createdAt: number | null;
   updatedAt: number | null;
+  /** Link to the localization page, shown to the owner. */
+  localizeHref?: string;
   actionHref?: string;
   actionLabel: string;
   /** When provided, the primary action runs this instead of navigating. */
@@ -461,6 +463,16 @@ export function ContentDetail(props: ContentDetailProps) {
               {actionIcon()}
               {props.actionBusy ? "Opening…" : props.actionLabel}
             </Button>
+          </Show>
+
+          <Show when={props.localizeHref}>
+            <a
+              href={props.localizeHref}
+              class={cn(buttonVariants({ variant: "secondary" }), "w-full")}
+            >
+              <SparklesIcon class="size-4" />
+              Localize
+            </a>
           </Show>
 
           <div class="flex gap-2">

@@ -174,16 +174,15 @@ export async function getLorebook(
 
   if (!row) return json({ error: "Lorebook not found." }, 404);
 
-  if (row.book.visibility === "private") {
-    const ownerId = await currentUserId(request);
-    if (ownerId !== row.book.ownerId) {
-      return json({ error: "Lorebook not found." }, 404);
-    }
+  const ownerId = await currentUserId(request);
+  if (row.book.visibility === "private" && ownerId !== row.book.ownerId) {
+    return json({ error: "Lorebook not found." }, 404);
   }
 
   return json({
     lorebook: {
       ...row.book,
+      isOwner: ownerId === row.book.ownerId,
       settings: {
         scanDepth: row.book.scanDepth,
         tokenBudget: row.book.tokenBudget,

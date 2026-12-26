@@ -30,6 +30,10 @@ export interface LorebookLinkFieldProps {
   onChange: (value: LinkedLorebook[]) => void;
   error?: string;
   onEdit?: () => void;
+  /** Helper text under the link input. */
+  description?: string;
+  /** What the linked item belongs to, used in the remove confirmation. */
+  removeTarget?: string;
 }
 
 /** Ordered linked lorebooks, added one at a time by pasting a public ID. */
@@ -218,8 +222,8 @@ export function LorebookLinkField(props: LorebookLinkFieldProps) {
           </Button>
         </div>
         <p class="text-muted-foreground text-xs">
-          Copy the ID from a lorebook's page or card. You can link your own or a
-          public lorebook, and the order here is the order they are included in.
+          {props.description ??
+            "Copy the ID from a lorebook's page or card. You can link your own or a public lorebook, and the order here is the order they are included in."}
         </p>
       </div>
 
@@ -231,7 +235,7 @@ export function LorebookLinkField(props: LorebookLinkFieldProps) {
           if (!open) setPendingRemove(null);
         }}
         title="Remove this lorebook?"
-        description={`“${pendingRemove()?.name ?? "This lorebook"}” will be unlinked from this bot. The lorebook itself is not deleted.`}
+        description={`“${pendingRemove()?.name ?? "This lorebook"}” will be unlinked from this ${props.removeTarget ?? "bot"}. The lorebook itself is not deleted.`}
         confirmLabel="Remove lorebook"
         busyLabel="Removing…"
         onConfirm={() => {

@@ -1,20 +1,93 @@
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, or } from "drizzle-orm";
 
 import { personaFormSchema } from "../src/lib/schemas.js";
 import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
-import { personas, type PersonaRow } from "./db/schema.js";
+import {
+  chatSessions,
+  lorebooks,
+  personas,
+  type LorebookRow,
+  type PersonaRow,
+} from "./db/schema.js";
 import { json, readJson } from "./http.js";
 import { utapi } from "./uploadthing.js";
 
-function toPersona(row: PersonaRow) {
+interface PersonaLinkedLorebook {
+  id: string;
+  slug: string;
+  name: string;
+  avatarUrl: string | null;
+  entryCount: number;
+}
+
+function summarizeLorebook(book: LorebookRow): PersonaLinkedLorebook {
+  return {
+    id: book.id,
+    slug: book.slug,
+    name: book.name,
+    avatarUrl: book.avatarUrl ?? null,
+    entryCount: book.entries?.length ?? 0,
+  };
+}
+
+function toPersona(row: PersonaRow, linked: PersonaLinkedLorebook[]) {
   return {
     id: row.id,
     name: row.name,
     description: row.description,
     avatarUrl: row.avatarUrl ?? null,
     isDefault: Boolean(row.isDefault),
+    lorebookIds: row.lorebookIds ?? [],
+    lorebooks: linked,
   };
+}
+
+/** Order stored lorebook IDs and drop ones that no longer exist. */
+async function loadLinkedLorebooks(
+  ids: string[],
+): Promise<PersonaLinkedLorebook[]> {
+  const unique = [...new Set((ids ?? []).filter(Boolean))];
+  if (unique.length === 0) return [];
+  const rows = await db
+    .select()
+    .from(lorebooks)
+    .where(inArray(lorebooks.id, unique));
+  const byId = new Map(rows.map((book) => [book.id, book]));
+  const linked: PersonaLinkedLorebook[] = [];
+  for (const id of unique) {
+    const book = byId.get(id);
+    if (book) linked.push(summarizeLorebook(book));
+  }
+  return linked;
+}
+
+/** Resolve pasted public IDs (or internal IDs) to accessible lorebooks. */
+async function resolveLorebookLinks(
+  requested: string[] | undefined,
+  ownerId: string,
+): Promise<
+  { ids: string[]; linked: PersonaLinkedLorebook[] } | { error: string }
+> {
+  const unique = [...new Set((requested ?? []).filter(Boolean))].slice(0, 20);
+  const ids: string[] = [];
+  const linked: PersonaLinkedLorebook[] = [];
+  for (const raw of unique) {
+    const [book] = await db
+      .select()
+      .from(lorebooks)
+      .where(or(eq(lorebooks.id, raw), eq(lorebooks.slug, raw)))
+      .limit(1);
+    if (!book || (book.visibility === "private" && book.ownerId !== ownerId)) {
+      return {
+        error: "Lorebook not found. Check its ID and try again.",
+      };
+    }
+    if (ids.includes(book.id)) continue;
+    ids.push(book.id);
+    linked.push(summarizeLorebook(book));
+  }
+  return { ids, linked };
 }
 
 async function currentUserId(request: Request): Promise<string | null> {
@@ -42,7 +115,29 @@ export async function listPersonas(request: Request): Promise<Response> {
     .where(eq(personas.userId, userId))
     .orderBy(asc(personas.createdAt));
 
-  return json({ personas: rows.map(toPersona) });
+  const allIds = [
+    ...new Set(rows.flatMap((row) => row.lorebookIds ?? []).filter(Boolean)),
+  ];
+  const bookRows =
+    allIds.length > 0
+      ? await db
+          .select()
+          .from(lorebooks)
+          .where(inArray(lorebooks.id, allIds))
+      : [];
+  const byId = new Map(bookRows.map((book) => [book.id, book]));
+
+  return json({
+    personas: rows.map((row) =>
+      toPersona(
+        row,
+        (row.lorebookIds ?? [])
+          .map((id) => byId.get(id))
+          .filter((book): book is LorebookRow => Boolean(book))
+          .map(summarizeLorebook),
+      ),
+    ),
+  });
 }
 
 /** `POST /api/personas` — create a persona for the signed-in user. */
@@ -63,6 +158,14 @@ export async function createPersona(request: Request): Promise<Response> {
     );
   }
 
+  const resolved = await resolveLorebookLinks(
+    parsed.data.lorebookIds,
+    userId,
+  );
+  if ("error" in resolved) {
+    return json({ error: resolved.error }, 400);
+  }
+
   const now = new Date();
   const row: PersonaRow = {
     id: crypto.randomUUID(),
@@ -72,6 +175,7 @@ export async function createPersona(request: Request): Promise<Response> {
     avatarUrl: parsed.data.avatarUrl ?? null,
     avatarKey: parsed.data.avatarKey ?? null,
     isDefault: Boolean(parsed.data.isDefault),
+    lorebookIds: resolved.ids,
     createdAt: now,
     updatedAt: now,
   };
@@ -86,7 +190,7 @@ export async function createPersona(request: Request): Promise<Response> {
     return json({ error: "Could not save the persona. Please try again." }, 500);
   }
 
-  return json({ persona: toPersona(row) }, 201);
+  return json({ persona: toPersona(row, resolved.linked) }, 201);
 }
 
 /** `PATCH /api/personas/:id` — edit one of the caller's personas. */
@@ -129,6 +233,22 @@ export async function updatePersona(
       : existing.avatarKey;
   const isDefault = parsed.data.isDefault ?? Boolean(existing.isDefault);
 
+  let lorebookIds = existing.lorebookIds ?? [];
+  let linked: PersonaLinkedLorebook[];
+  if (parsed.data.lorebookIds !== undefined) {
+    const resolved = await resolveLorebookLinks(
+      parsed.data.lorebookIds,
+      userId,
+    );
+    if ("error" in resolved) {
+      return json({ error: resolved.error }, 400);
+    }
+    lorebookIds = resolved.ids;
+    linked = resolved.linked;
+  } else {
+    linked = await loadLinkedLorebooks(lorebookIds);
+  }
+
   const [updated] = await db
     .update(personas)
     .set({
@@ -137,6 +257,7 @@ export async function updatePersona(
       avatarUrl,
       avatarKey,
       isDefault,
+      lorebookIds,
       updatedAt: new Date(),
     })
     .where(and(eq(personas.id, id), eq(personas.userId, userId)))
@@ -152,7 +273,7 @@ export async function updatePersona(
     await utapi.deleteFiles(existing.avatarKey).catch(() => undefined);
   }
 
-  return json({ persona: toPersona(updated) });
+  return json({ persona: toPersona(updated, linked) });
 }
 
 /** `DELETE /api/personas/:id` — remove one of the caller's personas. */
@@ -176,6 +297,21 @@ export async function deletePersona(
 
   if (deleted.avatarKey) {
     await utapi.deleteFiles(deleted.avatarKey).catch(() => undefined);
+  }
+
+  // Sessions may still point at the deleted persona; clear those references so
+  // they fall back to the account name instead of holding a stale ID.
+  const sessionRows = await db
+    .select({ id: chatSessions.id, settings: chatSessions.settings })
+    .from(chatSessions)
+    .where(eq(chatSessions.userId, userId));
+  for (const sessionRow of sessionRows) {
+    if (sessionRow.settings?.personaId !== id) continue;
+    const { personaId: _removed, ...rest } = sessionRow.settings;
+    await db
+      .update(chatSessions)
+      .set({ settings: Object.keys(rest).length > 0 ? rest : null })
+      .where(eq(chatSessions.id, sessionRow.id));
   }
 
   return json({ ok: true });

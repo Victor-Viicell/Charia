@@ -2,6 +2,10 @@ import {
   DEFAULT_BEHAVIOR,
   type BehaviorSettings,
 } from "../src/lib/behavior.js";
+import {
+  localizedBotText,
+  localizedLorebookEntry,
+} from "../src/lib/localization.js";
 import { substituteMacros, type MacroContext } from "../src/lib/macros.js";
 import {
   behaviorPromptText,
@@ -38,6 +42,8 @@ export interface SessionPromptInput {
   /** Fallback name for the user when no persona is selected. */
   accountName: string;
   memorySummary: string | null;
+  /** Live lorebooks linked to the session's persona, used alongside the session's own. */
+  personaLorebooks?: LorebookSnapshot[];
 }
 
 function lorebooksOf(session: ChatSessionRow): LorebookSnapshot[] {
@@ -56,21 +62,50 @@ function effectiveBot(session: ChatSessionRow): {
 } {
   const snapshot = session.botSnapshot;
   const overrides = session.botOverrides ?? {};
+  const language = session.settings?.language ?? null;
+  const translations = snapshot?.translations;
+  const translatedInChat = localizedBotText(
+    translations,
+    language,
+    "inChatName",
+    "",
+  );
   const speaker =
-    (overrides.inChatName ?? snapshot?.inChatName ?? snapshot?.name ?? "Assistant")
+    (overrides.inChatName ??
+      (translatedInChat || snapshot?.inChatName || snapshot?.name || "Assistant"))
       .trim() || "Assistant";
   return {
     snapshot,
     speaker,
-    description: overrides.description ?? snapshot?.description ?? "",
-    scenario: overrides.scenario ?? snapshot?.scenario ?? "",
+    description:
+      overrides.description ??
+      localizedBotText(
+        translations,
+        language,
+        "description",
+        snapshot?.description ?? "",
+      ),
+    scenario:
+      overrides.scenario ??
+      localizedBotText(
+        translations,
+        language,
+        "scenario",
+        snapshot?.scenario ?? "",
+      ),
     behavior: {
       ...DEFAULT_BEHAVIOR,
       ...(snapshot?.behavior ?? {}),
       ...(overrides.behavior ?? {}),
     } as BehaviorSettings,
     customInstruction:
-      overrides.customInstruction ?? snapshot?.customInstruction ?? "",
+      overrides.customInstruction ??
+      localizedBotText(
+        translations,
+        language,
+        "customInstruction",
+        snapshot?.customInstruction ?? "",
+      ),
   };
 }
 
@@ -119,18 +154,32 @@ function entryMatches(
 async function worldInfoText(
   session: ChatSessionRow,
   path: ChatMessageRow[],
+  personaLorebooks: LorebookSnapshot[] = [],
 ): Promise<string> {
   const active: { order: number; priority: number; content: string }[] = [];
   const seen = new Set<string>();
+  const books: LorebookSnapshot[] = [];
+  const seenBooks = new Set<string>();
+  for (const book of [...lorebooksOf(session), ...personaLorebooks]) {
+    if (book.id) {
+      if (seenBooks.has(book.id)) continue;
+      seenBooks.add(book.id);
+    }
+    books.push(book);
+  }
 
-  for (const book of lorebooksOf(session)) {
+  for (const book of books) {
     const scanDepth = Math.max(1, book.scanDepth || 4);
     const budget =
       Number.isFinite(book.tokenBudget) && book.tokenBudget > 0
         ? book.tokenBudget
         : Number.POSITIVE_INFINITY;
     const haystack = path.slice(-scanDepth).map((message) => message.content);
+    const language = session.settings?.language ?? null;
     const entries = (book.entries ?? [])
+      .map((entry, index) =>
+        localizedLorebookEntry(entry, book.translations, language, index),
+      )
       .filter(
         (entry) =>
           entry &&
@@ -202,7 +251,11 @@ async function buildSessionPromptSections(
     language: session.settings?.language ?? null,
     persona,
     memorySummary,
-    worldInfo: await worldInfoText(session, path),
+    worldInfo: await worldInfoText(
+      session,
+      path,
+      input.personaLorebooks ?? [],
+    ),
   });
   return sections.map((section) => ({
     identifier: section.id,

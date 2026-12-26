@@ -232,12 +232,22 @@ export const usernameSchema = z
   );
 
 /** An identity the reader can use when chatting with bots. */
+export const personaLinkedLorebookSchema = z.object({
+  id: z.string().min(1),
+  slug: z.string(),
+  name: z.string(),
+  avatarUrl: z.string().nullable().optional(),
+  entryCount: z.number().optional(),
+});
+
 export const personaSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(1),
   description: z.string(),
   avatarUrl: z.string().nullable().optional(),
   isDefault: z.boolean().optional(),
+  lorebookIds: z.array(z.string()).optional(),
+  lorebooks: z.array(personaLinkedLorebookSchema).optional(),
 });
 export type Persona = z.infer<typeof personaSchema>;
 
@@ -248,13 +258,15 @@ export const personaFormSchema = z.object({
     .trim()
     .min(1, "Give your persona a name.")
     .max(60, "Keep the name under 60 characters."),
-  description: z
-    .string()
-    .trim()
-    .max(625, "Keep the description under 625 characters."),
+  description: z.string().trim(),
   avatarUrl: z.string().nullable().optional(),
   avatarKey: z.string().nullable().optional(),
   isDefault: z.boolean().optional(),
+  /** Lorebooks linked to this persona, in insertion order. */
+  lorebookIds: z
+    .array(z.string().trim().min(1).max(200))
+    .max(20, "Link up to 20 lorebooks.")
+    .optional(),
 });
 export type PersonaFormValues = z.infer<typeof personaFormSchema>;
 

@@ -519,6 +519,7 @@ interface BotDetail {
   behavior: Record<string, string>;
   customInstruction: string;
   systemPrompt: string;
+  isOwner: boolean;
 }
 
 interface LorebookDetail {
@@ -538,6 +539,7 @@ interface LorebookDetail {
   updatedAt: number | null;
   settings: LorebookSettings;
   entries: LorebookEntry[];
+  isOwner: boolean;
 }
 
 function toMillis(value: string | number | null | undefined): number | null {
@@ -576,6 +578,7 @@ function botDetail(record: BotRecord): BotDetail {
     behavior: record.behavior ?? {},
     customInstruction: record.customInstruction ?? "",
     systemPrompt: record.systemPrompt ?? "",
+    isOwner: Boolean(record.isOwner),
   };
 }
 
@@ -602,6 +605,7 @@ function fixtureBotDetail(item: CatalogItem): BotDetail {
     behavior: {},
     customInstruction: "",
     systemPrompt: "",
+    isOwner: false,
   };
 }
 
@@ -719,6 +723,7 @@ function lorebookDetail(record: LorebookRecord): LorebookDetail {
     updatedAt: toMillis(record.updatedAt),
     settings: record.settings ?? DEFAULT_LOREBOOK_SETTINGS,
     entries: resolvedEntries(record),
+    isOwner: Boolean(record.isOwner),
   };
 }
 
@@ -740,6 +745,7 @@ function fixtureLorebookDetail(item: CatalogItem): LorebookDetail {
     updatedAt: null,
     settings: DEFAULT_LOREBOOK_SETTINGS,
     entries: [],
+    isOwner: false,
   };
 }
 
@@ -925,6 +931,11 @@ export function BotDetailPage() {
               ownerUsername={view().bot.ownerUsername}
               createdAt={view().bot.createdAt}
               updatedAt={view().bot.updatedAt}
+              localizeHref={
+                view().bot.isOwner
+                  ? `/bots/${encodeURIComponent(view().bot.slug)}/localize`
+                  : undefined
+              }
               actionLabel={`Chat with ${view().bot.title}`}
               onAction={() => startChat(view().bot.slug)}
               actionBusy={opening()}
@@ -1007,6 +1018,11 @@ export function LorebookDetailPage() {
               ownerUsername={view().book.ownerUsername}
               createdAt={view().book.createdAt}
               updatedAt={view().book.updatedAt}
+              localizeHref={
+                view().book.isOwner
+                  ? `/lorebooks/${encodeURIComponent(view().book.slug)}/localize`
+                  : undefined
+              }
               actionHref="/my_sessions"
               actionLabel="Use in a session"
               onDownload={view().onDownload}

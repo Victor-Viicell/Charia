@@ -5,6 +5,7 @@ import { AllSessionsDialog } from "~/components/all-sessions-dialog";
 import { BotSettingsDialog } from "~/components/bot-settings-dialog";
 import { ConfirmDialog } from "~/components/confirm-dialog";
 import { getInitials } from "~/components/layout/app-shell";
+import { PersonasDialog } from "~/components/personas-dialog";
 import { SessionMemoryDialog } from "~/components/session-memory-dialog";
 import { SessionSecretsDialog } from "~/components/session-secrets-dialog";
 import { SessionSettingsDialog } from "~/components/session-settings-dialog";
@@ -174,6 +175,7 @@ export function SessionPage() {
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [secretsOpen, setSecretsOpen] = createSignal(false);
   const [sessionSettingsOpen, setSessionSettingsOpen] = createSignal(false);
+  const [personasOpen, setPersonasOpen] = createSignal(false);
   const [memoryOpen, setMemoryOpen] = createSignal(false);
   const [treeOpen, setTreeOpen] = createSignal(false);
   const [allSessionsOpen, setAllSessionsOpen] = createSignal(false);
@@ -570,10 +572,10 @@ export function SessionPage() {
     command.run();
   };
 
-  const changePersona = async (value: unknown) => {
+  const changePersona = async (value: string | null) => {
     const current = session();
     if (!current || personaBusy()) return;
-    const nextId = value === "__none__" ? null : String(value);
+    const nextId = value;
     if ((current.settings.personaId ?? null) === nextId) return;
     setPersonaBusy(true);
     setError(null);
@@ -1215,45 +1217,19 @@ export function SessionPage() {
                         <PlusIcon class="size-5" />
                       </button>
 
-                      <DropdownMenu
-                        onAction={(value) => void changePersona(value)}
+                      <button
+                        type="button"
+                        class="text-foreground/90 hover:bg-muted inline-flex h-9 max-w-48 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-sm font-medium transition-colors disabled:opacity-50"
+                        disabled={personaBusy()}
+                        aria-label="Choose persona"
+                        title="Persona for this session"
+                        onClick={() => setPersonasOpen(true)}
                       >
-                        <DropdownMenuTrigger
-                          render={(partProps) => (
-                            <button
-                              {...partProps}
-                              type="button"
-                              class="text-foreground/90 hover:bg-muted inline-flex h-9 max-w-48 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-sm font-medium transition-colors disabled:opacity-50"
-                              disabled={personaBusy()}
-                              aria-label="Choose persona"
-                              title="Persona for this session"
-                            >
-                              <span class="truncate">
-                                {persona()?.name ??
-                                  (current().settings.personaId
-                                    ? "Persona"
-                                    : "No persona")}
-                              </span>
-                              <ChevronDownIcon class="text-muted-foreground size-3.5 shrink-0" />
-                            </button>
-                          )}
-                        />
-                        <DropdownMenuContent align="start" class="w-56">
-                          <DropdownMenuItem value="__none__">
-                            <span class="truncate">No persona</span>
-                          </DropdownMenuItem>
-                          <For each={personas()}>
-                            {(entry) => (
-                              <DropdownMenuItem value={entry.id}>
-                                <span class="truncate">
-                                  {entry.name}
-                                  {entry.isDefault ? " (default)" : ""}
-                                </span>
-                              </DropdownMenuItem>
-                            )}
-                          </For>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                        <span class="truncate">
+                          {persona()?.name ?? "No persona"}
+                        </span>
+                        <ChevronDownIcon class="text-muted-foreground size-3.5 shrink-0" />
+                      </button>
 
                       <button
                         type="button"
@@ -1325,6 +1301,27 @@ export function SessionPage() {
                   onArchive={() => {
                     setSessionSettingsOpen(false);
                     void archive();
+                  }}
+                />
+
+                <PersonasDialog
+                  open={personasOpen()}
+                  onOpenChange={setPersonasOpen}
+                  selectedId={current().settings.personaId ?? null}
+                  allowNone
+                  onSelect={(entry) => {
+                    void changePersona(entry?.id ?? null);
+                  }}
+                  onDeleted={(id) => {
+                    if (current().settings.personaId !== id) return;
+                    setSession((previous) =>
+                      previous
+                        ? {
+                            ...previous,
+                            settings: { ...previous.settings, personaId: null },
+                          }
+                        : previous,
+                    );
                   }}
                 />
 
