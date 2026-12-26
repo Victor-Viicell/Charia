@@ -130,7 +130,7 @@ function SegmentedSetting(props: SegmentedSettingProps) {
                 aria-checked={active() ? "true" : "false"}
                 onClick={() => props.onChange(option.value)}
                 class={cn(
-                  "flex min-w-0 flex-1 items-center justify-center rounded-md px-2 py-1.5 text-center text-sm leading-tight font-medium break-words transition-colors sm:px-3",
+                  "flex min-w-0 flex-1 items-center justify-center rounded-md px-2 py-1.5 text-center text-sm leading-tight font-medium wrap-break-word transition-colors sm:px-3",
                   active()
                     ? "bg-background text-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground",

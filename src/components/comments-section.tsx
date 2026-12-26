@@ -313,7 +313,7 @@ export function CommentsSection(props: CommentsSectionProps) {
           </DropdownMenu>
         </div>
 
-        <p class="text-sm leading-relaxed break-words whitespace-pre-line">
+        <p class="text-sm leading-relaxed wrap-break-word whitespace-pre-line">
           {comment.body}
         </p>
 
@@ -373,7 +373,7 @@ export function CommentsSection(props: CommentsSectionProps) {
           </span>
         </h3>
 
-        <div class="bg-muted flex w-fit gap-1 rounded-lg p-[3px]">
+        <div class="bg-muted flex w-fit gap-1 rounded-lg p-0.75">
           <For each={SORT_OPTIONS}>
             {(option) => (
               <Button

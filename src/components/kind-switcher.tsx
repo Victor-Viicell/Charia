@@ -49,7 +49,7 @@ export function KindSwitcher(props: KindSwitcherProps) {
     <div
       role="tablist"
       aria-label="Search type"
-      class="bg-muted flex w-full gap-1 overflow-x-auto rounded-lg p-1 [scrollbar-width:none] sm:inline-flex sm:w-auto"
+      class="bg-muted flex w-full gap-1 overflow-x-auto rounded-lg p-1 scrollbar-none sm:inline-flex sm:w-auto"
     >
       <For each={KIND_OPTIONS}>
         {(option) => {

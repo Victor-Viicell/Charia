@@ -659,7 +659,7 @@ export function ContentDetail(props: ContentDetailProps) {
       </div>
 
       <section class="space-y-4">
-        <div class="bg-muted mx-auto flex w-fit max-w-full flex-wrap gap-1 overflow-x-auto rounded-lg p-[3px]">
+        <div class="bg-muted mx-auto flex w-fit max-w-full flex-wrap gap-1 overflow-x-auto rounded-lg p-0.75">
           <Button
             size="sm"
             variant={

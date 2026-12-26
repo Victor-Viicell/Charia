@@ -73,8 +73,6 @@ interface VoteSummary {
   likes: number;
   dislikes: number;
   myVote: -1 | 0 | 1;
-  /** True when the comment belongs to the signed-in viewer. */
-  mine: boolean;
 }
 
 async function voteSummaries(

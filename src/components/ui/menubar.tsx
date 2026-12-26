@@ -29,7 +29,7 @@ type MenubarProps = Omit<ComponentProps<typeof SdkMenubar>, "class"> & {
 const Menubar = (props: MenubarProps) => (
   <SdkMenubar
     {...props}
-    class={cn("h-8 gap-0.5 rounded-lg border p-[3px] flex items-center", props.class)}
+    class={cn("h-8 gap-0.5 rounded-lg border p-0.75 flex items-center", props.class)}
   />
 )
 type MenubarMenuProps = ComponentProps<typeof DropdownMenu>

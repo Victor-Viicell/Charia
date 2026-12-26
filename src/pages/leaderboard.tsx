@@ -76,7 +76,7 @@ export function LeaderboardPage() {
         description="The most-read bots, creators, and lorebooks right now."
       />
 
-      <div class="mb-6 flex w-fit max-w-full flex-wrap gap-1 overflow-x-auto rounded-lg bg-muted p-[3px]">
+      <div class="mb-6 flex w-fit max-w-full flex-wrap gap-1 overflow-x-auto rounded-lg bg-muted p-0.75">
         <For each={SEGMENTS}>
           {(option) => (
             <Button

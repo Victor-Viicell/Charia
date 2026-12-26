@@ -79,7 +79,7 @@ export function MessageScrollerButton(
       render={(p) => <Button {...p} variant="outline" size="icon-sm" />}
       {...rest}
       class={cn(
-        "absolute start-1/2 bottom-4 -translate-x-1/2 not-data-visible:pointer-events-none not-data-visible:opacity-0 rtl:translate-x-1/2",
+        "absolute inset-s-1/2 bottom-4 -translate-x-1/2 not-data-visible:pointer-events-none not-data-visible:opacity-0 rtl:translate-x-1/2",
         props.class
       )}
     >

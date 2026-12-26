@@ -1,6 +1,8 @@
 # pip3 install transformers
 # python3 deepseek_tokenizer.py
-import transformers
+import importlib
+
+transformers = importlib.import_module("transformers")
 
 chat_tokenizer_dir = "./"
 

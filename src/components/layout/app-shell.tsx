@@ -548,7 +548,7 @@ export const AppShell: ParentComponent<AppShellProps> = (props) => {
 
   return (
     <div class="bg-background flex h-dvh flex-col overflow-hidden">
-      <header class="bg-background/80 z-[60] shrink-0 border-b backdrop-blur">
+      <header class="bg-background/80 z-60 shrink-0 border-b backdrop-blur">
         <div class="flex h-14 items-center gap-1.5 px-3 sm:px-4">
           <Button
             variant="ghost"

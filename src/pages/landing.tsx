@@ -18,7 +18,7 @@ export function LandingPage() {
           aria-hidden="true"
           class="bg-primary/30 absolute inset-0 rounded-full blur-2xl"
         />
-        <div class="from-primary/70 via-primary/20 relative rounded-full bg-gradient-to-br to-transparent p-[3px]">
+        <div class="from-primary/70 via-primary/20 relative rounded-full bg-gradient-to-br to-transparent p-0.75">
           <img src={markUrl} alt="" class="size-32 rounded-full sm:size-40" />
         </div>
       </div>
