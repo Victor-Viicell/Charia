@@ -43,6 +43,7 @@ export interface BotDraftFields {
   activeLanguage: string;
   behavior: Record<string, string>;
   customInstruction: string;
+  postHistoryInstruction?: string;
   /** Legacy single linked lorebook draft, kept so old drafts still restore. */
   lorebook?: BotDraftLorebook | null;
   /** Linked lorebook drafts, in order. */

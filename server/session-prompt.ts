@@ -59,6 +59,7 @@ function effectiveBot(session: ChatSessionRow): {
   scenario: string;
   behavior: BehaviorSettings;
   customInstruction: string;
+  postHistoryInstruction: string;
 } {
   const snapshot = session.botSnapshot;
   const overrides = session.botOverrides ?? {};
@@ -105,6 +106,14 @@ function effectiveBot(session: ChatSessionRow): {
         language,
         "customInstruction",
         snapshot?.customInstruction ?? "",
+      ),
+    postHistoryInstruction:
+      overrides.postHistoryInstruction ??
+      localizedBotText(
+        translations,
+        language,
+        "postHistoryInstruction",
+        snapshot?.postHistoryInstruction ?? "",
       ),
   };
 }
@@ -248,6 +257,7 @@ async function buildSessionPromptSections(
     scenario: bot.scenario,
     behavior: bot.behavior,
     customInstruction: bot.customInstruction,
+    postHistoryInstruction: bot.postHistoryInstruction,
     language: session.settings?.language ?? null,
     persona,
     memorySummary,

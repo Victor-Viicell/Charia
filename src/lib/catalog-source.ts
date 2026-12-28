@@ -1,4 +1,5 @@
 import { getCatalog, type CatalogItem, type CatalogKind } from "./catalog";
+import { richTextToPlainText } from "./plain-text";
 import {
   fetchBots,
   fetchLorebooks,
@@ -59,7 +60,7 @@ function botToItem(bot: BotSummary): CatalogItem {
   return {
     id: bot.slug,
     title: bot.name,
-    description: bot.tagline || bot.description,
+    description: richTextToPlainText(bot.tagline || bot.description),
     byline: bot.byline,
     tags: bot.tags,
     languages: bot.languages,
@@ -83,7 +84,7 @@ function lorebookToItem(lorebook: LorebookSummary): CatalogItem {
   return {
     id: lorebook.slug,
     title: lorebook.name,
-    description: lorebook.summary,
+    description: richTextToPlainText(lorebook.summary),
     byline: lorebook.byline,
     tags: lorebook.tags,
     languages: lorebook.languages,

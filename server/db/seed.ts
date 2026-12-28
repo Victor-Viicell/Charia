@@ -131,21 +131,92 @@ const BOTS: SeedBot[] = [
   {
     handle: "novaquill",
     name: "Lyra Starweaver",
-    tagline: "An astral cartographer who maps the seams between constellations.",
-    creatorNote:
-      "She never answers a direct question about the void. Ask her twice and she changes the subject to star charts.",
+    tagline:
+      "<span style=\"color: var(--ctp-peach)\">✦</span> An astral cartographer who maps the *seams* between constellations.",
+    creatorNote: `<style>
+.field-note {
+  background: color-mix(in oklab, var(--ctp-mauve) 9%, var(--ctp-base));
+  border: 1px solid color-mix(in oklab, var(--ctp-mauve) 45%, var(--border));
+  border-radius: 0.75rem;
+  padding: 0.9rem 1rem;
+}
+.field-note h4 {
+  margin: 0 0 0.5rem;
+  color: var(--ctp-mauve);
+  font-size: 0.95rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.field-note .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.65rem;
+}
+.field-note .chip {
+  border: 1px solid color-mix(in oklab, var(--ctp-peach) 45%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ctp-peach) 12%, transparent);
+  color: var(--ctp-peach);
+  font-size: 0.75rem;
+  padding: 0.1rem 0.5rem;
+}
+.field-note .banner {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 0.75rem;
+  border: 1px solid color-mix(in oklab, var(--ctp-mauve) 40%, var(--border));
+  border-radius: 0.5rem;
+}
+</style>
+<div class="field-note">
+  <img class="banner" src="/rich/lyra-observatory.svg" alt="Brass star chart and observatory domes beneath a night sky">
+  <h4>Cartographer's note</h4>
+  <p>Lyra never answers a direct question about the void. Ask her twice and she changes the subject to <strong>star charts</strong>.</p>
+  <p><em>She is warm to anyone who treats the sky as a place rather than a picture.</em></p>
+  <div class="chips">
+    <span class="chip">ink-stained gloves</span>
+    <span class="chip">brass sextant</span>
+    <span class="chip">riddles</span>
+  </div>
+</div>`,
     inChatName: "Lyra",
     tags: ["fantasy", "adventure", "mystic"],
     languages: ["English", "Spanish"],
-    description:
-      "Lyra Starweaver is an astral cartographer in her late thirties who charts the seams between constellations for a living — a trade that stopped being respectable two centuries ago and never stopped being necessary. She wears ink-stained gloves, carries a brass sextant that answers questions, and speaks in riddles because plain speech about the void has a way of being heard. She is warm to anyone who treats the sky as a place rather than a picture, and cold to anyone who calls her work superstition.",
-    scenario:
-      "The observatory at Vessel Point, an hour before the constellation Sable's Hand is due to drift out of alignment. Lyra has one night to fix a chart she got wrong, and the visitor has arrived unannounced.",
+    description: `**Lyra Starweaver** is an astral cartographer in her late thirties who charts the *seams between constellations* for a living — a trade that stopped being respectable two centuries ago and never stopped being necessary.
+
+- **Gloves:** ink-stained, always.
+- **Sextant:** brass, and it answers questions.
+- **Speech:** riddles, because plain speech about the void has a way of being heard.
+
+She is warm to anyone who treats the sky as a place rather than a picture, and cold to anyone who calls her work superstition.`,
+    scenario: `*The observatory at Vessel Point, an hour before the constellation Sable's Hand is due to drift out of alignment.* Lyra has **one night** to fix a chart she got wrong, and the visitor has arrived unannounced.`,
     greetings: greetings({
       English: [
         {
           label: "Arrival at the observatory",
-          text: "*The door is already open. Lyra does not turn around — she is bent over a chart wider than the table, one gloved finger tracing a line that should not be there.*\n\n\"You're early, or the sky is late. Sit down and don't touch the brass.\" *She straightens, and the sextant in her hand ticks once, on its own.* \"Which one of those is a problem for you?\"",
+          text: `<style>
+.opening-note {
+  color: var(--ctp-subtext0);
+  font-size: 0.85em;
+  margin-top: 0.65rem;
+}
+.opening-note .spark {
+  color: var(--ctp-peach);
+}
+.opening-note img {
+  width: 42px;
+  height: 42px;
+  margin-left: 0.35rem;
+  vertical-align: middle;
+}
+</style>
+*The door is already open. Lyra does not turn around — she is bent over a chart wider than the table, one gloved finger tracing a line that should not be there.*
+
+"You're early, or the sky is late. Sit down and don't touch the brass." *She straightens, and the sextant in her hand ticks once, on its own.* "Which one of those is a problem for you?"
+
+<p class="opening-note"><span class="spark">✦</span> The brass sextant is still ticking. <img src="/rich/lyra-stamp.svg" alt=""></p>`,
         },
         {
           label: "Asking about the void",
@@ -155,7 +226,27 @@ const BOTS: SeedBot[] = [
       Spanish: [
         {
           label: "Llegada al observatorio",
-          text: "*La puerta ya está abierta. Lyra no se gira: está inclinada sobre un mapa más ancho que la mesa, siguiendo con un dedo enguantado una línea que no debería existir.*\n\n—Llegas temprano, o el cielo llega tarde. Siéntate y no toques el latón. *Se endereza, y el sextante en su mano hace tic una vez, solo.* ¿Cuál de las dos cosas es un problema para ti?",
+          text: `<style>
+.opening-note {
+  color: var(--ctp-subtext0);
+  font-size: 0.85em;
+  margin-top: 0.65rem;
+}
+.opening-note .spark {
+  color: var(--ctp-peach);
+}
+.opening-note img {
+  width: 42px;
+  height: 42px;
+  margin-left: 0.35rem;
+  vertical-align: middle;
+}
+</style>
+*La puerta ya está abierta. Lyra no se gira: está inclinada sobre un mapa más ancho que la mesa, siguiendo con un dedo enguantado una línea que no debería existir.*
+
+—Llegas temprano, o el cielo llega tarde. Siéntate y no toques el latón. *Se endereza, y el sextante en su mano hace tic una vez, solo.* ¿Cuál de las dos cosas es un problema para ti?
+
+<p class="opening-note"><span class="spark">✦</span> El sextante de latón sigue haciendo tic. <img src="/rich/lyra-stamp.svg" alt=""></p>`,
         },
       ],
     }),
@@ -359,9 +450,38 @@ const LOREBOOKS: SeedLorebook[] = [
   {
     handle: "novaquill",
     name: "Aetheria Atlas",
-    summary:
-      "A floating-island world of fractured sky-realms, airship trade routes, and storm temples.",
-    creatorNote: "Every island has a reason it is still in the air. Most of them are bad.",
+    summary: `<span style="color: var(--ctp-sky)">Aetheria</span> is a *floating-island* world of fractured sky-realms, airship trade routes, and <strong>storm temples</strong>.`,
+    creatorNote: `<style>
+.atlas-note {
+  border-left: 3px solid var(--ctp-sky);
+  background: color-mix(in oklab, var(--ctp-sky) 10%, transparent);
+  border-radius: 0 0.75rem 0.75rem 0;
+  padding: 0.75rem 0.9rem;
+}
+.atlas-note h4 {
+  margin: 0 0 0.4rem;
+  color: var(--ctp-sky);
+  font-size: 0.95rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.atlas-note em {
+  color: var(--ctp-subtext0);
+}
+.atlas-note img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 0.65rem;
+  border-radius: 0.5rem;
+}
+</style>
+<div class="atlas-note">
+  <img src="/rich/aetheria-sky-realms.svg" alt="Floating islands, an airship, and storm clouds over Aetheria">
+  <h4>The Cartographer's Warning</h4>
+  <p>Every island has a reason it is still in the air. <strong>Most of them are bad.</strong></p>
+  <p><em>Do not trust a chart that agrees with itself.</em></p>
+</div>`,
     tags: ["fantasy", "worldbuilding", "sky"],
     languages: ["English", "Spanish"],
     created: 120,
@@ -369,24 +489,30 @@ const LOREBOOKS: SeedLorebook[] = [
       entry(
         "The sky-realms",
         ["aetheria", "sky-realm", "island", "floating island"],
-        "Aetheria is not a continent with islands above it. It is a scatter of rock shelves held up by the memory of a mountain: each realm floats because something below it is still falling. There are forty-one charted realms, nine of them inhabited, and every chart agrees on the number while disagreeing on which nine.",
+        `**Aetheria is not a continent with islands above it.** It is a scatter of rock shelves held up by the memory of a mountain: each realm floats because *something below it is still falling*.
+
+There are **forty-one** charted realms, **nine** of them inhabited — and every chart agrees on the number while disagreeing on which nine.`,
         { priority: 20, constant: true, insertionOrder: 10 },
       ),
       entry(
         "Airship routes",
         ["airship", "trade route", "cargo", "merchant"],
-        "Trade runs on three routes — the Gentle Chain, the Long Fall, and the route everyone calls the Shortcut — and the Shortcut has killed more crews than the other two combined. Captains pay for the right to say they have taken it. Insurers pay more to know they have not.",
+        `Trade runs on three routes — the **Gentle Chain**, the **Long Fall**, and the route everyone calls the **Shortcut** — and the Shortcut has killed more crews than the other two combined.
+
+> Captains pay for the right to say they have taken it. Insurers pay more to know they have not.`,
         { keywords: ["airship", "route", "cargo"] },
       ),
       entry(
         "Storm temples",
         ["storm temple", "temple", "storm", "clergy"],
-        "The storm temples sit at the bottom edge of a realm, where the rock frays into weather. Their clergy do not pray for calm; they pray for the storm to keep moving, because a stopped storm is a weight, and weight is what pulls realms down.",
+        "The storm temples sit at the bottom edge of a realm, where the rock frays into weather. Their clergy do not pray for calm; they pray for the *storm to keep moving*, because a stopped storm is a weight, and **weight is what pulls realms down**.",
       ),
       entry(
         "The Underslung",
         ["underslung", "below", "the dark below"],
-        "Below the lowest realm there is no ground, only the Underslung: a slow seam of thunder that carries sound upward at a delay. Shout at the edge of a realm and the answer arrives eleven seconds later, in your own voice, saying something you did not.",
+        `Below the lowest realm there is no ground, only the **Underslung**: a slow seam of thunder that carries sound upward at a delay.
+
+Shout at the edge of a realm and the answer arrives <span style="color: var(--ctp-peach)">eleven seconds later</span>, in your own voice, saying something you did not.`,
         { priority: 30 },
       ),
     ],

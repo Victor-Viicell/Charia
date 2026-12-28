@@ -66,6 +66,7 @@ const BOT_TRANSLATION_FIELDS: (keyof BotTranslation)[] = [
   "description",
   "scenario",
   "customInstruction",
+  "postHistoryInstruction",
 ];
 
 function cloneGreetings(
@@ -914,6 +915,21 @@ export function LocalizeBotLanguagePage() {
                 multiline
                 rows={4}
                 onChange={(value) => updateField({ customInstruction: value })}
+                onTranslate={translate}
+              />
+
+              <TranslateField
+                id="localize-bot-post-history-instruction"
+                label="Post-history instruction"
+                source={bot()?.postHistoryInstruction ?? ""}
+                value={current().postHistoryInstruction ?? ""}
+                defaultLanguage={defaultLanguage()}
+                targetLanguage={language()}
+                multiline
+                rows={4}
+                onChange={(value) =>
+                  updateField({ postHistoryInstruction: value })
+                }
                 onTranslate={translate}
               />
             </CardContent>

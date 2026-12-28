@@ -254,6 +254,8 @@ export async function getBot(request: Request, slug: string): Promise<Response> 
     return json({ error: "Bot not found." }, 404);
   }
 
+  const stats = (await sessionStats([row.bot.id])).get(row.bot.id);
+
   return json({
     bot: {
       ...row.bot,
@@ -262,6 +264,8 @@ export async function getBot(request: Request, slug: string): Promise<Response> 
         ? "Anonymous"
         : `@${ownerHandle(row.ownerName, row.ownerUsername)}`,
       ownerUsername: row.bot.anonymous ? null : row.ownerUsername,
+      sessions: stats?.sessions ?? 0,
+      messagesReceived: stats?.messagesReceived ?? 0,
     },
   });
 }
@@ -354,6 +358,7 @@ export async function createBot(request: Request): Promise<Response> {
       greetings: data.greetings,
       behavior: data.behavior,
       customInstruction: data.customInstruction,
+      postHistoryInstruction: data.postHistoryInstruction,
       systemPrompt: buildSystemPrompt({
         description: data.description,
         scenario: data.scenario,

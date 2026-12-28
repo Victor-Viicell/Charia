@@ -74,6 +74,7 @@ export function BotSettingsDialog(props: BotSettingsDialogProps) {
   const [description, setDescription] = createSignal("");
   const [scenario, setScenario] = createSignal("");
   const [customInstruction, setCustomInstruction] = createSignal("");
+  const [postHistoryInstruction, setPostHistoryInstruction] = createSignal("");
   const [behavior, setBehavior] = createSignal<BehaviorSettings>({
     ...DEFAULT_BEHAVIOR,
   });
@@ -91,6 +92,11 @@ export function BotSettingsDialog(props: BotSettingsDialogProps) {
     setScenario(overrides?.scenario ?? snapshot?.scenario ?? "");
     setCustomInstruction(
       overrides?.customInstruction ?? snapshot?.customInstruction ?? "",
+    );
+    setPostHistoryInstruction(
+      overrides?.postHistoryInstruction ??
+        snapshot?.postHistoryInstruction ??
+        "",
     );
     setBehavior(effectiveBehavior(snapshot, overrides));
     setError(null);
@@ -110,6 +116,7 @@ export function BotSettingsDialog(props: BotSettingsDialogProps) {
       description: snapshot?.description ?? "",
       scenario: snapshot?.scenario ?? "",
       customInstruction: snapshot?.customInstruction ?? "",
+      postHistoryInstruction: snapshot?.postHistoryInstruction ?? "",
       behavior: snapshotBehavior(snapshot),
     };
   };
@@ -122,6 +129,9 @@ export function BotSettingsDialog(props: BotSettingsDialogProps) {
     if (scenario() !== base.scenario) next.scenario = scenario();
     if (customInstruction() !== base.customInstruction) {
       next.customInstruction = customInstruction();
+    }
+    if (postHistoryInstruction() !== base.postHistoryInstruction) {
+      next.postHistoryInstruction = postHistoryInstruction();
     }
     if (JSON.stringify(behavior()) !== JSON.stringify(base.behavior)) {
       next.behavior = behavior();
@@ -138,6 +148,7 @@ export function BotSettingsDialog(props: BotSettingsDialogProps) {
       scenario: scenario(),
       behavior: behavior(),
       customInstruction: customInstruction(),
+      postHistoryInstruction: postHistoryInstruction(),
       language: props.language ?? null,
       memorySummary: props.memorySummary ?? null,
       persona: props.persona ?? null,
@@ -264,10 +275,10 @@ export function BotSettingsDialog(props: BotSettingsDialogProps) {
 
             <div class="space-y-2">
               <div class="space-y-1">
-                <p class="text-sm font-medium">Behavior</p>
+                <p class="text-sm font-medium">System prompt</p>
                 <p class="text-muted-foreground text-xs">
-                  Shapes how the bot writes without adding raw prompt text
-                  here.
+                  Behavior settings shape the system prompt without adding raw
+                  prompt text here. Every slider starts at None (no instruction).
                 </p>
               </div>
               <BehaviorSettingsFields
@@ -292,7 +303,25 @@ export function BotSettingsDialog(props: BotSettingsDialogProps) {
                 onInput={(event) =>
                   setCustomInstruction(event.currentTarget.value)
                 }
-                placeholder="Extra instructions placed after the chat history…"
+                placeholder="Extra instructions appended to the system prompt…"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <label
+                class="text-sm font-medium"
+                for="override-post-history-instruction"
+              >
+                Post-history instruction
+              </label>
+              <Textarea
+                id="override-post-history-instruction"
+                rows={3}
+                value={postHistoryInstruction()}
+                onInput={(event) =>
+                  setPostHistoryInstruction(event.currentTarget.value)
+                }
+                placeholder="Instructions placed after the chat history…"
               />
             </div>
           </div>
@@ -322,8 +351,8 @@ export function BotSettingsDialog(props: BotSettingsDialogProps) {
             )}
           </Show>
 
-          <DialogFooter class="sm:flex-wrap sm:justify-between">
-            <div class="flex flex-wrap gap-2">
+          <DialogFooter class="items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between!">
+            <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
               <Button
                 type="button"
                 variant="outline"
@@ -347,7 +376,7 @@ export function BotSettingsDialog(props: BotSettingsDialogProps) {
                   : "Restore original definitions"}
               </Button>
             </div>
-            <div class="flex justify-end gap-2">
+            <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button
                 type="button"
                 variant="outline"

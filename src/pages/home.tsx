@@ -1,13 +1,22 @@
-import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
+import {
+  Errored,
+  For,
+  Loading,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+} from "solid-js";
 
 import { CatalogCard } from "~/components/catalog-card";
 import { SessionCard } from "~/components/session-card";
 import { SortSelect, type SortDirection } from "~/components/sort-select";
 import { SectionLabel } from "~/components/section-label";
 import { PaginatedList } from "~/components/pagination";
-import { buttonVariants } from "~/components/ui/button";
+import { Button, buttonVariants } from "~/components/ui/button";
 import { useAuth } from "~/lib/auth";
-import { CATALOG, type CatalogItem } from "~/lib/catalog";
+import type { CatalogItem } from "~/lib/catalog";
+import { loadCatalogItems } from "~/lib/catalog-source";
 import { fetchSessions, type SessionSummary } from "~/lib/content";
 import { profilePreferences } from "~/lib/profile-preferences";
 import { tagKey } from "~/lib/tag-format";
@@ -28,10 +37,63 @@ const FEED_DIRECTION: Record<FeedOption, SortDirection> = {
   latest: "desc",
 };
 
-/** Strip the unit so "18.2k chats" sorts as 18.2. */
+/** Engagement score for the Trending feed. */
 function popularity(item: CatalogItem): number {
-  const match = item.meta.match(/[\d.]+/);
-  return match ? Number.parseFloat(match[0]) : 0;
+  const stats = item.stats ?? {};
+  return (
+    (stats.sessions ?? 0) * 4 +
+    (stats.messagesReceived ?? 0) +
+    (stats.likes ?? 0) * 2 +
+    (stats.favorites ?? 0) * 3
+  );
+}
+
+function HomeBotsFeed(props: {
+  items: CatalogItem[];
+  feed: FeedOption;
+  direction: SortDirection;
+  page: number;
+  onPageChange: (page: number) => void;
+}) {
+  const bots = createMemo(() => {
+    let items = [...props.items];
+    const blocked = profilePreferences().blockedTags.map(tagKey);
+    if (blocked.length > 0) {
+      items = items.filter(
+        (item) => !item.tags.some((tag) => blocked.includes(tagKey(tag))),
+      );
+    }
+    if (props.feed === "timeline") {
+      const followed = profilePreferences().followedTags;
+      if (followed.length > 0) {
+        const keys = new Set(followed.map(tagKey));
+        items = items.filter((item) =>
+          item.tags.some((tag) => keys.has(tagKey(tag))),
+        );
+      }
+    }
+    if (props.feed === "trending") {
+      items.sort((a, b) => popularity(a) - popularity(b));
+    }
+    if (props.direction === "desc") items.reverse();
+    return items;
+  });
+
+  return (
+    <PaginatedList
+      items={bots()}
+      page={props.page}
+      onPageChange={props.onPageChange}
+    >
+      {(pageBots) => (
+        <div class="card-grid">
+          <For each={pageBots}>
+            {(item) => <CatalogCard item={item} kind="bots" />}
+          </For>
+        </div>
+      )}
+    </PaginatedList>
+  );
 }
 
 /** The signed-in feed. Shared by `/` (when authenticated) and `/home`. */
@@ -62,29 +124,7 @@ export function HomeContent() {
     setPage(1);
   };
 
-  const bots = createMemo(() => {
-    let items = [...CATALOG.bots];
-    const blocked = profilePreferences().blockedTags.map(tagKey);
-    if (blocked.length > 0) {
-      items = items.filter(
-        (item) => !item.tags.some((tag) => blocked.includes(tagKey(tag))),
-      );
-    }
-    if (feed() === "timeline") {
-      const followed = profilePreferences().followedTags;
-      if (followed.length > 0) {
-        const keys = new Set(followed.map(tagKey));
-        items = items.filter((item) =>
-          item.tags.some((tag) => keys.has(tagKey(tag))),
-        );
-      }
-    }
-    if (feed() === "trending") {
-      items.sort((a, b) => popularity(a) - popularity(b));
-    }
-    if (direction() === "desc") items.reverse();
-    return items;
-  });
+  const catalogBots = createMemo(() => loadCatalogItems("bots"));
 
   return (
     <div class="space-y-8">
@@ -133,15 +173,34 @@ export function HomeContent() {
           onDirectionChange={setDirection}
         />
 
-        <PaginatedList items={bots()} page={page()} onPageChange={setPage}>
-          {(pageBots) => (
-            <div class="card-grid">
-              <For each={pageBots}>
-                {(item) => <CatalogCard item={item} kind="bots" />}
-              </For>
+        <Errored
+          fallback={(_error, reset) => (
+            <div class="flex flex-col items-start gap-2">
+              <p class="text-destructive text-sm">Couldn't load bots.</p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => reset()}
+              >
+                Try again
+              </Button>
             </div>
           )}
-        </PaginatedList>
+        >
+          <Loading
+            fallback={
+              <p class="text-muted-foreground text-sm">Loading bots…</p>
+            }
+          >
+            <HomeBotsFeed
+              items={catalogBots() as unknown as CatalogItem[]}
+              feed={feed()}
+              direction={direction()}
+              page={page()}
+              onPageChange={setPage}
+            />
+          </Loading>
+        </Errored>
       </section>
     </div>
   );

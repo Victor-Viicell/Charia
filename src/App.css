@@ -174,6 +174,22 @@
   --sidebar-border: var(--ctp-surface1);
   --sidebar-ring: var(--ctp-mauve);
 
+  /* Message text colors, following SillyTavern's theme-driven roles. */
+  --message-em-color: var(--ctp-subtext1);
+  --message-quote-color: var(--ctp-peach);
+  --message-underline-color: var(--ctp-green);
+
+  /* SillyTavern theme variable aliases so imported card CSS keeps working. */
+  --SmartThemeBodyColor: var(--ctp-text);
+  --SmartThemeEmColor: var(--message-em-color);
+  --SmartThemeQuoteColor: var(--message-quote-color);
+  --SmartThemeUnderlineColor: var(--message-underline-color);
+  --SmartThemeBlurTintColor: var(--ctp-base);
+  --SmartThemeBorderColor: var(--ctp-surface1);
+  --SmartThemeShadowColor: color-mix(in oklab, var(--ctp-crust) 60%, transparent);
+  --black30a: color-mix(in oklab, var(--ctp-crust) 30%, transparent);
+  --white30a: color-mix(in oklab, #ffffff 30%, transparent);
+
   /* Slim, theme-aware scrollbars (see the scrollbar block at the end). */
   --scrollbar-size: 6px;
   --scrollbar-thumb: var(--border);
@@ -181,6 +197,219 @@
   --scrollbar-thumb-hover: var(--muted-foreground);
   --scrollbar-thumb-hover: color-mix(in oklab, var(--foreground) 36%, transparent);
   --scrollbar-track: transparent;
+}
+
+/* Rich content: Markdown/HTML from creator fields and chat messages. */
+.rich-text {
+  overflow-wrap: anywhere;
+}
+
+.rich-text > :first-child {
+  margin-top: 0;
+}
+
+.rich-text > :last-child {
+  margin-bottom: 0;
+}
+
+.rich-text p {
+  margin: 0 0 0.75em;
+}
+
+.rich-text p:last-child {
+  margin-bottom: 0;
+}
+
+.rich-text h1,
+.rich-text h2,
+.rich-text h3,
+.rich-text h4,
+.rich-text h5,
+.rich-text h6 {
+  margin: 1em 0 0.5em;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.rich-text h1 {
+  font-size: 1.5em;
+}
+
+.rich-text h2 {
+  font-size: 1.3em;
+}
+
+.rich-text h3 {
+  font-size: 1.15em;
+}
+
+.rich-text h4,
+.rich-text h5,
+.rich-text h6 {
+  font-size: 1em;
+}
+
+.rich-text ul,
+.rich-text ol {
+  margin: 0.5em 0 0.75em;
+  padding-left: 1.5em;
+}
+
+.rich-text ul {
+  list-style: disc;
+}
+
+.rich-text ol {
+  list-style: decimal;
+}
+
+.rich-text li {
+  margin: 0.15em 0;
+}
+
+.rich-text li > p {
+  margin: 0;
+}
+
+.rich-text blockquote {
+  margin: 0.75em 0;
+  border-left: 3px solid var(--message-quote-color);
+  border-radius: 0 0.375rem 0.375rem 0;
+  background: color-mix(in oklab, var(--message-quote-color) 10%, transparent);
+  padding: 0.35em 0 0.35em 0.75em;
+}
+
+.rich-text code {
+  border-radius: 0.375rem;
+  background: var(--muted);
+  padding: 0.15em 0.35em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+.rich-text pre {
+  margin: 0.75em 0;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--ctp-mantle);
+  padding: 0.75em 1em;
+}
+
+.rich-text pre code {
+  background: transparent;
+  padding: 0;
+  font-size: 0.85em;
+}
+
+.rich-text table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 0.75em 0;
+}
+
+.rich-text th,
+.rich-text td {
+  border: 1px solid var(--border);
+  padding: 0.35em 0.6em;
+}
+
+.rich-text th {
+  background: var(--muted);
+  font-weight: 600;
+}
+
+.rich-text a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.rich-text img {
+  max-width: 100%;
+  height: auto;
+}
+
+.rich-text hr {
+  margin: 1em 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.rich-text mark {
+  border-radius: 0.2em;
+  background: color-mix(in oklab, var(--ctp-yellow) 35%, transparent);
+  color: inherit;
+  padding: 0 0.15em;
+}
+
+.rich-text details {
+  margin: 0.5em 0;
+}
+
+.rich-text summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+/* Chat message coloring (SillyTavern-style quote/italic/underline roles). */
+.rich-text em,
+.rich-text i,
+.message-em {
+  color: var(--message-em-color);
+}
+
+.rich-text q,
+.message-quote {
+  color: var(--message-quote-color);
+  quotes: none;
+}
+
+.rich-text q::before,
+.rich-text q::after {
+  content: "";
+}
+
+.rich-text q .message-em,
+.rich-text q em,
+.rich-text q i,
+.message-quote .message-em,
+.message-quote em {
+  color: inherit;
+}
+
+.rich-text u,
+.message-underline {
+  color: var(--message-underline-color);
+  text-decoration-line: underline;
+  text-underline-offset: 3px;
+}
+
+.rich-text font[color] em,
+.rich-text font[color] i,
+.rich-text font[color] u,
+.rich-text font[color] q {
+  color: inherit;
+}
+
+.rich-text s,
+.rich-text del {
+  color: var(--muted-foreground);
+}
+
+.rich-text .rich-stream-cursor {
+  display: inline-block;
+  margin-left: 0.1rem;
+  color: var(--primary);
+  animation: rich-cursor-blink 1s steps(2, start) infinite;
+}
+
+@keyframes rich-cursor-blink {
+  to {
+    visibility: hidden;
+  }
 }
 
 /* Expose the raw palette as Tailwind colors (bg-ctp-mauve, text-ctp-base, ...). */

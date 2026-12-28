@@ -465,6 +465,12 @@ export const XIcon = (props: IconProps) => (
   </Svg>
 );
 
+export const SquareIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <rect width="14" height="14" x="5" y="5" rx="2" />
+  </Svg>
+);
+
 /* ---- One glyph per Catppuccin flavour, for the theme button. ---- */
 
 export const SunIcon = (props: IconProps) => (

@@ -3,6 +3,7 @@ import { For, Loading, Show, createEffect, createMemo, createSignal } from "soli
 import { type JSX } from "@solidjs/web";
 
 import { CatalogCard } from "~/components/catalog-card";
+import { RichText } from "~/components/rich-text";
 import {
   ContentDetail,
   DefinitionList,
@@ -309,7 +310,10 @@ export function EntityDetail(props: EntityDetailProps) {
                     </div>
                   </Show>
 
-                  <p class="text-sm leading-relaxed">{current().description}</p>
+                  <RichText
+                    text={current().description}
+                    class="text-sm leading-relaxed"
+                  />
 
                   <div class="flex flex-col gap-2 sm:flex-row">
                     <a
@@ -519,6 +523,8 @@ interface BotDetail {
   behavior: Record<string, string>;
   customInstruction: string;
   systemPrompt: string;
+  sessions: number;
+  messagesReceived: number;
   isOwner: boolean;
 }
 
@@ -578,6 +584,8 @@ function botDetail(record: BotRecord): BotDetail {
     behavior: record.behavior ?? {},
     customInstruction: record.customInstruction ?? "",
     systemPrompt: record.systemPrompt ?? "",
+    sessions: record.sessions ?? 0,
+    messagesReceived: record.messagesReceived ?? 0,
     isOwner: Boolean(record.isOwner),
   };
 }
@@ -605,6 +613,8 @@ function fixtureBotDetail(item: CatalogItem): BotDetail {
     behavior: {},
     customInstruction: "",
     systemPrompt: "",
+    sessions: 0,
+    messagesReceived: 0,
     isOwner: false,
   };
 }
@@ -817,9 +827,7 @@ function LorebookDefinitionPanel(props: { book: LorebookDetail }) {
                     Secondary keywords: {entry.secondaryKeywords.join(", ")}
                   </p>
                 </Show>
-                <p class="leading-relaxed whitespace-pre-line">
-                  {entry.content}
-                </p>
+                <RichText text={entry.content} class="leading-relaxed" />
               </div>
             )}
           </For>
@@ -943,6 +951,8 @@ export function BotDetailPage() {
               definitions={<DefinitionList blocks={blocks()} />}
               totalTokens={totals().totalTokens}
               permanentTokens={totals().permanentTokens}
+              sessions={view().bot.sessions}
+              messagesReceived={view().bot.messagesReceived}
               related={view().related}
             />
           );
@@ -1029,6 +1039,7 @@ export function LorebookDetailPage() {
               definitions={<LorebookDefinitionPanel book={view().book} />}
               totalTokens={totals().totalTokens}
               permanentTokens={totals().permanentTokens}
+              entries={view().book.entries.length}
               related={view().related}
             />
           );

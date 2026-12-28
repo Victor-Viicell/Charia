@@ -59,8 +59,8 @@ export const PROMPT_SECTIONS: PromptSectionMeta[] = [
   },
   {
     id: "charPersonality",
-    label: "Behavior & writing style",
-    hint: "Behavior switches plus the house writing convention.",
+    label: "System prompt",
+    hint: "Behavior settings plus the custom instruction.",
   },
   {
     id: "scenario",
@@ -84,9 +84,9 @@ export const PROMPT_SECTIONS: PromptSectionMeta[] = [
   {
     id: "postHistory",
     label: "Post-history instructions",
-    hint: "Custom instructions and reply language, placed after the chat history.",
+    hint: "Post-history instruction and reply language, placed after the chat history.",
     placeholder:
-      "Custom instructions and the session language appear here when set.",
+      "Post-history instructions and the session language appear here when set.",
   },
 ];
 
@@ -99,6 +99,7 @@ export interface PromptPreviewInput {
   scenario?: string;
   behavior: BehaviorSettings;
   customInstruction?: string;
+  postHistoryInstruction?: string;
   language?: string | null;
   persona?: { name?: string; description?: string } | null;
   memorySummary?: string | null;
@@ -137,14 +138,19 @@ export function buildPromptSections(
     worldInfoBefore: input.worldInfo?.trim() ?? "",
     personaDescription: input.persona?.description?.trim() ?? "",
     charDescription: input.description?.trim() ?? "",
-    charPersonality: behaviorPromptText(input.behavior),
+    charPersonality: [
+      behaviorPromptText(input.behavior),
+      input.customInstruction?.trim() ?? "",
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
     scenario: input.scenario?.trim() ?? "",
     summary: input.memorySummary?.trim()
       ? `Summary of this chat so far:\n${input.memorySummary.trim()}`
       : "",
     chatHistory: "",
     postHistory: [
-      input.customInstruction?.trim() ?? "",
+      input.postHistoryInstruction?.trim() ?? "",
       input.language?.trim()
         ? `Write the character's replies in ${input.language.trim()}.`
         : "",

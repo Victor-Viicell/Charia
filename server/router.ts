@@ -182,6 +182,12 @@ async function dispatch(request: Request): Promise<Response> {
     return listTags();
   }
 
+  if (path === "/api/leaderboard") {
+    if (req.method !== "GET") return methodNotAllowed();
+    const { getLeaderboard } = await import("./leaderboard.js");
+    return getLeaderboard();
+  }
+
   if (path === "/api/users") {
     if (req.method !== "GET") return methodNotAllowed();
     const { listUsers } = await import("./users.js");

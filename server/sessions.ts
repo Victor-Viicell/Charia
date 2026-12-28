@@ -308,6 +308,7 @@ function snapshotBot(bot: BotRow, capturedAt: Date): BotSnapshot {
     greetings: bot.greetings ?? {},
     behavior: bot.behavior ?? {},
     customInstruction: bot.customInstruction,
+    postHistoryInstruction: bot.postHistoryInstruction ?? "",
     systemPrompt: bot.systemPrompt,
     languages: bot.languages ?? [],
     translations: bot.translations ?? {},
@@ -808,6 +809,141 @@ const messageSchema = z
     { message: "Write a message or attach a file." },
   );
 
+/**
+ * Stream an assistant reply as Server-Sent Events: `meta` (saved user +
+ * placeholder ids), `delta` (text chunks), then `done` (final session).
+ * Partial text is saved when the reader stops generation.
+ */
+function streamAssistantReply(
+  request: Request,
+  userId: string,
+  session: ChatSessionRow,
+  updatedSession: ChatSessionRow,
+  bot: BotRow | null,
+  userRow: ChatMessageRow,
+  existingMessages: ChatMessageRow[],
+): Response {
+  const encoder = new TextEncoder();
+  const assistantId = crypto.randomUUID();
+  const assistantCreatedAt = new Date();
+  let cancelled = false;
+  let upstreamAbort: AbortController | null = null;
+
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (event: string, data: unknown) => {
+        if (cancelled) return;
+        try {
+          controller.enqueue(
+            encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+          );
+        } catch {
+          cancelled = true;
+        }
+      };
+
+      let finalSession = updatedSession;
+      let generationError: string | undefined;
+      try {
+        send("meta", {
+          user: toMessage(userRow),
+          assistantId,
+          assistantCreatedAt: assistantCreatedAt.getTime(),
+        });
+
+        const prepared = await prepareAssistantRequest(
+          userId,
+          session,
+          [...existingMessages, userRow],
+          userRow.id,
+        );
+        if ("error" in prepared) {
+          generationError = prepared.error;
+        } else {
+          const abort = new AbortController();
+          upstreamAbort = abort;
+          const onAbort = () => abort.abort();
+          if (request.signal.aborted) abort.abort();
+          else request.signal.addEventListener("abort", onAbort);
+
+          const result = await requestChatCompletionStream(
+            prepared.provider.provider,
+            prepared.provider.key,
+            prepared.messages,
+            {
+              temperature: 0.9,
+              maxTokens: 1024,
+              signal: abort.signal,
+              onDelta: (text) => send("delta", { text }),
+            },
+          );
+          request.signal.removeEventListener("abort", onAbort);
+
+          if (result.error) generationError = result.error;
+          const replyText = result.text.trim();
+          if (replyText) {
+            const assistantRow: ChatMessageRow = {
+              id: assistantId,
+              sessionId: session.id,
+              parentId: userRow.id,
+              role: "assistant",
+              content: replyText,
+              attachments: null,
+              createdAt: assistantCreatedAt,
+            };
+            await db.insert(chatMessages).values(assistantRow);
+            const [withReply] = await db
+              .update(chatSessions)
+              .set({
+                archivedAt: null,
+                updatedAt: assistantCreatedAt,
+                activeLeafId: assistantId,
+              })
+              .where(eq(chatSessions.id, session.id))
+              .returning();
+            if (withReply) finalSession = withReply;
+          }
+        }
+      } catch {
+        generationError =
+          generationError ??
+          "Could not generate the character's reply. Try again.";
+      } finally {
+        try {
+          const detail = await sessionDetail(finalSession, bot);
+          send("done", {
+            session: detail,
+            ...(generationError ? { generationError } : {}),
+          });
+        } catch {
+          // The reader may already be gone; nothing left to report.
+        }
+        if (!cancelled) {
+          try {
+            controller.close();
+          } catch {
+            // Already closed.
+          }
+        }
+      }
+    },
+    cancel() {
+      cancelled = true;
+      upstreamAbort?.abort();
+    },
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-cache, no-transform",
+      connection: "keep-alive",
+      "x-accel-buffering": "no",
+    },
+  });
+}
+
 /** `POST /api/sessions/:id/messages` — append a user message to the session. */
 export async function sendMessage(
   request: Request,
@@ -868,6 +1004,18 @@ export async function sendMessage(
     .limit(1);
   if (!updatedSession) {
     return json({ error: "Could not update the session. Try again." }, 500);
+  }
+
+  if (new URL(request.url).searchParams.get("stream") === "1") {
+    return streamAssistantReply(
+      request,
+      userId,
+      session,
+      updatedSession,
+      bot ?? null,
+      row,
+      existingMessages,
+    );
   }
 
   let generationError: string | undefined;
@@ -1223,6 +1371,7 @@ const overridesSchema = z.object({
   description: z.string().max(50_000).optional(),
   scenario: z.string().max(50_000).optional(),
   customInstruction: z.string().max(50_000).optional(),
+  postHistoryInstruction: z.string().max(50_000).optional(),
   behavior: behaviorSchema.partial().optional(),
 });
 
@@ -1296,6 +1445,10 @@ const sessionSettingsSchema = z.object({
   title: z.string().trim().max(120).optional(),
   personaId: z.string().trim().max(80).nullable().optional(),
   language: z.string().trim().max(64).optional(),
+  theme: z
+    .enum(["latte", "frappe", "macchiato", "mocha"])
+    .nullable()
+    .optional(),
 });
 
 const sessionMemorySchema = z.object({
@@ -1328,6 +1481,11 @@ function mergeSettings(
     // Null clears the persona; a string selects one.
     if (value.personaId) result.personaId = value.personaId;
     else delete result.personaId;
+  }
+  if (value.theme !== undefined) {
+    // Null clears the override and falls back to the account theme.
+    if (value.theme) result.theme = value.theme;
+    else delete result.theme;
   }
   return result;
 }
@@ -1574,6 +1732,168 @@ async function requestChatCompletion(
   return { text };
 }
 
+function extractDeltaText(delta: unknown): string {
+  if (typeof delta === "string") return delta;
+  if (Array.isArray(delta)) {
+    return delta
+      .map((part) =>
+        part &&
+        typeof part === "object" &&
+        typeof (part as { text?: unknown }).text === "string"
+          ? (part as { text: string }).text
+          : "",
+      )
+      .join("");
+  }
+  return "";
+}
+
+/** Stream an OpenAI-compatible chat completion, invoking `onDelta` per chunk. */
+async function requestChatCompletionStream(
+  provider: "deepseek" | "openrouter",
+  apiKey: string,
+  messages: ChatCompletionMessage[],
+  options: {
+    temperature?: number;
+    maxTokens?: number;
+    signal?: AbortSignal;
+    onDelta?: (text: string) => void;
+  } = {},
+): Promise<{ text: string; error?: string; aborted?: boolean }> {
+  const endpoint =
+    provider === "deepseek"
+      ? "https://api.deepseek.com/chat/completions"
+      : "https://openrouter.ai/api/v1/chat/completions";
+  const model = provider === "deepseek" ? "deepseek-chat" : "openrouter/auto";
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    authorization: `Bearer ${apiKey}`,
+  };
+  if (provider === "openrouter") {
+    headers["HTTP-Referer"] = "https://charia.app";
+    headers["X-Title"] = "Charia";
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      signal: options.signal,
+      body: JSON.stringify({
+        model,
+        temperature: options.temperature ?? 0.9,
+        max_tokens: options.maxTokens ?? 1024,
+        messages,
+        stream: true,
+      }),
+    });
+  } catch {
+    if (options.signal?.aborted) return { text: "", aborted: true };
+    return {
+      text: "",
+      error:
+        "Could not reach the AI provider. Check your connection and try again.",
+    };
+  }
+
+  if (!response.ok) {
+    const data = (await response.json().catch(() => null)) as {
+      error?: { message?: unknown } | string;
+      message?: unknown;
+    } | null;
+    const rawError = data?.error;
+    const providerMessage =
+      typeof rawError === "string"
+        ? rawError
+        : rawError &&
+            typeof rawError === "object" &&
+            typeof (rawError as { message?: unknown }).message === "string"
+          ? (rawError as { message: string }).message
+          : typeof data?.message === "string"
+            ? data.message
+            : "";
+    return {
+      text: "",
+      error:
+        providerMessage ||
+        `The provider rejected the request (${response.status}).`,
+    };
+  }
+  if (!response.body) {
+    return { text: "", error: "The provider returned an empty stream." };
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let text = "";
+  let streamError: string | undefined;
+
+  const consumeLine = (rawLine: string) => {
+    const line = rawLine.trim();
+    if (!line.startsWith("data:")) return;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === "[DONE]") return;
+    try {
+      const parsed = JSON.parse(payload) as {
+        choices?: { delta?: { content?: unknown } }[];
+        error?: { message?: unknown } | string;
+      };
+      if (parsed.error) {
+        streamError =
+          typeof parsed.error === "string"
+            ? parsed.error
+            : typeof parsed.error.message === "string"
+              ? parsed.error.message
+              : "The provider returned an error.";
+        return;
+      }
+      const chunk = extractDeltaText(parsed.choices?.[0]?.delta?.content);
+      if (chunk) {
+        text += chunk;
+        options.onDelta?.(chunk);
+      }
+    } catch {
+      // Ignore malformed keepalive/partial lines from the provider.
+    }
+  };
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline = buffer.indexOf("\n");
+      while (newline >= 0) {
+        consumeLine(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf("\n");
+      }
+      if (streamError) break;
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) consumeLine(buffer);
+  } catch {
+    await reader.cancel().catch(() => undefined);
+    if (options.signal?.aborted) {
+      return { text: text.trim(), aborted: true };
+    }
+    return {
+      text: text.trim(),
+      error: "The provider stream was interrupted.",
+    };
+  }
+
+  const trimmed = text.trim();
+  if (options.signal?.aborted) {
+    return { text: trimmed, aborted: true };
+  }
+  if (streamError) return { text: trimmed, error: streamError };
+  if (!trimmed) return { text: "", error: "The provider returned an empty reply." };
+  return { text: trimmed };
+}
+
 async function requestSummaryCompletion(
   provider: "deepseek" | "openrouter",
   apiKey: string,
@@ -1601,13 +1921,19 @@ async function providerForUser(
   return openrouterKey ? { provider: "openrouter", key: openrouterKey } : null;
 }
 
-/** Ask the provider for an assistant message to append under `parentId`. */
-async function generateAssistantReply(
+/** Build the provider request shared by non-streaming and streaming replies. */
+async function prepareAssistantRequest(
   userId: string,
   session: ChatSessionRow,
   rows: ChatMessageRow[],
   parentId: string | null,
-): Promise<{ row: ChatMessageRow } | { error: string }> {
+): Promise<
+  | {
+      provider: { provider: "deepseek" | "openrouter"; key: string };
+      messages: ChatCompletionMessage[];
+    }
+  | { error: string }
+> {
   const provider = await providerForUser(userId);
   if (!provider) {
     return {
@@ -1647,10 +1973,28 @@ async function generateAssistantReply(
     personaLorebooks,
   });
 
+  return { provider, messages };
+}
+
+/** Ask the provider for an assistant message to append under `parentId`. */
+async function generateAssistantReply(
+  userId: string,
+  session: ChatSessionRow,
+  rows: ChatMessageRow[],
+  parentId: string | null,
+): Promise<{ row: ChatMessageRow } | { error: string }> {
+  const prepared = await prepareAssistantRequest(
+    userId,
+    session,
+    rows,
+    parentId,
+  );
+  if ("error" in prepared) return { error: prepared.error };
+
   const result = await requestChatCompletion(
-    provider.provider,
-    provider.key,
-    messages,
+    prepared.provider.provider,
+    prepared.provider.key,
+    prepared.messages,
     { temperature: 0.9, maxTokens: 1024 },
   );
   if ("error" in result) return { error: result.error };

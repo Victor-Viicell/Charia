@@ -41,7 +41,7 @@ export const greetingSchema = z.object({
     .string()
     .trim()
     .min(1, "Write the greeting message.")
-    .max(1000, "Keep each greeting under 1000 characters."),
+    .max(6000, "Keep each greeting under 6000 characters."),
   label: z.string().trim().max(30, "Keep the label under 30 characters."),
 });
 export type Greeting = z.infer<typeof greetingSchema>;
@@ -81,7 +81,7 @@ export const botFormSchema = z
     creatorNote: z
       .string()
       .trim()
-      .max(1000, "Keep the note under 1000 characters."),
+      .max(4000, "Keep the note under 4000 characters."),
     inChatName: z.string().trim().max(80, "Keep the name under 80 characters."),
     tags: tagListSchema,
     /** Languages the bot is written in; each gets its own greeting set. */
@@ -97,11 +97,17 @@ export const botFormSchema = z
     greetings: greetingsByLanguageSchema,
     /** Hidden behaviour directives folded into the system prompt. */
     behavior: behaviorSchema,
-    /** Extra instructions appended to the end of the system prompt. */
+    /** Extra instructions appended to the system prompt. */
     customInstruction: z
       .string()
       .trim()
-      .max(2000, "Keep the custom instruction under 2000 characters."),
+      .max(6000, "Keep the custom instruction under 6000 characters."),
+    /** Instructions placed after the chat history (SillyTavern's jailbreak slot). */
+    postHistoryInstruction: z
+      .string()
+      .trim()
+      .max(4000, "Keep the post-history instruction under 4000 characters.")
+      .default(""),
     /** Legacy single lorebook link, kept for older bot files. */
     lorebookId: z.string().trim().max(200).nullable().optional(),
     /** Lorebooks linked to this bot, in insertion order. */

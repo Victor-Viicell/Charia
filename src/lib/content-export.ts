@@ -52,6 +52,7 @@ export function downloadBotRecord(bot: BotRecord): void {
     greetings: bot.greetings,
     behavior: bot.behavior,
     customInstruction: bot.customInstruction,
+    postHistoryInstruction: bot.postHistoryInstruction ?? "",
   });
   if (parsed.success) downloadBotFile(parsed.data);
 }

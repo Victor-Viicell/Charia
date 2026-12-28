@@ -1,11 +1,12 @@
 import { useNavigate, useParams } from "@solidjs/router";
-import { For, Show, createEffect, createSignal } from "solid-js";
+import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 
 import { AllSessionsDialog } from "~/components/all-sessions-dialog";
 import { BotSettingsDialog } from "~/components/bot-settings-dialog";
 import { ConfirmDialog } from "~/components/confirm-dialog";
 import { getInitials } from "~/components/layout/app-shell";
 import { PersonasDialog } from "~/components/personas-dialog";
+import { RichText } from "~/components/rich-text";
 import { SessionMemoryDialog } from "~/components/session-memory-dialog";
 import { SessionSecretsDialog } from "~/components/session-secrets-dialog";
 import { SessionSettingsDialog } from "~/components/session-settings-dialog";
@@ -13,6 +14,7 @@ import { SessionTreeDialog } from "~/components/session-tree-dialog";
 import {
   ArrowLeftIcon,
   BrainIcon,
+  CheckIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -21,6 +23,7 @@ import {
   KeyIcon,
   MenuIcon,
   MessageIcon,
+  MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
   ResetIcon,
@@ -28,6 +31,7 @@ import {
   SettingsIcon,
   SlidersIcon,
   SparklesIcon,
+  SquareIcon,
   TrashIcon,
   UserIcon,
   XIcon,
@@ -52,7 +56,7 @@ import {
   impersonateSession,
   newSession,
   regenerateSessionMessage,
-  sendSessionMessage,
+  sendSessionMessageStream,
   setActiveMessage,
   updateSession,
   type ChatAttachment,
@@ -65,36 +69,9 @@ import { copyText } from "~/lib/clipboard";
 import { substituteMacros, type MacroContext } from "~/lib/macros";
 import { loadPersonas, personas } from "~/lib/personas";
 import { profilePreferences } from "~/lib/profile-preferences";
+import { applyTheme, isThemeName, useTheme } from "~/lib/theme";
 import { uploadFiles } from "~/lib/uploadthing";
 import { cn } from "~/lib/utils";
-
-/** Renders `*actions*` as italics and `**emphasis**` as bold, like the chat reference. */
-function MessageText(props: { text: string }) {
-  const parts = () =>
-    props.text.split(/(\*\*[\s\S]*?\*\*|\*[\s\S]*?\*)/g);
-
-  return (
-    <For each={parts()}>
-      {(part) => {
-        if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
-          return <strong class="font-semibold">{part.slice(2, -2)}</strong>;
-        }
-        if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
-          return <em>{part.slice(1, -1)}</em>;
-        }
-        return <>{part}</>;
-      }}
-    </For>
-  );
-}
-
-/** Short clock time shown next to a message's speaker name. */
-function messageTime(timestamp: number): string {
-  return new Date(timestamp).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
 
 const DRAFT_PREFIX = "charia-session-draft:";
 
@@ -183,7 +160,28 @@ export function SessionPage() {
   const [switching, setSwitching] = createSignal(false);
   const [loading, setLoading] = createSignal(true);
   const [sending, setSending] = createSignal(false);
+  const [streamingId, setStreamingId] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
+  const activeTheme = useTheme();
+  const baseTheme = activeTheme.theme();
+  let appliedSessionTheme: string | null = null;
+
+  createEffect(
+    () => session()?.settings.theme,
+    (themeName) => {
+      if (isThemeName(themeName)) {
+        appliedSessionTheme = themeName;
+        applyTheme(themeName);
+      } else if (appliedSessionTheme) {
+        appliedSessionTheme = null;
+        applyTheme(baseTheme);
+      }
+    },
+  );
+
+  onCleanup(() => {
+    if (appliedSessionTheme) applyTheme(baseTheme);
+  });
   const [editingId, setEditingId] = createSignal<string | null>(null);
   const [editText, setEditText] = createSignal("");
   const [messageBusy, setMessageBusy] = createSignal<string | null>(null);
@@ -200,6 +198,7 @@ export function SessionPage() {
   const [personaBusy, setPersonaBusy] = createSignal(false);
   let endEl: HTMLDivElement | undefined;
   let attachmentInput: HTMLInputElement | undefined;
+  let sendController: AbortController | null = null;
   let loadSeq = 0;
 
   const transcript = () =>
@@ -306,10 +305,12 @@ export function SessionPage() {
   );
 
   createEffect(
-    () =>
-      loading()
-        ? "loading"
-        : `${session()?.activeLeafId ?? ""}:${transcript().length}:${messages().length}`,
+    () => {
+      if (loading()) return "loading";
+      const path = transcript();
+      const last = path[path.length - 1];
+      return `${session()?.activeLeafId ?? ""}:${path.length}:${messages().length}:${last?.content.length ?? 0}`;
+    },
     () => {
       if (loading()) return;
       window.requestAnimationFrame(() => {
@@ -317,6 +318,10 @@ export function SessionPage() {
       });
     },
   );
+
+  const stopGenerating = () => {
+    sendController?.abort();
+  };
 
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
@@ -333,8 +338,40 @@ export function SessionPage() {
         return;
       }
     }
+    const previousSession = session();
+    const previousMessages = messages();
+    const optimisticAttachments: ChatAttachment[] = files.map((item) => ({
+      url: item.previewUrl ?? "",
+      name: item.file.name,
+      type: item.file.type || "application/octet-stream",
+      size: item.file.size,
+    }));
+    const activePath = activePathOf(
+      previousMessages,
+      previousSession?.activeLeafId ?? null,
+    );
+    const optimisticId = `optimistic-${crypto.randomUUID()}`;
+    const optimisticRow: SessionMessage = {
+      id: optimisticId,
+      parentId: activePath[activePath.length - 1]?.id ?? null,
+      role: "user",
+      content,
+      attachments:
+        optimisticAttachments.length > 0 ? optimisticAttachments : undefined,
+      createdAt: Date.now(),
+    };
+    setMessages([...previousMessages, optimisticRow]);
+    if (previousSession) {
+      setSession({ ...previousSession, activeLeafId: optimisticId });
+    }
+    setDraft("");
     setSending(true);
     setError(null);
+    const controller = new AbortController();
+    sendController = controller;
+    let metaReceived = false;
+    let assistantStreamId: string | null = null;
+    const targetSessionId = sessionId();
     try {
       let attachments: ChatAttachment[] = [];
       if (files.length > 0) {
@@ -349,21 +386,112 @@ export function SessionPage() {
           key: file.key,
         }));
       }
-      const result = await sendSessionMessage(
-        sessionId(),
+      const result = await sendSessionMessageStream(
+        targetSessionId,
         content,
         attachments,
+        { signal: controller.signal },
+        {
+          onMeta: (meta) => {
+            metaReceived = true;
+            assistantStreamId = meta.assistantId;
+            setMessages((current) => {
+              const replaced = current.map((message) =>
+                message.id === optimisticId
+                  ? {
+                      ...message,
+                      id: meta.user.id,
+                      parentId: meta.user.parentId,
+                      attachments: meta.user.attachments,
+                      createdAt: meta.user.createdAt,
+                    }
+                  : message,
+              );
+              return [
+                ...replaced,
+                {
+                  id: meta.assistantId,
+                  parentId: meta.user.id,
+                  role: "assistant" as const,
+                  content: "",
+                  createdAt: meta.assistantCreatedAt,
+                },
+              ];
+            });
+            setSession((current) =>
+              current ? { ...current, activeLeafId: meta.assistantId } : current,
+            );
+            setStreamingId(meta.assistantId);
+            clearPendingAttachments();
+          },
+          onDelta: (text) => {
+            const id = assistantStreamId;
+            if (!id) return;
+            setMessages((current) =>
+              current.map((message) =>
+                message.id === id
+                  ? { ...message, content: message.content + text }
+                  : message,
+              ),
+            );
+          },
+        },
       );
       setSession(result.session);
       setMessages(result.session.messages);
-      setDraft("");
+      setStreamingId(null);
       clearPendingAttachments();
       if (result.generationError) setError(result.generationError);
     } catch (caught) {
-      setError(
-        caught instanceof Error ? caught.message : "Could not send the message.",
-      );
+      const aborted =
+        controller.signal.aborted ||
+        (caught instanceof Error && caught.name === "AbortError");
+      setStreamingId(null);
+      if (aborted) {
+        if (!metaReceived) {
+          setSession(previousSession);
+          setMessages(previousMessages);
+          setDraft(content);
+        } else {
+          // The server saves whatever was streamed; reconcile after it finishes.
+          window.setTimeout(() => {
+            if (sending()) return;
+            void fetchSession(targetSessionId)
+              .then((updated) => {
+                if (sending()) return;
+                setSession(updated);
+                setMessages(updated.messages);
+              })
+              .catch(() => undefined);
+          }, 600);
+        }
+      } else if (!metaReceived && session()?.activeLeafId === optimisticId) {
+        setSession(previousSession);
+        setMessages(previousMessages);
+        setDraft(content);
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : "Could not send the message.",
+        );
+      } else {
+        if (metaReceived && assistantStreamId) {
+          const placeholderId = assistantStreamId;
+          setMessages((current) =>
+            current.filter(
+              (message) =>
+                !(message.id === placeholderId && !message.content.trim()),
+            ),
+          );
+        }
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : "Could not send the message.",
+        );
+      }
     } finally {
+      if (sendController === controller) sendController = null;
       setSending(false);
     }
   };
@@ -838,9 +966,6 @@ export function SessionPage() {
                                     >
                                       {isUser ? "You" : speaker()}
                                     </span>
-                                    <span class="text-muted-foreground shrink-0 text-[11px] tabular-nums">
-                                      {messageTime(message.createdAt)}
-                                    </span>
                                     <div class="ml-auto flex shrink-0 items-center gap-1">
                                     <Show when={hasBranches()}>
                                       <span class="text-muted-foreground mr-0.5 text-xs tabular-nums">
@@ -876,60 +1001,118 @@ export function SessionPage() {
                                         <ChevronRightIcon class="size-4" />
                                       </button>
                                     </Show>
-                                    <Show when={editingId() !== message.id}>
-                                      <Show when={!isUser}>
-                                        <button
-                                          type="button"
-                                          class="text-muted-foreground hover:bg-muted hover:text-foreground grid size-6 cursor-pointer place-items-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-30"
-                                          aria-label="Regenerate reply"
-                                          title="Regenerate reply"
-                                          disabled={messageBusy() !== null || switching()}
-                                          onClick={() => void regenerate(message.id)}
-                                        >
-                                          <ResetIcon
-                                            class={cn(
-                                              "size-3.5",
-                                              messageBusy() === message.id &&
-                                                "animate-spin",
-                                            )}
-                                          />
-                                        </button>
-                                      </Show>
-                                      <button
-                                        type="button"
-                                        class="text-muted-foreground hover:bg-muted hover:text-foreground grid size-6 cursor-pointer place-items-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-30"
-                                        aria-label="Edit message"
-                                        title="Edit message"
-                                        disabled={messageBusy() !== null}
-                                        onClick={() => startEdit(message)}
-                                      >
-                                        <PencilIcon class="size-3.5" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        class="text-muted-foreground hover:bg-muted hover:text-foreground grid size-6 cursor-pointer place-items-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-30"
-                                        aria-label="Copy message"
-                                        title="Copy message"
-                                        onClick={() => {
-                                          void copyText(
-                                            substituteMacros(
-                                              message.content,
-                                              macroContext(),
-                                            ),
-                                          ).catch(() => undefined);
+                                    <Show
+                                      when={
+                                        editingId() !== message.id &&
+                                        streamingId() !== message.id
+                                      }
+                                    >
+                                      <DropdownMenu
+                                        onAction={(value) => {
+                                          if (value === "regenerate") {
+                                            void regenerate(message.id);
+                                          } else if (value === "edit") {
+                                            startEdit(message);
+                                          } else if (value === "copy") {
+                                            void copyText(
+                                              substituteMacros(
+                                                message.content,
+                                                macroContext(),
+                                              ),
+                                            ).catch(() => undefined);
+                                          } else if (value === "delete") {
+                                            setPendingDelete(message);
+                                          }
                                         }}
                                       >
-                                        <CopyIcon class="size-3.5" />
-                                      </button>
+                                        <DropdownMenuTrigger
+                                          render={(partProps) => (
+                                            <button
+                                              type="button"
+                                              {...partProps}
+                                              class="text-muted-foreground hover:bg-muted hover:text-foreground grid size-6 cursor-pointer place-items-center rounded-md transition-colors"
+                                              aria-label="Message actions"
+                                              title="Message actions"
+                                            >
+                                              <MoreHorizontalIcon class="size-4" />
+                                            </button>
+                                          )}
+                                        />
+                                        <DropdownMenuContent
+                                          align="end"
+                                          class="w-44"
+                                        >
+                                          <Show when={!isUser}>
+                                            <DropdownMenuItem
+                                              value="regenerate"
+                                              disabled={
+                                                messageBusy() !== null ||
+                                                switching()
+                                              }
+                                            >
+                                              <ResetIcon
+                                                class={cn(
+                                                  "size-3.5",
+                                                  messageBusy() ===
+                                                    message.id &&
+                                                    "animate-spin",
+                                                )}
+                                              />
+                                              Regenerate reply
+                                            </DropdownMenuItem>
+                                          </Show>
+                                          <DropdownMenuItem
+                                            value="edit"
+                                            disabled={messageBusy() !== null}
+                                          >
+                                            <PencilIcon class="size-3.5" />
+                                            Edit message
+                                          </DropdownMenuItem>
+                                          <DropdownMenuItem value="copy">
+                                            <CopyIcon class="size-3.5" />
+                                            Copy message
+                                          </DropdownMenuItem>
+                                          <DropdownMenuItem
+                                            value="delete"
+                                            variant="destructive"
+                                            disabled={messageBusy() !== null}
+                                          >
+                                            <TrashIcon class="size-3.5" />
+                                            Delete message
+                                          </DropdownMenuItem>
+                                        </DropdownMenuContent>
+                                      </DropdownMenu>
+                                    </Show>
+                                    <Show when={editingId() === message.id}>
                                       <button
                                         type="button"
                                         class="text-muted-foreground hover:bg-muted hover:text-destructive grid size-6 cursor-pointer place-items-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-30"
-                                        aria-label="Delete message"
-                                        title="Delete message"
-                                        disabled={messageBusy() !== null}
-                                        onClick={() => setPendingDelete(message)}
+                                        aria-label="Cancel edit"
+                                        title="Cancel edit"
+                                        disabled={messageBusy() === message.id}
+                                        onClick={cancelEdit}
                                       >
-                                        <TrashIcon class="size-3.5" />
+                                        <XIcon class="size-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        class="text-primary hover:bg-primary/10 grid size-6 cursor-pointer place-items-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-30"
+                                        aria-label="Save changes"
+                                        title="Save changes"
+                                        disabled={
+                                          messageBusy() === message.id ||
+                                          !editText().trim()
+                                        }
+                                        onClick={() => void saveEdit(message.id)}
+                                      >
+                                        <Show
+                                          when={messageBusy() === message.id}
+                                          fallback={
+                                            <CheckIcon class="size-3.5" />
+                                          }
+                                        >
+                                          <Spinner class="size-3.5" />
+                                        </Show>
                                       </button>
                                     </Show>
                                   </div>
@@ -989,13 +1172,33 @@ export function SessionPage() {
                                             </div>
                                           </Show>
                                           <Show when={message.content.trim()}>
-                                            <div class="text-[15px] leading-relaxed whitespace-pre-line">
-                                              <MessageText
-                                                text={substituteMacros(
-                                                  message.content,
-                                                  macroContext(),
-                                                )}
-                                              />
+                                            <RichText
+                                              class="text-[15px] leading-relaxed"
+                                              text={substituteMacros(
+                                                message.content,
+                                                macroContext(),
+                                              )}
+                                              cursor={
+                                                streamingId() === message.id
+                                              }
+                                            />
+                                          </Show>
+                                          <Show
+                                            when={
+                                              streamingId() === message.id &&
+                                              !message.content.trim()
+                                            }
+                                          >
+                                            <div class="text-muted-foreground flex h-6 items-center gap-0.5 text-lg leading-none">
+                                              <span class="animate-bounce [animation-delay:-0.2s]">
+                                                .
+                                              </span>
+                                              <span class="animate-bounce [animation-delay:-0.1s]">
+                                                .
+                                              </span>
+                                              <span class="animate-bounce">
+                                                .
+                                              </span>
                                             </div>
                                           </Show>
                                         </div>
@@ -1004,37 +1207,12 @@ export function SessionPage() {
                                     <div class="space-y-2">
                                       <Textarea
                                         value={editText()}
-                                        rows={4}
-                                        class="min-h-24 w-full text-[15px] leading-relaxed"
+                                        class="border-0! bg-transparent! p-0! min-h-0! w-full resize-none text-[15px]! leading-relaxed shadow-none focus-visible:ring-0! dark:bg-transparent!"
                                         aria-label="Edit message"
                                         onInput={(event) =>
                                           setEditText(event.currentTarget.value)
                                         }
                                       />
-                                      <div class="flex justify-end gap-2">
-                                        <Button
-                                          type="button"
-                                          variant="outline"
-                                          size="sm"
-                                          disabled={messageBusy() === message.id}
-                                          onClick={cancelEdit}
-                                        >
-                                          Cancel
-                                        </Button>
-                                        <Button
-                                          type="button"
-                                          size="sm"
-                                          disabled={
-                                            messageBusy() === message.id ||
-                                            !editText().trim()
-                                          }
-                                          onClick={() => void saveEdit(message.id)}
-                                        >
-                                          {messageBusy() === message.id
-                                            ? "Saving…"
-                                            : "Save"}
-                                        </Button>
-                                      </div>
                                     </div>
                                     </Show>
                                   </div>
@@ -1045,7 +1223,7 @@ export function SessionPage() {
                         }}
                       </For>
                     </Show>
-                    <Show when={sending()}>
+                    <Show when={sending() && !streamingId()}>
                       <div class="text-muted-foreground flex items-center gap-2 px-1 text-sm">
                         <Spinner class="size-4" />
                         {speaker()} is writing…
@@ -1249,21 +1427,36 @@ export function SessionPage() {
 
                       <span class="flex-1" />
 
-                      <Button
-                        type="submit"
-                        size="icon"
-                        class="size-10 shrink-0 rounded-full"
-                        disabled={
-                          sending() ||
-                          impersonating() ||
-                          (!draft().trim() &&
-                            pendingAttachments().length === 0)
+                      <Show
+                        when={sending()}
+                        fallback={
+                          <Button
+                            type="submit"
+                            size="icon"
+                            class="size-10 shrink-0 rounded-full"
+                            disabled={
+                              impersonating() ||
+                              (!draft().trim() &&
+                                pendingAttachments().length === 0)
+                            }
+                            aria-label="Send message"
+                            title="Send message"
+                          >
+                            <SendIcon class="size-4" />
+                          </Button>
                         }
-                        aria-label="Send message"
-                        title="Send message"
                       >
-                        <SendIcon class="size-4" />
-                      </Button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          class="size-10 shrink-0 rounded-full"
+                          onClick={stopGenerating}
+                          aria-label="Stop generating"
+                          title="Stop generating"
+                        >
+                          <SquareIcon class="size-3.5 fill-current" />
+                        </Button>
+                      </Show>
                     </div>
                   </form>
                 </div>

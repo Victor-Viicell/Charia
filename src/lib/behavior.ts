@@ -5,25 +5,25 @@ import { z } from "zod";
  * into the bot's system prompt without ever being shown as raw text.
  */
 export const behaviorSchema = z.object({
-  nsfw: z.enum(["suppress", "neutral", "allow", "impose"]),
-  romance: z.enum(["suppress", "neutral", "allow", "impose"]),
-  violence: z.enum(["suppress", "neutral", "allow"]),
-  profanity: z.enum(["clean", "neutral", "unfiltered"]),
+  nsfw: z.enum(["none", "suppress", "neutral", "allow", "impose"]),
+  romance: z.enum(["none", "suppress", "neutral", "allow", "impose"]),
+  violence: z.enum(["none", "suppress", "neutral", "allow"]),
+  profanity: z.enum(["none", "clean", "neutral", "unfiltered"]),
   /** How much the bot controls the user's character. */
-  userAgency: z.enum(["strict", "loose"]),
+  userAgency: z.enum(["none", "strict", "loose"]),
   /** Whether the bot may also voice background characters. */
-  npcs: z.enum(["solo", "voice"]),
+  npcs: z.enum(["none", "solo", "voice"]),
   /** Whether out-of-character asides are allowed. */
-  ooc: z.enum(["stay", "allow"]),
-  emoji: z.enum(["never", "sparingly", "freely"]),
-  tense: z.enum(["past", "present"]),
-  repetition: z.enum(["avoid", "neutral"]),
-  inWorld: z.enum(["strict", "neutral"]),
-  markdown: z.enum(["off", "light"]),
-  length: z.enum(["short", "medium", "long", "match"]),
-  style: z.enum(["dialogue", "balanced", "narrative"]),
-  initiative: z.enum(["passive", "balanced", "proactive"]),
-  pov: z.enum(["first", "second", "third"]),
+  ooc: z.enum(["none", "stay", "allow"]),
+  emoji: z.enum(["none", "never", "sparingly", "freely"]),
+  tense: z.enum(["none", "past", "present"]),
+  repetition: z.enum(["none", "avoid", "neutral"]),
+  inWorld: z.enum(["none", "strict", "neutral"]),
+  markdown: z.enum(["none", "off", "light"]),
+  length: z.enum(["none", "short", "medium", "long", "match"]),
+  style: z.enum(["none", "dialogue", "balanced", "narrative"]),
+  initiative: z.enum(["none", "passive", "balanced", "proactive"]),
+  pov: z.enum(["none", "first", "second", "third"]),
 });
 export type BehaviorSettings = z.infer<typeof behaviorSchema>;
 
@@ -48,6 +48,12 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     label: "Adult content / NSFW",
     choices: [
       {
+        value: "none",
+        label: "None",
+        hint: "Adds no instruction.",
+        snippet: "",
+      },
+      {
         value: "suppress",
         label: "Suppress",
         hint: "Avoids sexual content and fades to black.",
@@ -70,7 +76,7 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
       },
       {
         value: "impose",
-        label: "Impose",
+        label: "Encourage",
         hint: "May initiate with dirty talk and detail.",
         snippet:
           "You may initiate and escalate sexual content, using explicit dirty talk and detailed descriptions of intimacy, when it fits the character and the scene.",
@@ -81,6 +87,12 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     id: "romance",
     label: "Romance / Intimacy",
     choices: [
+      {
+        value: "none",
+        label: "None",
+        hint: "Adds no instruction.",
+        snippet: "",
+      },
       {
         value: "suppress",
         label: "Suppress",
@@ -104,8 +116,8 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
       },
       {
         value: "impose",
-        label: "Impose",
-        hint: "Initiates and escalates intimacy.",
+        label: "Encourage",
+        hint: "Encourages and escalates intimacy.",
         snippet:
           "You may initiate and escalate romance, flirting, and emotional or physical affection when it fits the character.",
       },
@@ -115,6 +127,12 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     id: "violence",
     label: "Violence / Gore",
     choices: [
+      {
+        value: "none",
+        label: "None",
+        hint: "Adds no instruction.",
+        snippet: "",
+      },
       {
         value: "suppress",
         label: "Suppress",
@@ -143,6 +161,12 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     label: "Language / Profanity",
     choices: [
       {
+        value: "none",
+        label: "None",
+        hint: "Adds no instruction.",
+        snippet: "",
+      },
+      {
         value: "clean",
         label: "Clean",
         hint: "No swearing.",
@@ -169,6 +193,12 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     label: "Control of your character",
     choices: [
       {
+        value: "none",
+        label: "None",
+        hint: "Adds no instruction.",
+        snippet: "",
+      },
+      {
         value: "strict",
         label: "Never",
         hint: "Never writes your words, actions, or feelings.",
@@ -188,6 +218,12 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     id: "npcs",
     label: "Background characters",
     choices: [
+      {
+        value: "none",
+        label: "None",
+        hint: "Adds no instruction.",
+        snippet: "",
+      },
       {
         value: "solo",
         label: "Silent",
@@ -209,6 +245,12 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     label: "Out of character",
     choices: [
       {
+        value: "none",
+        label: "None",
+        hint: "Adds no instruction.",
+        snippet: "",
+      },
+      {
         value: "stay",
         label: "Stay in character",
         hint: "Never breaks character.",
@@ -228,6 +270,12 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     id: "emoji",
     label: "Emoji use",
     choices: [
+      {
+        value: "none",
+        label: "None",
+        hint: "Adds no instruction.",
+        snippet: "",
+      },
       {
         value: "never",
         label: "Never",
@@ -253,6 +301,12 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     label: "Markdown",
     choices: [
       {
+        value: "none",
+        label: "None",
+        hint: "Adds no instruction.",
+        snippet: "",
+      },
+      {
         value: "off",
         label: "Plain text",
         hint: "No Markdown formatting.",
@@ -272,6 +326,12 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     label: "Narrative tense",
     choices: [
       {
+        value: "none",
+        label: "None",
+        hint: "Adds no instruction.",
+        snippet: "",
+      },
+      {
         value: "past",
         label: "Past",
         hint: "Writes in the past tense.",
@@ -289,6 +349,12 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     id: "repetition",
     label: "Repetition",
     choices: [
+      {
+        value: "none",
+        label: "None",
+        hint: "Adds no instruction.",
+        snippet: "",
+      },
       {
         value: "avoid",
         label: "Avoid",
@@ -309,6 +375,12 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     label: "Real-world references",
     choices: [
       {
+        value: "none",
+        label: "None",
+        hint: "Adds no instruction.",
+        snippet: "",
+      },
+      {
         value: "strict",
         label: "In-world only",
         hint: "No real-world or modern references.",
@@ -327,6 +399,12 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     id: "length",
     label: "Reply length",
     choices: [
+      {
+        value: "none",
+        label: "None",
+        hint: "Adds no instruction.",
+        snippet: "",
+      },
       {
         value: "short",
         label: "Short",
@@ -358,6 +436,12 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     label: "Reply style",
     choices: [
       {
+        value: "none",
+        label: "None",
+        hint: "Adds no instruction.",
+        snippet: "",
+      },
+      {
         value: "dialogue",
         label: "Dialogue heavy",
         hint: "Mostly talking, little description.",
@@ -383,6 +467,12 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     id: "initiative",
     label: "Initiative",
     choices: [
+      {
+        value: "none",
+        label: "None",
+        hint: "Adds no instruction.",
+        snippet: "",
+      },
       {
         value: "passive",
         label: "Passive",
@@ -411,6 +501,12 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     label: "Point of view",
     choices: [
       {
+        value: "none",
+        label: "None",
+        hint: "Adds no instruction.",
+        snippet: "",
+      },
+      {
         value: "first",
         label: "First person",
         hint: "Writes as \u201cI\u201d.",
@@ -435,22 +531,22 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
 ];
 
 export const DEFAULT_BEHAVIOR: BehaviorSettings = {
-  nsfw: "neutral",
-  romance: "neutral",
-  violence: "neutral",
-  profanity: "neutral",
-  userAgency: "strict",
-  npcs: "voice",
-  ooc: "stay",
-  emoji: "sparingly",
-  markdown: "off",
-  tense: "present",
-  repetition: "avoid",
-  inWorld: "neutral",
-  length: "match",
-  style: "balanced",
-  initiative: "balanced",
-  pov: "first",
+  nsfw: "none",
+  romance: "none",
+  violence: "none",
+  profanity: "none",
+  userAgency: "none",
+  npcs: "none",
+  ooc: "none",
+  emoji: "none",
+  markdown: "none",
+  tense: "none",
+  repetition: "none",
+  inWorld: "none",
+  length: "none",
+  style: "none",
+  initiative: "none",
+  pov: "none",
 };
 
 /** The hidden lines contributed by the current behaviour choices. */

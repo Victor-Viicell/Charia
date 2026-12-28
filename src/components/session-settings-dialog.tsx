@@ -1,6 +1,12 @@
-import { For, Show, createEffect, createSignal } from "solid-js";
+import { Show, createEffect, createSignal } from "solid-js";
 
-import { SettingsIcon, TrashIcon } from "~/components/icons";
+import { DropdownSelect } from "~/components/dropdown-select";
+import {
+  LanguagesIcon,
+  SettingsIcon,
+  SunIcon,
+  TrashIcon,
+} from "~/components/icons";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -10,15 +16,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "~/components/ui/native-select";
+
 import {
   updateSession,
   type SessionDetail,
   type SessionSettings,
 } from "~/lib/content";
+import { THEMES, isThemeName, useTheme, type ThemeName } from "~/lib/theme";
 
 export interface SessionSettingsDialogProps {
   open: boolean;
@@ -31,9 +35,11 @@ export interface SessionSettingsDialogProps {
   onArchive: () => void;
 }
 
-/** Session-level preferences: language and archiving. */
+/** Session-level preferences: theme, language, and archiving. */
 export function SessionSettingsDialog(props: SessionSettingsDialogProps) {
+  const activeTheme = useTheme();
   const [language, setLanguage] = createSignal("");
+  const [themeChoice, setThemeChoice] = createSignal<ThemeName | "">("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
@@ -45,6 +51,9 @@ export function SessionSettingsDialog(props: SessionSettingsDialogProps) {
         props.settings.language && props.languages.includes(props.settings.language)
           ? props.settings.language
           : (props.languages[0] ?? ""),
+      );
+      setThemeChoice(
+        isThemeName(props.settings.theme) ? props.settings.theme : "",
       );
       setError(null);
     },
@@ -59,6 +68,7 @@ export function SessionSettingsDialog(props: SessionSettingsDialogProps) {
       const updated = await updateSession(props.sessionId, {
         settings: {
           language: language() || undefined,
+          theme: themeChoice() || null,
         },
       });
       props.onUpdated(updated);
@@ -89,25 +99,54 @@ export function SessionSettingsDialog(props: SessionSettingsDialogProps) {
             </DialogDescription>
           </DialogHeader>
 
+          <div class="space-y-1.5">
+            <DropdownSelect
+              id="session-theme"
+              label="Session theme"
+              ariaLabel="Session theme"
+              icon={<SunIcon class="text-muted-foreground size-4 shrink-0" />}
+              value={themeChoice() || "default"}
+              options={[
+                {
+                  id: "default",
+                  label: `Account default (${activeTheme.current().label})`,
+                },
+                ...THEMES.map((flavor) => ({
+                  id: flavor.name,
+                  label: flavor.label,
+                })),
+              ]}
+              onChange={(id) => {
+                setThemeChoice(
+                  id !== "default" && isThemeName(id) ? id : "",
+                );
+              }}
+              class="w-full"
+            />
+            <p class="text-muted-foreground text-xs">
+              Applies only while this conversation is open.
+            </p>
+          </div>
+
           <Show when={props.languages.length > 0}>
             <div class="space-y-1.5">
-              <label class="text-sm font-medium" for="session-language">
-                Session language
-              </label>
-              <NativeSelect
+              <DropdownSelect
                 id="session-language"
-                class="w-full"
+                label="Session language"
+                ariaLabel="Session language"
+                icon={
+                  <LanguagesIcon class="text-muted-foreground size-4 shrink-0" />
+                }
                 value={language()}
-                onChange={(event) => setLanguage(event.currentTarget.value)}
-              >
-                <For each={props.languages}>
-                  {(option) => (
-                    <NativeSelectOption value={option}>
-                      {option}
-                    </NativeSelectOption>
-                  )}
-                </For>
-              </NativeSelect>
+                options={props.languages.map((option) => ({
+                  id: option,
+                  label: option,
+                }))}
+                onChange={(id) => {
+                  if (id) setLanguage(id);
+                }}
+                class="w-full"
+              />
               <p class="text-muted-foreground text-xs">
                 Greetings and the opening branch use this language when the bot
                 has it. Existing conversations stay in the tree.
@@ -123,19 +162,19 @@ export function SessionSettingsDialog(props: SessionSettingsDialogProps) {
             )}
           </Show>
 
-          <DialogFooter class="sm:flex-wrap sm:justify-between">
+          <DialogFooter class="items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between!">
             <Button
               type="button"
               variant="outline"
               size="sm"
-              class="text-destructive hover:text-destructive"
+              class="text-destructive hover:text-destructive w-full sm:w-auto"
               disabled={busy()}
               onClick={() => props.onArchive()}
             >
               <TrashIcon class="size-4" />
               Archive session
             </Button>
-            <div class="flex justify-end gap-2">
+            <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button
                 type="button"
                 variant="outline"

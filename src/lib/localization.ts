@@ -10,6 +10,7 @@ export const botTranslationSchema = z.object({
   description: z.string().optional(),
   scenario: z.string().optional(),
   customInstruction: z.string().max(10000).optional(),
+  postHistoryInstruction: z.string().max(10000).optional(),
 });
 export type BotTranslation = z.infer<typeof botTranslationSchema>;
 

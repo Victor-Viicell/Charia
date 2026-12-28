@@ -5,6 +5,7 @@
     "": {
       "name": "charia",
       "dependencies": {
+        "@adobe/css-tools": "^5.0.0",
         "@ark-ui/solid": "^5.40.3",
         "@better-auth/infra": "^0.4.35",
         "@fontsource-variable/geist": "^5.3.0",
@@ -21,7 +22,9 @@
         "better-auth": "^1.7.30",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
+        "dompurify": "^3.5.2",
         "drizzle-orm": "^0.45.4",
+        "showdown": "^2.1.0",
         "solid-js": "^2.0.4",
         "solid-sonner": "^1.0.0",
         "tailwind-merge": "^3.7.1",
@@ -35,6 +38,7 @@
         "@tailwindcss/vite": "^4.3.5",
         "@tauri-apps/cli": "^2",
         "@types/bun": "^1.4.5",
+        "@types/showdown": "^2.0.6",
         "concurrently": "^10.1.0",
         "drizzle-kit": "^0.31.11",
         "tailwindcss": "^4.3.5",
@@ -44,6 +48,8 @@
     },
   },
   "packages": {
+    "@adobe/css-tools": ["@adobe/css-tools@5.0.0", "", { "dependencies": { "postcss": "^8.5.30", "postcss-safe-parser": "^7.0.1" } }, "sha512-HNzgFxupiKEL0rCMkIcjJaqktW91V9hz/keDROHjvzVWA3AKG557RoeD3lnhFNZtRqzJS0cMvoOPO7VOYyBHDg=="],
+
     "@ampproject/remapping": ["@ampproject/remapping@2.3.0", "", { "dependencies": { "@jridgewell/gen-mapping": "^0.3.5", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-30iZtAPgz+LTIYoeivqYo853f02jBYSd5uGnGpkFV0M3xOt9aN73erkgYAmZU43x4VfqcnLxW9Kpg3R5LC4YYw=="],
 
     "@ark-ui/solid": ["@ark-ui/solid@5.40.3", "", { "dependencies": { "@internationalized/date": "3.12.4", "@zag-js/accordion": "1.49.2", "@zag-js/anatomy": "1.49.2", "@zag-js/angle-slider": "1.49.2", "@zag-js/async-list": "1.49.2", "@zag-js/auto-resize": "1.49.2", "@zag-js/avatar": "1.49.2", "@zag-js/carousel": "1.49.2", "@zag-js/cascade-select": "1.49.2", "@zag-js/checkbox": "1.49.2", "@zag-js/clipboard": "1.49.2", "@zag-js/collapsible": "1.49.2", "@zag-js/collection": "1.49.2", "@zag-js/color-picker": "1.49.2", "@zag-js/color-utils": "1.49.2", "@zag-js/combobox": "1.49.2", "@zag-js/core": "1.49.2", "@zag-js/date-input": "1.49.2", "@zag-js/date-picker": "1.49.2", "@zag-js/date-utils": "1.49.2", "@zag-js/dialog": "1.49.2", "@zag-js/dom-query": "1.49.2", "@zag-js/drawer": "1.49.2", "@zag-js/editable": "1.49.2", "@zag-js/file-upload": "1.49.2", "@zag-js/file-utils": "1.49.2", "@zag-js/floating-panel": "1.49.2", "@zag-js/focus-trap": "1.49.2", "@zag-js/focus-visible": "1.49.2", "@zag-js/highlight-word": "1.49.2", "@zag-js/hotkeys": "1.49.2", "@zag-js/hover-card": "1.49.2", "@zag-js/i18n-utils": "1.49.2", "@zag-js/image-cropper": "1.49.2", "@zag-js/json-tree-utils": "1.49.2", "@zag-js/listbox": "1.49.2", "@zag-js/marquee": "1.49.2", "@zag-js/menu": "1.49.2", "@zag-js/navigation-menu": "1.49.2", "@zag-js/number-input": "1.49.2", "@zag-js/pagination": "1.49.2", "@zag-js/password-input": "1.49.2", "@zag-js/pin-input": "1.49.2", "@zag-js/popover": "1.49.2", "@zag-js/presence": "1.49.2", "@zag-js/progress": "1.49.2", "@zag-js/qr-code": "1.49.2", "@zag-js/radio-group": "1.49.2", "@zag-js/rating-group": "1.49.2", "@zag-js/scroll-area": "1.49.2", "@zag-js/select": "1.49.2", "@zag-js/signature-pad": "1.49.2", "@zag-js/slider": "1.49.2", "@zag-js/solid": "1.49.2", "@zag-js/splitter": "1.49.2", "@zag-js/steps": "1.49.2", "@zag-js/switch": "1.49.2", "@zag-js/tabs": "1.49.2", "@zag-js/tags-input": "1.49.2", "@zag-js/timer": "1.49.2", "@zag-js/toast": "1.49.2", "@zag-js/toc": "1.49.2", "@zag-js/toggle": "1.49.2", "@zag-js/toggle-group": "1.49.2", "@zag-js/tooltip": "1.49.2", "@zag-js/tour": "1.49.2", "@zag-js/tree-view": "1.49.2", "@zag-js/types": "1.49.2", "@zag-js/utils": "1.49.2" }, "peerDependencies": { "solid-js": ">=1.6.0" } }, "sha512-K64GBRP7vDMoAWzQUFlR6+KvgOgFg4w981yMenZRYj5f44wr6BEC9pBa86CNm38u7p9MBpGHttLAVdhMvDzw9A=="],
@@ -436,6 +442,10 @@
 
     "@types/pg": ["@types/pg@8.23.1", "", { "dependencies": { "@types/node": "*", "pg-protocol": "*", "pg-types": "^2.2.0" } }, "sha512-fKVHpikPdg4GKks3JuLEhvwSyvwzF23hnabPy6DD8ljVbC7+6J5dQzdv4arV6jqq57djnMgs1HKBxX4P8aBI3A=="],
 
+    "@types/showdown": ["@types/showdown@2.0.6", "", {}, "sha512-pTvD/0CIeqe4x23+YJWlX2gArHa8G0J0Oh6GKaVXV7TAeickpkkZiNOgFcFcmLQ5lB/K0qBJL1FtRYltBfbGCQ=="],
+
+    "@types/trusted-types": ["@types/trusted-types@2.0.7", "", {}, "sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw=="],
+
     "@types/ws": ["@types/ws@8.18.2", "", { "dependencies": { "@types/node": "*" } }, "sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w=="],
 
     "@ui-sdk/core": ["@ui-sdk/core@0.1.0-beta.24", "", {}, "sha512-TuWtM1As1YzkciHUqEgdNho7KbhPYa23LDHAHZTc+Yo+epnKhEYP9EHJxHJaBc0DNqzkAueF+cnNnWSebCIKTQ=="],
@@ -676,6 +686,8 @@
 
     "detect-libc": ["detect-libc@2.1.2", "", {}, "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ=="],
 
+    "dompurify": ["dompurify@3.5.2", "", { "optionalDependencies": { "@types/trusted-types": "^2.0.7" } }, "sha512-RvrJuC66vrhoj+qX7KJCM8b4831WYkav0NakRZhnAT283CIBYTfl87wAkqO6r9OPKJDoaNcMexNQRIDW94azOg=="],
+
     "dotenv": ["dotenv@17.4.2", "", {}, "sha512-nI4U3TottKAcAD9LLud4Cb7b2QztQMUEfHbvhTH09bqXTxnSie8WnjPALV/WMCrJZ6UV/qHJ6L03OqO3LcdYZw=="],
 
     "drizzle-kit": ["drizzle-kit@0.31.11", "", { "dependencies": { "@drizzle-team/brocli": "^0.10.2", "@esbuild-kit/esm-loader": "^2.5.5", "esbuild": "^0.25.4", "tsx": "^4.21.0" }, "bin": { "drizzle-kit": "bin.cjs" } }, "sha512-YCYqxTLIB2OCqf6w9/Vef13baBVbwQIPcbT4Y56AfO6B9ajZhDhD8Jkveg/hJvT/iuMloKD/IYYkyMMNhr7Kqg=="],
@@ -860,6 +872,8 @@
 
     "postcss": ["postcss@8.5.34", "", { "dependencies": { "nanoid": "^3.3.20", "picocolors": "^1.1.1", "source-map-js": "^1.2.4" } }, "sha512-P1Qzj0XXZjMda74C7qiVnBG90UKNbyNUAOeQRBW8X63RsIMV57gevRqjnkELdwtZ/S2/uQFksJhmwuN8xShLPw=="],
 
+    "postcss-safe-parser": ["postcss-safe-parser@7.1.0", "", { "peerDependencies": { "postcss": "^8.4.31" } }, "sha512-1WzZxRLaAFwEh6Do+zyGpjWV3nGJNxxhuh7Ubu/q1ICImMgZJnLwhoaEpRbG4pJppp2Y1ncL9ffA2f+LhrefQg=="],
+
     "postgres-array": ["postgres-array@2.0.0", "", {}, "sha512-VpZrUqU5A69eQyW2c5CA1jtLecCsN2U/bD6VilrFDWq5+5UIEVO7nazS3TEcHf1zuPYO/sqGvUvW62g86RXZuA=="],
 
     "postgres-bytea": ["postgres-bytea@1.0.1", "", {}, "sha512-5+5HqXnsZPE65IJZSMkZtURARZelel2oXUEO8rH83VS/hxH5vv1uHquPg5wZs8yMAfdv971IU+kcPUczi7NVBQ=="],
@@ -915,6 +929,8 @@
     "set-cookie-parser": ["set-cookie-parser@3.2.3", "", {}, "sha512-bDO7NdAkLprNt3BNl3LAh0oVnOS5+WspzxOxiboo7vRIyTqj2pvFmNWYEFynSGQgpJ+7yG/9nc/aSG20UDBUpg=="],
 
     "shell-quote": ["shell-quote@1.12.0", "", {}, "sha512-PcByqNyT/38F2kDNi006HAMRJaULuBzq/FOsw3qdZvX/GA9W/jamDaRskgHjubHiftXK5sIFxLNkvrXUwcof6Q=="],
+
+    "showdown": ["showdown@2.1.0", "", { "dependencies": { "commander": "^9.0.0" }, "bin": { "showdown": "bin/showdown.js" } }, "sha512-/6NVYu4U819R2pUIk79n67SYgJHWCce0a5xTP979WbNp0FL9MN1I1QK662IDU1b6JzKTvmhgI7T7JYIxBi3kMQ=="],
 
     "simple-concat": ["simple-concat@1.0.1", "", {}, "sha512-cSFtAPtRhljv69IK0hTVZQ+OfE9nePi/rtJmw5UjHeVyVroEqJXP1sFztKUy1qU+xvz3u/sfYJLa947b7nAN2Q=="],
 
@@ -1087,6 +1103,8 @@
     "libsql/detect-libc": ["detect-libc@2.0.2", "", {}, "sha512-UX6sGumvvqSaXgdKGUsgZWqcUyIXZ/vZTrlRT/iobiKhGL0zL4d3osHj3uqllWJK+i+sixDS/3COVEOFbupFyw=="],
 
     "pkg-types/confbox": ["confbox@0.3.2", "", {}, "sha512-ZUAKhKlkCOrIGKc8cj7zek9s9z1mveHif/25nUshI2BzCRzF7KH7KHa+Lnh2ubq+e1tIlaFuP763mzW4qVoehg=="],
+
+    "showdown/commander": ["commander@9.5.0", "", {}, "sha512-KRs7WVDKg86PWiuAqhDrAQnTXZKraVcCc6vFdL14qrZ/DcWwuRo7VoiYXalXO7S5GKpqYiVEwCbgFDfxNHKJBQ=="],
 
     "tsx/esbuild": ["esbuild@0.28.2", "", { "optionalDependencies": { "@esbuild/aix-ppc64": "0.28.2", "@esbuild/android-arm": "0.28.2", "@esbuild/android-arm64": "0.28.2", "@esbuild/android-x64": "0.28.2", "@esbuild/darwin-arm64": "0.28.2", "@esbuild/darwin-x64": "0.28.2", "@esbuild/freebsd-arm64": "0.28.2", "@esbuild/freebsd-x64": "0.28.2", "@esbuild/linux-arm": "0.28.2", "@esbuild/linux-arm64": "0.28.2", "@esbuild/linux-ia32": "0.28.2", "@esbuild/linux-loong64": "0.28.2", "@esbuild/linux-mips64el": "0.28.2", "@esbuild/linux-ppc64": "0.28.2", "@esbuild/linux-riscv64": "0.28.2", "@esbuild/linux-s390x": "0.28.2", "@esbuild/linux-x64": "0.28.2", "@esbuild/netbsd-arm64": "0.28.2", "@esbuild/netbsd-x64": "0.28.2", "@esbuild/openbsd-arm64": "0.28.2", "@esbuild/openbsd-x64": "0.28.2", "@esbuild/openharmony-arm64": "0.28.2", "@esbuild/sunos-x64": "0.28.2", "@esbuild/win32-arm64": "0.28.2", "@esbuild/win32-ia32": "0.28.2", "@esbuild/win32-x64": "0.28.2" }, "hasInstallScript": true, "bin": { "esbuild": "bin/esbuild" } }, "sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA=="],
 

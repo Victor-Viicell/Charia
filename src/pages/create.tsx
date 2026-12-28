@@ -66,7 +66,7 @@ import {
   SIMPLE_TEMPLATE,
 } from "~/lib/character-templates";
 import { createFormErrors } from "~/lib/forms";
-import { parseBotFile } from "~/lib/bot-file";
+import { importBotFromFile } from "~/lib/bot-file";
 import { parseLorebookFile } from "~/lib/lorebook-file";
 import { createBot, createLorebook, deleteUpload, ApiError } from "~/lib/content";
 import { isUploadableImage } from "~/lib/image";
@@ -174,6 +174,7 @@ function draftIsMeaningful(
       fields.tags.length > 0 ||
       fields.scenario.trim() ||
       fields.customInstruction.trim() ||
+      fields.postHistoryInstruction?.trim() ||
       fields.description.trim() !== SIMPLE_TEMPLATE.trim() ||
       Boolean(fields.lorebooks?.length || fields.lorebook) ||
       greetingsHaveText(fields.greetings),
@@ -320,6 +321,7 @@ export function CreateBotPage() {
     ...DEFAULT_BEHAVIOR,
   });
   const [customInstruction, setCustomInstruction] = createSignal("");
+  const [postHistoryInstruction, setPostHistoryInstruction] = createSignal("");
   const [showPrompt, setShowPrompt] = createSignal(false);
 
   const promptPreviewSections = createMemo(() =>
@@ -329,6 +331,7 @@ export function CreateBotPage() {
       scenario: scenario(),
       behavior: behavior(),
       customInstruction: customInstruction(),
+      postHistoryInstruction: postHistoryInstruction(),
     }),
   );
   const promptPreviewMacros = createMemo<MacroContext>(() => ({
@@ -409,6 +412,7 @@ export function CreateBotPage() {
       activeLanguage: activeLanguage(),
       behavior: behavior() as unknown as Record<string, string>,
       customInstruction: customInstruction(),
+      postHistoryInstruction: postHistoryInstruction(),
       lorebooks: linkedLorebooks(),
     } satisfies BotDraftFields,
     avatar: avatarFile(),
@@ -439,6 +443,7 @@ export function CreateBotPage() {
     setDefaultsByLang({ [DEFAULT_LANGUAGE]: fresh[0].id });
     setBehavior({ ...DEFAULT_BEHAVIOR });
     setCustomInstruction("");
+    setPostHistoryInstruction("");
     setLinkedLorebooks([]);
     clearAvatar();
     setRestored(false);
@@ -472,6 +477,7 @@ export function CreateBotPage() {
             { ...DEFAULT_BEHAVIOR, ...f.behavior } as BehaviorSettings,
           );
           setCustomInstruction(f.customInstruction ?? "");
+          setPostHistoryInstruction(f.postHistoryInstruction ?? "");
           setLinkedLorebooks(
             f.lorebooks ?? (f.lorebook ? [f.lorebook] : []),
           );
@@ -552,6 +558,7 @@ export function CreateBotPage() {
       greetings: collected.greetings,
       behavior: behavior(),
       customInstruction: customInstruction(),
+      postHistoryInstruction: postHistoryInstruction(),
       lorebookIds: linkedLorebooks().map((book) => book.id),
     });
 
@@ -570,6 +577,7 @@ export function CreateBotPage() {
     setScenario(bot.scenario);
     setBehavior(bot.behavior);
     setCustomInstruction(bot.customInstruction);
+    setPostHistoryInstruction(bot.postHistoryInstruction);
     setLinkedLorebooks([]);
 
     const nextLanguages = [bot.languages[0] ?? DEFAULT_LANGUAGE];
@@ -603,7 +611,7 @@ export function CreateBotPage() {
     if (!file) return;
     setImportError(null);
     try {
-      const { bot } = parseBotFile(await file.text());
+      const { bot } = await importBotFromFile(file);
       applyBotFile(bot);
     } catch (error) {
       setImportError(
@@ -675,7 +683,7 @@ export function CreateBotPage() {
         <input
           ref={setBotFileInput}
           type="file"
-          accept=".json,application/json"
+          accept=".json,.png,application/json,image/png"
           class="sr-only"
           onChange={importBot}
         />
@@ -683,6 +691,7 @@ export function CreateBotPage() {
           type="button"
           variant="outline"
           size="sm"
+          title="Import a Charia bot file or a SillyTavern V2 character card (JSON or PNG)"
           onClick={() => botFileInput()?.click()}
         >
           Import file
@@ -839,6 +848,7 @@ export function CreateBotPage() {
             <LabeledField
               id="bot-creator-note"
               label="Creator's note"
+              hint="Markdown, HTML, and scoped <style> CSS are supported. Use theme variables like var(--ctp-mauve) for colors."
               error={errors().creatorNote}
             >
               <Textarea
@@ -965,7 +975,9 @@ export function CreateBotPage() {
               Definition
             </CardTitle>
             <CardDescription>
-              Teach the bot who they are and how they behave in chat.
+              Teach the bot who they are and how they behave in chat. Definition
+              fields and greetings support Markdown, HTML, and scoped {"<style>"}{" "}
+              CSS on the detail page.
             </CardDescription>
           </CardHeader>
           <CardContent class="space-y-4">
@@ -1054,8 +1066,10 @@ export function CreateBotPage() {
               Advanced settings
             </CardTitle>
             <CardDescription>
-              How the bot writes and what it will and won't do. These choices
-              build the Behavior &amp; writing style section of the prompt.
+              These sliders shape the bot's system prompt. Each starts at None
+              (no instruction). Custom instruction is appended to the system
+              prompt, and post-history instruction is placed after the chat
+              history.
             </CardDescription>
           </CardHeader>
           <CardContent class="space-y-5">
@@ -1070,7 +1084,7 @@ export function CreateBotPage() {
             <LabeledField
               id="bot-custom-instruction"
               label="Custom instruction"
-              hint="Placed after the chat history as post-history instructions, so the bot follows them last. Supports {{user}} and {{char}} macros."
+              hint="Appended to the system prompt after the behavior settings. Supports {{user}} and {{char}} macros."
               error={errors().customInstruction}
               action={<TokenHint text={customInstruction()} />}
             >
@@ -1083,8 +1097,29 @@ export function CreateBotPage() {
                   clear("customInstruction");
                 }}
                 rows={4}
-                maxlength={2000}
-                placeholder="Add anything else the bot should always remember or never do…"
+                maxlength={6000}
+                placeholder="Add anything else the system prompt should remember or never do…"
+              />
+            </LabeledField>
+
+            <LabeledField
+              id="bot-post-history-instruction"
+              label="Post-history instruction"
+              hint="Placed after the chat history so the bot follows it last. Supports {{user}} and {{char}} macros."
+              error={errors().postHistoryInstruction}
+              action={<TokenHint text={postHistoryInstruction()} />}
+            >
+              <Textarea
+                id="bot-post-history-instruction"
+                value={postHistoryInstruction()}
+                aria-invalid={errors().postHistoryInstruction ? "true" : undefined}
+                onInput={(event) => {
+                  setPostHistoryInstruction(event.currentTarget.value);
+                  clear("postHistoryInstruction");
+                }}
+                rows={4}
+                maxlength={4000}
+                placeholder="Add anything the bot should remember after the chat history…"
               />
             </LabeledField>
 
@@ -1475,6 +1510,7 @@ export function CreateLorebookPage() {
           type="button"
           variant="outline"
           size="sm"
+          title="Import a Charia lorebook file or a SillyTavern World Info / V2 character book"
           onClick={() => fileInput()?.click()}
         >
           Import file
@@ -1563,6 +1599,7 @@ export function CreateLorebookPage() {
             <LabeledField
               id="lorebook-creator-note"
               label="Creator's note"
+              hint="Markdown, HTML, and scoped <style> CSS are supported. Use theme variables like var(--ctp-mauve) for colors."
               error={errors().creatorNote}
             >
               <Textarea
@@ -1674,7 +1711,8 @@ export function CreateLorebookPage() {
             <CardDescription>
               The people, places, and rules that keep this world consistent.
               Matched entries are added to the bot's prompt as the World Info
-              section, ordered by insertion order.
+              section, ordered by insertion order. Entry content supports
+              Markdown, HTML, and scoped {"<style>"} CSS.
             </CardDescription>
           </CardHeader>
           <CardContent class="space-y-5">

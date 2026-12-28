@@ -1,9 +1,12 @@
 import { For, Show, createEffect, createSignal, onCleanup, onSettled } from "solid-js";
 import { type JSX } from "@solidjs/web";
 
+
 import { CatalogCard } from "~/components/catalog-card";
 import { CommentsSection } from "~/components/comments-section";
 import { ReportDialog } from "~/components/report-dialog";
+import { RichText } from "~/components/rich-text";
+import { StatTooltip } from "~/components/stat-tooltip";
 import {
   BookIcon,
   BotIcon,
@@ -13,10 +16,12 @@ import {
   DownloadIcon,
   FlagIcon,
   HeartIcon,
-  LanguagesIcon,
+  InboxIcon,
+  LayersIcon,
   MessageIcon,
   MoreHorizontalIcon,
   SparklesIcon,
+  StarIcon,
   TagIcon,
   ThumbsDownIcon,
   ThumbsUpIcon,
@@ -31,6 +36,7 @@ import {
 } from "~/components/ui/dropdown-menu";
 import type { CatalogItem } from "~/lib/catalog";
 import { copyText } from "~/lib/clipboard";
+import { richTextTextLength } from "~/lib/rich-text";
 import {
   fetchEngagement,
   updateEngagement,
@@ -73,9 +79,7 @@ export function DefinitionList(props: {
                   <span class="text-muted-foreground text-xs">{block.meta}</span>
                 </Show>
               </div>
-              <p class="px-4 py-3 leading-relaxed whitespace-pre-line">
-                {block.value}
-              </p>
+              <RichText text={block.value} class="px-4 py-3 leading-relaxed" />
             </section>
           )}
         </For>
@@ -112,8 +116,25 @@ export interface ContentDetailProps {
   definitions: JSX.Element;
   totalTokens: number;
   permanentTokens: number;
+  /** Bot session totals shown in the avatar stats overlay. */
+  sessions?: number;
+  messagesReceived?: number;
+  /** Lorebook entry total shown in the avatar stats overlay. */
+  entries?: number;
   related: CatalogItem[];
 }
+
+/** Compact number: 768, 1.7k, 2.3m. */
+function compactCount(value: number): string {
+  if (value >= 1_000_000) {
+    return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}m`;
+  }
+  if (value >= 1_000) {
+    return `${(value / 1_000).toFixed(1).replace(/\.0$/, "")}k`;
+  }
+  return String(value);
+}
+
 
 function formatDate(timestamp: number): string {
   return new Date(timestamp).toLocaleDateString(undefined, {
@@ -137,18 +158,22 @@ function formatDateTime(timestamp: number): string {
 function ExpandableDescription(props: { text: string }) {
   const LIMIT = 420;
   const [expanded, setExpanded] = createSignal(false);
-  const long = () => props.text.length > LIMIT;
+  const long = () => richTextTextLength(props.text) > LIMIT;
 
   return (
     <div class="space-y-2">
-      <p
-        class={cn(
-          "text-sm leading-relaxed whitespace-pre-line",
-          !expanded() && long() && "line-clamp-4",
-        )}
-      >
-        {props.text}
-      </p>
+      <div class={cn(!expanded() && long() && "relative")}>
+        <RichText
+          text={props.text}
+          class={cn(
+            "text-sm leading-relaxed",
+            !expanded() && long() && "max-h-[5.7rem] overflow-hidden",
+          )}
+        />
+        <Show when={!expanded() && long()}>
+          <div class="from-background pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-linear-to-t to-transparent" />
+        </Show>
+      </div>
       <Show when={long()}>
         <div class="flex items-center gap-3">
           <span class="bg-border h-px flex-1" />
@@ -195,6 +220,9 @@ export function ContentDetail(props: ContentDetailProps) {
   const [favorited, setFavorited] = createSignal(false);
   const [liked, setLiked] = createSignal(false);
   const [disliked, setDisliked] = createSignal(false);
+  const [likeCount, setLikeCount] = createSignal(0);
+  const [dislikeCount, setDislikeCount] = createSignal(0);
+  const [favoriteCount, setFavoriteCount] = createSignal(0);
   const [copied, setCopied] = createSignal(false);
   const [idCopied, setIdCopied] = createSignal(false);
   const [fitCount, setFitCount] = createSignal(Number.POSITIVE_INFINITY);
@@ -249,6 +277,9 @@ export function ContentDetail(props: ContentDetailProps) {
           setLiked(summary.myVote === 1);
           setDisliked(summary.myVote === -1);
           setFavorited(summary.myFavorite);
+          setLikeCount(summary.likes);
+          setDislikeCount(summary.dislikes);
+          setFavoriteCount(summary.favorites);
         })
         .catch(() => undefined);
     },
@@ -264,6 +295,9 @@ export function ContentDetail(props: ContentDetailProps) {
         setLiked(summary.myVote === 1);
         setDisliked(summary.myVote === -1);
         setFavorited(summary.myFavorite);
+        setLikeCount(summary.likes);
+        setDislikeCount(summary.dislikes);
+        setFavoriteCount(summary.favorites);
       })
       .catch(() => undefined);
   };
@@ -309,6 +343,17 @@ export function ContentDetail(props: ContentDetailProps) {
         setFavorited(next);
         sendEngagement({ favorite: next });
       },
+    },
+    {
+      key: "copy-id",
+      label: idCopied() ? "Copied" : "Copy ID",
+      icon: (
+        <Show when={idCopied()} fallback={<CopyIcon class="size-4" />}>
+          <CheckIcon class="size-4" />
+        </Show>
+      ),
+      variant: "outline",
+      onClick: () => void copyId(),
     },
     {
       key: "share",
@@ -370,9 +415,9 @@ export function ContentDetail(props: ContentDetailProps) {
     return () => observer.disconnect();
   });
 
-  // Labels can change width (Favorite/Favorited, Share/Copied), so remeasure.
+  // Labels can change width (Favorite/Favorited, Copy ID/Copied, Share/Copied), so remeasure.
   createEffect(
-    () => `${liked()}|${disliked()}|${favorited()}|${copied()}`,
+    () => `${liked()}|${disliked()}|${favorited()}|${copied()}|${idCopied()}`,
     () => {
       window.requestAnimationFrame(computeFit);
     },
@@ -428,21 +473,39 @@ export function ContentDetail(props: ContentDetailProps) {
               )}
             </Show>
 
-            <div class="bg-primary/90 text-primary-foreground absolute top-2 right-2 flex flex-col gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium shadow-sm backdrop-blur">
-              <span
-                class="inline-flex items-center gap-1"
-                title={`${props.tags.length} tags`}
-              >
-                <TagIcon class="size-3" />
-                {props.tags.length}
-              </span>
-              <span
-                class="inline-flex items-center gap-1"
-                title={`${props.languages.length} languages`}
-              >
-                <LanguagesIcon class="size-3" />
-                {props.languages.length}
-              </span>
+            <div class="bg-primary/90 text-primary-foreground absolute top-2 right-2 grid grid-cols-2 gap-x-2 gap-y-1 rounded-lg px-2 py-1.5 text-[11px] font-medium shadow-sm select-none backdrop-blur">
+              <Show when={props.kind === "bots"}>
+                <StatTooltip label="Sessions" class="tabular-nums">
+                  <MessageIcon class="size-3" />
+                  {compactCount(props.sessions ?? 0)}
+                </StatTooltip>
+                <StatTooltip label="Messages received" class="tabular-nums">
+                  <InboxIcon class="size-3" />
+                  {compactCount(props.messagesReceived ?? 0)}
+                </StatTooltip>
+              </Show>
+              <Show when={props.kind === "lorebooks"}>
+                <StatTooltip label="Entries" class="tabular-nums">
+                  <BookIcon class="size-3" />
+                  {compactCount(props.entries ?? 0)}
+                </StatTooltip>
+              </Show>
+              <StatTooltip label="Likes" class="tabular-nums">
+                <ThumbsUpIcon class="size-3" />
+                {likeCount().toLocaleString()}
+              </StatTooltip>
+              <StatTooltip label="Dislikes" class="tabular-nums">
+                <ThumbsDownIcon class="size-3" />
+                {dislikeCount().toLocaleString()}
+              </StatTooltip>
+              <StatTooltip label="Favorites" class="tabular-nums">
+                <StarIcon class="size-3" />
+                {compactCount(favoriteCount())}
+              </StatTooltip>
+              <StatTooltip label="Total tokens" class="tabular-nums">
+                <LayersIcon class="size-3" />
+                {compactCount(props.totalTokens)}
+              </StatTooltip>
             </div>
           </div>
 
@@ -504,31 +567,12 @@ export function ContentDetail(props: ContentDetailProps) {
             <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">
               {props.title}
             </h1>
-            <Show when={props.tagline}>
-              <p class="text-primary max-h-24 overflow-y-auto pr-1 text-base font-semibold whitespace-pre-line scrollbar-thin">
-                {props.tagline}
-              </p>
+            <Show when={props.tagline.trim()}>
+              <RichText
+                text={props.tagline}
+                class="text-primary max-h-24 overflow-y-auto pr-1 text-base font-semibold scrollbar-thin"
+              />
             </Show>
-            <div class="flex flex-wrap items-center gap-1.5 pt-1">
-              <span class="text-muted-foreground text-xs">ID</span>
-              <code class="bg-muted text-foreground select-all rounded-md px-1.5 py-0.5 font-mono text-xs">
-                {props.contentId}
-              </code>
-              <button
-                type="button"
-                class="text-muted-foreground hover:text-foreground grid size-6 cursor-pointer place-items-center rounded-md transition-colors"
-                aria-label={idCopied() ? "ID copied" : "Copy ID"}
-                title={idCopied() ? "Copied" : "Copy ID"}
-                onClick={() => void copyId()}
-              >
-                <Show
-                  when={idCopied()}
-                  fallback={<CopyIcon class="size-3.5" />}
-                >
-                  <CheckIcon class="size-3.5" />
-                </Show>
-              </button>
-            </div>
           </div>
 
           <Show when={props.creatorNote.trim() || props.description}>

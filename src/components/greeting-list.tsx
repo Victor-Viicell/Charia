@@ -176,7 +176,7 @@ export function GreetingList(props: GreetingListProps) {
                 <Textarea
                   value={greeting().text}
                   rows={4}
-                  maxlength={1000}
+                  maxlength={6000}
                   aria-label={`Greeting ${index + 1} text`}
                   placeholder="Write the opening line of the conversation…"
                   onInput={(event) =>
@@ -197,7 +197,7 @@ export function GreetingList(props: GreetingListProps) {
                   />
                   <span class="text-muted-foreground text-xs tabular-nums">
                     {countTokens(greeting().text).toLocaleString()} token(s) ·{" "}
-                    {greeting().text.length} / 1000
+                    {greeting().text.length} / 6000
                   </span>
                 </div>
               </div>

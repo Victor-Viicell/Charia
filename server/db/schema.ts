@@ -142,6 +142,9 @@ export const bots = sqliteTable(
       .notNull()
       .default(sql`'{}'`),
     customInstruction: text("custom_instruction").notNull().default(""),
+    postHistoryInstruction: text("post_history_instruction")
+      .notNull()
+      .default(""),
     systemPrompt: text("system_prompt").notNull().default(""),
     createdAt: timestamp("created_at"),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" })
@@ -451,6 +454,7 @@ export interface BotSnapshot {
   greetings: GreetingsByLanguage;
   behavior: BehaviorRow;
   customInstruction: string;
+  postHistoryInstruction?: string;
   systemPrompt: string;
   languages: string[];
   translations?: BotTranslations;
@@ -492,6 +496,7 @@ export interface BotDefinitionOverrides {
   scenario?: string;
   behavior?: BehaviorRow;
   customInstruction?: string;
+  postHistoryInstruction?: string;
 }
 
 /** Long-term memory summary for a session. */
@@ -511,6 +516,8 @@ export interface SessionSettings {
   personaId?: string | null;
   /** Language whose greetings and opening branch this session uses. */
   language?: string;
+  /** Catppuccin flavor override while this conversation is open. */
+  theme?: "latte" | "frappe" | "macchiato" | "mocha";
 }
 
 /** One conversation between a user and a bot. */

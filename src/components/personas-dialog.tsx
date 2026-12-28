@@ -289,7 +289,7 @@ export function PersonasDialog(props: PersonasDialogProps) {
     <>
       <Dialog open={props.open} onOpenChange={props.onOpenChange}>
         <DialogContent
-          class="max-h-[90dvh] w-[calc(100%-2rem)] min-w-0 gap-0 overflow-x-hidden overflow-y-auto p-0 sm:max-w-md"
+          class="max-h-[90dvh] w-[calc(100%-2rem)] min-w-0 gap-0 overflow-hidden p-0 sm:max-w-md"
           showCloseButton={false}
         >
           <DialogHeader class="sr-only">
@@ -299,7 +299,7 @@ export function PersonasDialog(props: PersonasDialogProps) {
             </DialogDescription>
           </DialogHeader>
 
-          <div class="sticky top-0 z-10 flex w-full min-w-0 items-center gap-2 bg-popover px-3 py-3">
+          <div class="flex w-full min-w-0 shrink-0 items-center gap-2 bg-popover px-3 py-3">
             <Button
               type="button"
               variant="ghost"
@@ -318,7 +318,7 @@ export function PersonasDialog(props: PersonasDialogProps) {
           </div>
 
           <Show when={view() === "list"}>
-            <div class="w-full min-w-0 space-y-3 px-4 pb-5">
+            <div class="w-full min-w-0 min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-5">
               <Show when={loadError()}>
                 {(message) => (
                   <p class="text-destructive text-sm" role="alert">
@@ -466,7 +466,7 @@ export function PersonasDialog(props: PersonasDialogProps) {
           </Show>
 
           <Show when={view() === "form"}>
-            <form onSubmit={submit} class="w-full min-w-0 space-y-4 px-4 pb-5">
+            <form onSubmit={submit} class="w-full min-w-0 min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-5">
               <Card>
                 <CardHeader>
                   <CardTitle class="flex items-center gap-2 text-base">

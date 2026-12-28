@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 
 import { ChevronRightIcon, GitBranchIcon, UserIcon } from "~/components/icons";
 import { Button } from "~/components/ui/button";
@@ -118,8 +118,11 @@ export interface SessionTreeDialogProps {
 
 /** A visual map of the conversation: greetings at the top, replies below. */
 export function SessionTreeDialog(props: SessionTreeDialogProps) {
-  const [hoveredId, setHoveredId] = createSignal<string | null>(null);
+  const [selectedId, setSelectedId] = createSignal<string | null>(null);
   const layout = createMemo(() => computeLayout(props.messages));
+  const selectedNode = createMemo(() =>
+    layout().nodes.find((node) => node.message.id === selectedId()),
+  );
   const activeIds = createMemo(
     () =>
       new Set(
@@ -129,18 +132,23 @@ export function SessionTreeDialog(props: SessionTreeDialogProps) {
       ),
   );
 
+  createEffect(
+    () => props.open,
+    (open) => {
+      if (open) setSelectedId(null);
+    },
+  );
+
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent class="sm:max-w-4xl">
+      <DialogContent class="h-[calc(100dvh-1rem)]! w-[calc(100%-1rem)]! max-w-none! sm:h-[calc(100dvh-2rem)]! sm:w-[calc(100%-2rem)]!">
         <DialogHeader>
           <span class="bg-primary/10 text-primary mb-1 grid size-10 place-items-center rounded-full">
             <GitBranchIcon class="size-5" />
           </span>
           <DialogTitle>Session tree</DialogTitle>
           <DialogDescription>
-            The conversation as a tree. Greetings start at the top and every
-            branch grows downward. Click a node to jump to that point in the
-            chat.
+            Select a node to preview its message, then jump there.
           </DialogDescription>
         </DialogHeader>
 
@@ -153,11 +161,12 @@ export function SessionTreeDialog(props: SessionTreeDialogProps) {
             </div>
           }
         >
-          <div class="border-border bg-background/40 max-h-[65vh] overflow-auto rounded-xl border">
-            <div
-              class="relative"
-              style={`width:${layout().width}px;height:${layout().height}px`}
-            >
+          <div class="border-border bg-background/40 min-h-0 flex-1 overflow-auto rounded-xl border">
+            <div class="flex h-max min-h-full w-max min-w-full items-center justify-center p-4">
+              <div
+                class="relative shrink-0"
+                style={`width:${layout().width}px;height:${layout().height}px`}
+              >
               <svg
                 class="pointer-events-none absolute inset-0 overflow-visible"
                 width={layout().width}
@@ -225,6 +234,7 @@ export function SessionTreeDialog(props: SessionTreeDialogProps) {
               <For each={layout().nodes}>
                 {(node) => {
                   const onPath = () => activeIds().has(node.message.id);
+                  const selected = () => selectedId() === node.message.id;
                   const isActiveLeaf = () => {
                     const fallback = activePathOf(props.messages, null);
                     const leafId =
@@ -233,27 +243,23 @@ export function SessionTreeDialog(props: SessionTreeDialogProps) {
                       null;
                     return node.message.id === leafId;
                   };
-                  const hovered = () => hoveredId() === node.message.id;
 
                   return (
                     <button
                       type="button"
+                      aria-pressed={selected() ? "true" : "false"}
                       class={cn(
                         "bg-background absolute grid cursor-pointer place-items-center overflow-visible rounded-full border-2 transition-all hover:scale-105",
-                        onPath()
-                          ? "border-primary opacity-100"
-                          : "border-border opacity-60 hover:opacity-100",
-                        isActiveLeaf() && "ring-2 ring-primary/40",
+                        selected()
+                          ? "border-primary scale-105 opacity-100 ring-2 ring-primary/60"
+                          : onPath()
+                            ? "border-primary opacity-100"
+                            : "border-border opacity-60 hover:opacity-100",
+                        !selected() && isActiveLeaf() && "ring-2 ring-primary/40",
                       )}
                       style={`left:${node.x - NODE / 2}px;top:${node.y - NODE / 2}px;width:${NODE}px;height:${NODE}px`}
                       title={`${node.message.role === "user" ? "You" : props.botName}: ${node.message.content.slice(0, 140)}`}
-                      onMouseEnter={() => setHoveredId(node.message.id)}
-                      onMouseLeave={() =>
-                        setHoveredId((current) =>
-                          current === node.message.id ? null : current,
-                        )
-                      }
-                      onClick={() => props.onJump(node.message.id)}
+                      onClick={() => setSelectedId(node.message.id)}
                     >
                       <Show
                         when={
@@ -282,21 +288,44 @@ export function SessionTreeDialog(props: SessionTreeDialogProps) {
                           />
                         )}
                       </Show>
-                      <Show when={hovered()}>
-                        <span class="pointer-events-none absolute top-1/2 left-full ml-1.5 flex -translate-y-1/2 items-center gap-0.5 text-xs font-medium whitespace-nowrap text-emerald-500">
-                          Jump
-                          <ChevronRightIcon class="size-3.5" />
-                        </span>
-                      </Show>
                     </button>
                   );
                 }}
               </For>
+              </div>
             </div>
           </div>
-          <p class="text-muted-foreground text-xs">
-            Highlighted nodes are the branch you are reading. Click a node to
-            jump there and continue from it.
+          <Show when={selectedNode()}>
+            {(node) => (
+              <div class="border-border bg-muted/40 flex shrink-0 items-start justify-between gap-3 rounded-xl border p-3">
+                <div class="min-w-0 flex-1 space-y-1">
+                  <p class="text-xs font-medium">
+                    {node().message.role === "user" ? "You" : props.botName}
+                    <span class="text-muted-foreground ml-2 text-[11px] font-normal">
+                      Selected message
+                    </span>
+                  </p>
+                  <p
+                    class="text-muted-foreground line-clamp-3 text-xs whitespace-pre-wrap"
+                    title={node().message.content}
+                  >
+                    {node().message.content}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  class="shrink-0"
+                  onClick={() => props.onJump(node().message.id)}
+                >
+                  Jump
+                  <ChevronRightIcon class="size-4" />
+                </Button>
+              </div>
+            )}
+          </Show>
+          <p class="text-muted-foreground shrink-0 text-xs">
+            Highlighted nodes mark the branch you're reading.
           </p>
         </Show>
 

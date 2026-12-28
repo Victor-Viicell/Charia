@@ -1,108 +1,190 @@
 import { useSearchParams } from "@solidjs/router";
-import { For, createMemo } from "solid-js";
+import { Errored, For, Loading, Show, createMemo } from "solid-js";
 
-import { ArrowRightIcon, ChevronRightIcon, TrophyIcon } from "~/components/icons";
+import { DropdownSelect } from "~/components/dropdown-select";
+import {
+  ArrowRightIcon,
+  FilterIcon,
+  SlidersIcon,
+  TrophyIcon,
+} from "~/components/icons";
 import { PageHeader } from "~/components/page-header";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
+import { fetchLeaderboard, type LeaderboardEntry } from "~/lib/content";
 import { cn } from "~/lib/utils";
 
-const SEGMENTS = [
-  { id: "bots", label: "Bots", base: "/bots" },
-  { id: "creators", label: "Creators", base: "/users" },
-  { id: "lorebooks", label: "Lorebooks", base: "/lorebooks" },
-] as const;
+type SegmentId =
+  | "messages-per-session"
+  | "sessions-per-user"
+  | "messages-per-card"
+  | "cards"
+  | "followers"
+  | "favorites"
+  | "most-liked"
+  | "messages"
+  | "sessions";
 
-type Segment = (typeof SEGMENTS)[number]["id"];
-
-interface Entry {
-  id: string;
-  title: string;
-  byline: string;
-  score: string;
+interface SegmentOption {
+  id: SegmentId;
+  label: string;
+  column: string;
+  value: (entry: LeaderboardEntry) => number;
+  format: (value: number) => string;
 }
 
-const LEADERBOARD: Record<Segment, Entry[]> = {
-  bots: [
-    { id: "the-hollow-king", title: "The Hollow King", byline: "@grimoire", score: "21.6k chats" },
-    { id: "lyra-starweaver", title: "Lyra Starweaver", byline: "@novaquill", score: "18.2k chats" },
-    { id: "captain-vex", title: "Captain Vex", byline: "@orbitdrift", score: "12.7k chats" },
-    { id: "professor-fern", title: "Professor Fern", byline: "@greenhouse", score: "9.4k chats" },
-    { id: "mika-9", title: "Mika-9", byline: "@circuitbloom", score: "7.8k chats" },
-    { id: "sable-quill", title: "Sable Quill", byline: "@inkwell", score: "6.1k chats" },
-  ],
-  creators: [
-    { id: "grimoire", title: "Grimoire", byline: "Dark fantasy", score: "31 bots" },
-    { id: "novaquill", title: "Nova Quill", byline: "Worldbuilding", score: "24 bots" },
-    { id: "orbitdrift", title: "Orbit Drift", byline: "Sci-fi", score: "17 bots" },
-    { id: "circuitbloom", title: "Circuit Bloom", byline: "Androids", score: "14 bots" },
-    { id: "greenhouse", title: "Greenhouse", byline: "Cozy", score: "12 bots" },
-    { id: "inkwell", title: "Inkwell", byline: "Mystery", score: "9 bots" },
-  ],
-  lorebooks: [
-    { id: "aetheria-atlas", title: "Aetheria Atlas", byline: "@novaquill", score: "142 entries" },
-    { id: "courts-of-glass", title: "Courts of Glass", byline: "@verdant", score: "120 entries" },
-    { id: "neon-undercity", title: "Neon Undercity", byline: "@orbitdrift", score: "98 entries" },
-    { id: "the-long-winter", title: "The Long Winter", byline: "@grimoire", score: "76 entries" },
-    { id: "stellar-frontier", title: "Stellar Frontier", byline: "@circuitbloom", score: "64 entries" },
-    { id: "hollow-market", title: "Hollow Market", byline: "@inkwell", score: "53 entries" },
-  ],
-};
+function formatCount(value: number): string {
+  return value.toLocaleString();
+}
 
-function isSegment(value: string | undefined): value is Segment {
+function formatRatio(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "0";
+  const rounded = Math.round(value * 100) / 100;
+  return rounded.toLocaleString(undefined, { maximumFractionDigits: 2 });
+}
+
+const SEGMENTS: SegmentOption[] = [
+  {
+    id: "messages-per-session",
+    label: "Messages/Session",
+    column: "Messages per Session",
+    value: (entry) => entry.messagesPerSession,
+    format: formatRatio,
+  },
+  {
+    id: "sessions-per-user",
+    label: "Sessions/User",
+    column: "Sessions per User",
+    value: (entry) => entry.sessionsPerUser,
+    format: formatRatio,
+  },
+  {
+    id: "messages-per-card",
+    label: "Messages/Card",
+    column: "Messages per Card",
+    value: (entry) => entry.messagesPerCard,
+    format: formatRatio,
+  },
+  {
+    id: "cards",
+    label: "Number of Cards",
+    column: "Cards",
+    value: (entry) => entry.cards,
+    format: formatCount,
+  },
+  {
+    id: "followers",
+    label: "Number of Followers",
+    column: "Followers",
+    value: (entry) => entry.followers,
+    format: formatCount,
+  },
+  {
+    id: "favorites",
+    label: "Number of Favorites",
+    column: "Favorites",
+    value: (entry) => entry.favorites,
+    format: formatCount,
+  },
+  {
+    id: "most-liked",
+    label: "Most Liked Creator",
+    column: "Net Likes",
+    value: (entry) => entry.likes - entry.dislikes,
+    format: formatCount,
+  },
+  {
+    id: "messages",
+    label: "Number of Messages",
+    column: "Messages",
+    value: (entry) => entry.messages,
+    format: formatCount,
+  },
+  {
+    id: "sessions",
+    label: "Number of Sessions",
+    column: "Sessions",
+    value: (entry) => entry.sessions,
+    format: formatCount,
+  },
+];
+
+const SEGMENT_OPTIONS = SEGMENTS.map((option) => ({
+  id: option.id as string,
+  label: option.label,
+}));
+
+const LIMITS = [5, 10, 100] as const;
+type LeaderboardLimit = (typeof LIMITS)[number];
+
+const LIMIT_OPTIONS = LIMITS.map((value) => ({
+  id: String(value),
+  label: `Top ${value}`,
+}));
+
+function isSegment(value: string | undefined): value is SegmentId {
   return SEGMENTS.some((segment) => segment.id === value);
+}
+
+function isLimit(value: number): value is LeaderboardLimit {
+  return (LIMITS as readonly number[]).includes(value);
 }
 
 function firstParam(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
-export function LeaderboardPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
-
-  const segment = createMemo<Segment>(() => {
-    const value = firstParam(searchParams.segment);
-    return isSegment(value) ? value : "bots";
+function LeaderboardTable(props: {
+  entries: LeaderboardEntry[];
+  segment: SegmentOption;
+  limit: LeaderboardLimit;
+}) {
+  const rows = createMemo(() => {
+    const getValue = props.segment.value;
+    return props.entries
+      .filter(
+        (entry) =>
+          entry.cards > 0 ||
+          entry.followers > 0 ||
+          entry.favorites > 0 ||
+          entry.likes > 0 ||
+          entry.dislikes > 0 ||
+          entry.sessions > 0 ||
+          entry.messages > 0,
+      )
+      .map((entry) => ({ entry, value: getValue(entry) }))
+      .sort(
+        (a, b) =>
+          b.value - a.value ||
+          a.entry.username.localeCompare(b.entry.username),
+      )
+      .slice(0, props.limit);
   });
 
-  const current = createMemo(() => SEGMENTS.find((s) => s.id === segment())!);
-  const entries = createMemo(() => LEADERBOARD[segment()]);
-
   return (
-    <div>
-      <PageHeader
-        title="Leaderboard"
-        description="The most-read bots, creators, and lorebooks right now."
-      />
-
-      <div class="mb-6 flex w-fit max-w-full flex-wrap gap-1 overflow-x-auto rounded-lg bg-muted p-0.75">
-        <For each={SEGMENTS}>
-          {(option) => (
-            <Button
-              size="sm"
-              variant={segment() === option.id ? "secondary" : "ghost"}
-              class={cn(
-                segment() === option.id && "bg-background shadow-sm",
-              )}
-              onClick={() => setSearchParams({ segment: option.id })}
-            >
-              {option.label}
-            </Button>
-          )}
-        </For>
-      </div>
-
-      <Card>
-        <CardContent class="p-0">
+    <Card>
+      <CardContent class="p-0">
+        <div class="text-muted-foreground border-border grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-4 border-b px-4 py-2.5 text-xs font-medium">
+          <span>Rank</span>
+          <span>Username</span>
+          <span class="text-right">{props.segment.column}</span>
+        </div>
+        <Show
+          when={rows().length > 0}
+          fallback={
+            <p class="text-muted-foreground px-4 py-8 text-center text-sm">
+              No activity yet.
+            </p>
+          }
+        >
           <div class="divide-y">
-            <For each={entries()}>
-              {(entry, index) => {
+            <For each={rows()}>
+              {(row, index) => {
                 const rank = index() + 1;
                 return (
                   <a
-                    href={`${current().base}/${entry.id}`}
-                    class="hover:bg-muted/50 group flex items-center gap-4 px-4 py-3 transition-colors"
+                    href={`/users/${encodeURIComponent(row.entry.username)}`}
+                    class="hover:bg-muted/50 group grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-4 px-4 py-3 transition-colors"
                   >
                     <span
                       class={cn(
@@ -116,30 +198,118 @@ export function LeaderboardPage() {
                     >
                       {rank === 1 ? <TrophyIcon class="size-4" /> : rank}
                     </span>
-                    <div class="min-w-0 flex-1">
-                      <p class="truncate font-medium">{entry.title}</p>
+                    <div class="min-w-0">
+                      <p class="truncate font-medium">
+                        {row.entry.displayName}
+                      </p>
                       <p class="text-muted-foreground truncate text-xs">
-                        {entry.byline}
+                        @{row.entry.username}
                       </p>
                     </div>
-                    <Badge variant="outline" class="hidden sm:inline-flex">
-                      {entry.score}
-                    </Badge>
-                    <ChevronRightIcon class="text-muted-foreground size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                    <span class="text-right font-medium tabular-nums">
+                      {props.segment.format(row.value)}
+                    </span>
                   </a>
                 );
               }}
             </For>
           </div>
-        </CardContent>
-      </Card>
+        </Show>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function LeaderboardPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const segment = createMemo<SegmentId>(() => {
+    const value = firstParam(searchParams.segment);
+    return isSegment(value) ? value : SEGMENTS[0]!.id;
+  });
+
+  const limit = createMemo<LeaderboardLimit>(() => {
+    const parsed = Number(firstParam(searchParams.limit));
+    return isLimit(parsed) ? parsed : 10;
+  });
+
+  const current = createMemo(
+    () => SEGMENTS.find((option) => option.id === segment()) ?? SEGMENTS[0]!,
+  );
+  const entries = createMemo(() => fetchLeaderboard());
+
+  const updateParams = (patch: {
+    segment?: SegmentId;
+    limit?: LeaderboardLimit;
+  }) => {
+    setSearchParams({
+      segment: patch.segment ?? segment(),
+      limit: String(patch.limit ?? limit()),
+    });
+  };
+
+  return (
+    <div class="w-full">
+      <PageHeader
+        title="Leaderboard"
+        description="Top creators ranked by engagement and activity."
+      />
+
+      <div class="mb-6 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        <DropdownSelect
+          id="leaderboard-segment"
+          label="Rank by"
+          icon={<SlidersIcon class="text-muted-foreground size-4 shrink-0" />}
+          value={segment()}
+          options={SEGMENT_OPTIONS}
+          onChange={(id) => {
+            if (isSegment(id)) updateParams({ segment: id });
+          }}
+          class="w-full sm:w-80"
+        />
+        <DropdownSelect
+          id="leaderboard-limit"
+          label="Show"
+          icon={<FilterIcon class="text-muted-foreground size-4 shrink-0" />}
+          value={String(limit())}
+          options={LIMIT_OPTIONS}
+          onChange={(id) => {
+            const parsed = Number(id);
+            if (isLimit(parsed)) updateParams({ limit: parsed });
+          }}
+          class="w-full sm:w-52"
+        />
+      </div>
+
+      <Errored
+        fallback={(_error, reset) => (
+          <div class="flex flex-col items-start gap-2">
+            <p class="text-destructive text-sm">
+              Couldn't load the leaderboard.
+            </p>
+            <Button variant="outline" size="sm" onClick={() => reset()}>
+              Try again
+            </Button>
+          </div>
+        )}
+      >
+        <Loading
+          fallback={<p class="text-muted-foreground text-sm">Loading…</p>}
+        >
+          <LeaderboardTable
+            entries={entries() as unknown as LeaderboardEntry[]}
+            segment={current()}
+            limit={limit()}
+          />
+        </Loading>
+      </Errored>
 
       <div class="mt-4 text-center">
         <a
-          href={current().base}
+          href="/users"
           class="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm"
         >
-          Browse all {current().label.toLowerCase()}
+          Browse all creators
           <ArrowRightIcon class="size-3.5" />
         </a>
       </div>

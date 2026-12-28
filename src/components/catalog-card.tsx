@@ -27,6 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
 import { getInitials } from "~/components/layout/app-shell";
+import { StatTooltip } from "~/components/stat-tooltip";
 import { useAuth } from "~/lib/auth";
 import type { CatalogItem, CatalogKind } from "~/lib/catalog";
 import { copyText } from "~/lib/clipboard";
@@ -111,10 +112,10 @@ function VisibilityIcon(props: { visibility?: string }) {
         ? "Unlisted — only people with the link"
         : "Public — listed in the catalog";
   return (
-    <span
-      class="text-muted-foreground inline-flex size-4 shrink-0 items-center justify-center"
-      title={label()}
-      aria-label={label()}
+    <StatTooltip
+      label={label()}
+      ariaLabel={label()}
+      class="text-muted-foreground size-4 shrink-0 justify-center"
     >
       <Show
         when={kind() === "private"}
@@ -129,7 +130,7 @@ function VisibilityIcon(props: { visibility?: string }) {
       >
         <LockIcon class="size-3.5" />
       </Show>
-    </span>
+    </StatTooltip>
   );
 }
 
@@ -405,26 +406,20 @@ export function CatalogCard(props: CatalogCardProps) {
           </div>
           <span class="text-muted-foreground inline-flex shrink-0 items-center gap-2 text-xs tabular-nums">
             <Show when={props.kind === "bots"}>
-              <span
-                class="inline-flex items-center gap-1"
-                title="Sessions"
-              >
+              <StatTooltip label="Sessions" class="tabular-nums">
                 <MessageIcon class="size-3.5" />
                 {compactCount(stats().sessions ?? 0)}
-              </span>
-              <span
-                class="inline-flex items-center gap-1"
-                title="Messages received"
-              >
+              </StatTooltip>
+              <StatTooltip label="Messages received" class="tabular-nums">
                 <InboxIcon class="size-3.5" />
                 {compactCount(stats().messagesReceived ?? 0)}
-              </span>
+              </StatTooltip>
             </Show>
             <Show when={props.kind === "lorebooks"}>
-              <span class="inline-flex items-center gap-1" title="Entries">
+              <StatTooltip label="Entries" class="tabular-nums">
                 <BookIcon class="size-3.5" />
                 {compactCount(stats().entries ?? 0)}
-              </span>
+              </StatTooltip>
             </Show>
           </span>
         </div>
@@ -452,27 +447,18 @@ export function CatalogCard(props: CatalogCardProps) {
             </div>
 
             <div class="bg-muted/60 text-foreground flex items-center justify-around gap-2 px-2 py-1 text-xs font-medium">
-              <span
-                class="inline-flex items-center gap-1 tabular-nums"
-                title="Likes minus dislikes"
-              >
+              <StatTooltip label="Likes minus dislikes" class="tabular-nums">
                 <HeartIcon class="size-3.5" />
                 {formatScore(score())}
-              </span>
-              <span
-                class="inline-flex items-center gap-1 tabular-nums"
-                title="Favorites"
-              >
+              </StatTooltip>
+              <StatTooltip label="Favorites" class="tabular-nums">
                 <StarIcon class="size-3.5" />
                 {compactCount(stats().favorites ?? 0)}
-              </span>
-              <span
-                class="inline-flex items-center gap-1 tabular-nums"
-                title="Total tokens"
-              >
+              </StatTooltip>
+              <StatTooltip label="Total tokens" class="tabular-nums">
                 <LayersIcon class="size-3.5" />
                 {compactCount(stats().totalTokens ?? 0)}
-              </span>
+              </StatTooltip>
             </div>
           </div>
 

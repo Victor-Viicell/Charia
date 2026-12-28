@@ -1,4 +1,5 @@
 import type { BehaviorSettings } from "./behavior";
+import type { ThemeName } from "./theme";
 import type {
   BotTranslations,
   LorebookTranslations,
@@ -60,6 +61,7 @@ export interface BotRecord extends Omit<BotSummary, "createdAt"> {
   >;
   behavior: Record<string, string>;
   customInstruction: string;
+  postHistoryInstruction?: string;
   systemPrompt: string;
   createdAt: string | number;
   updatedAt: string | number;
@@ -222,6 +224,8 @@ export interface SessionSettings {
   personaId?: string | null;
   /** Language whose greetings and opening branch this session uses. */
   language?: string;
+  /** Catppuccin flavor override while this conversation is open. */
+  theme?: ThemeName | null;
 }
 
 export interface SessionPatch {
@@ -236,6 +240,7 @@ export interface SessionBotSnapshot {
   scenario: string;
   behavior?: Partial<BehaviorSettings>;
   customInstruction?: string;
+  postHistoryInstruction?: string;
   languages?: string[];
   greetings?: Record<
     string,
@@ -251,6 +256,7 @@ export interface BotDefinitionOverrides {
   scenario?: string;
   behavior?: Partial<BehaviorSettings>;
   customInstruction?: string;
+  postHistoryInstruction?: string;
 }
 
 export interface SessionDetail extends SessionSummary {
@@ -465,6 +471,31 @@ export async function fetchFavoriteIds(): Promise<
   return data.favorites;
 }
 
+export interface LeaderboardEntry {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+  cards: number;
+  followers: number;
+  favorites: number;
+  likes: number;
+  dislikes: number;
+  sessions: number;
+  uniqueUsers: number;
+  messages: number;
+  messagesPerSession: number;
+  sessionsPerUser: number;
+  messagesPerCard: number;
+}
+
+export async function fetchLeaderboard(): Promise<LeaderboardEntry[]> {
+  const data = await request<{ entries: LeaderboardEntry[] }>(
+    "/api/leaderboard",
+  );
+  return data.entries;
+}
+
 export async function fetchUsers(): Promise<PublicUser[]> {
   const data = await request<{ users: PublicUser[] }>("/api/users");
   return data.users;
@@ -634,6 +665,134 @@ export async function sendSessionMessage(
       ...(attachments && attachments.length > 0 ? { attachments } : {}),
     }),
   });
+}
+
+export interface SendMessageStreamMeta {
+  user: SessionMessage;
+  assistantId: string;
+  assistantCreatedAt: number;
+}
+
+export interface SendMessageStreamHandlers {
+  onMeta?: (meta: SendMessageStreamMeta) => void;
+  onDelta?: (text: string) => void;
+}
+
+/**
+ * Send a user message and stream the assistant reply via SSE. Resolves with
+ * the final session once the server has persisted the full/partial reply.
+ */
+export async function sendSessionMessageStream(
+  id: string,
+  content: string,
+  attachments: ChatAttachment[] | undefined,
+  options: { signal?: AbortSignal },
+  handlers: SendMessageStreamHandlers = {},
+): Promise<{ session: SessionDetail; generationError?: string }> {
+  const response = await fetch(
+    `${API_BASE}/api/sessions/${encodeURIComponent(id)}/messages?stream=1`,
+    {
+      method: "POST",
+      credentials: "include",
+      signal: options.signal,
+      headers: {
+        "content-type": "application/json",
+        accept: "text/event-stream",
+      },
+      body: JSON.stringify({
+        content,
+        ...(attachments && attachments.length > 0 ? { attachments } : {}),
+      }),
+    },
+  );
+
+  if (!response.ok) {
+    const data = (await response.json().catch(() => null)) as {
+      error?: unknown;
+    } | null;
+    const message =
+      (data && typeof data.error === "string" && data.error) ||
+      `Request failed (${response.status})`;
+    throw new ApiError(message, response.status);
+  }
+  if (!response.body) {
+    throw new Error("Streaming is not supported by this browser.");
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const outcome: {
+    value: { session: SessionDetail; generationError?: string } | null;
+  } = { value: null };
+
+  const consume = (block: string) => {
+    let event = "message";
+    const dataLines: string[] = [];
+    for (const line of block.split("\n")) {
+      if (line.startsWith("event:")) event = line.slice(6).trim();
+      else if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
+    }
+    if (dataLines.length === 0) return;
+    const payload = JSON.parse(dataLines.join("\n")) as Record<
+      string,
+      unknown
+    >;
+    if (event === "meta") {
+      const user = payload.user as SessionMessage | undefined;
+      const assistantId = payload.assistantId;
+      const assistantCreatedAt = payload.assistantCreatedAt;
+      if (
+        user &&
+        typeof assistantId === "string" &&
+        typeof assistantCreatedAt === "number"
+      ) {
+        handlers.onMeta?.({ user, assistantId, assistantCreatedAt });
+      }
+    } else if (event === "delta") {
+      if (typeof payload.text === "string") handlers.onDelta?.(payload.text);
+    } else if (event === "done") {
+      if (payload.session) {
+        outcome.value = {
+          session: payload.session as SessionDetail,
+          ...(typeof payload.generationError === "string"
+            ? { generationError: payload.generationError }
+            : {}),
+        };
+      }
+    } else if (event === "error") {
+      throw new Error(
+        typeof payload.error === "string"
+          ? payload.error
+          : "The reply stream failed.",
+      );
+    }
+  };
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      buffer = buffer.replace(/\r\n/g, "\n");
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary >= 0) {
+        const block = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        if (block.trim()) consume(block);
+        boundary = buffer.indexOf("\n\n");
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) consume(buffer);
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (!outcome.value) {
+    throw new Error("The reply stream ended unexpectedly.");
+  }
+  return outcome.value;
 }
 
 /** Ask the configured provider to write the next user message as the persona. */
