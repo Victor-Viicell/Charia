@@ -391,12 +391,150 @@ export async function translateFieldText(values: {
   from?: string;
   to: string;
   context?: string;
+  rich?: boolean;
 }): Promise<string> {
   const data = await request<{ text: string }>("/api/localize/translate", {
     method: "POST",
     body: JSON.stringify(values),
   });
   return data.text;
+}
+
+export interface GenerationStreamHandlers {
+  onDelta?: (text: string) => void;
+}
+
+/**
+ * Consume an SSE generation stream (`delta` chunks, then `done` with the final
+ * field value) and resolve with the completed text.
+ */
+async function streamGenerationText(
+  path: string,
+  body: unknown,
+  options: { signal?: AbortSignal },
+  handlers: GenerationStreamHandlers,
+  resultKey: "summary" | "text",
+): Promise<string> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    credentials: "include",
+    signal: options.signal,
+    headers: {
+      "content-type": "application/json",
+      accept: "text/event-stream",
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) {
+    const data = (await response.json().catch(() => null)) as {
+      error?: unknown;
+    } | null;
+    const message =
+      (data && typeof data.error === "string" && data.error) ||
+      `Request failed (${response.status})`;
+    throw new ApiError(message, response.status);
+  }
+  if (!response.body) {
+    throw new Error("Streaming is not supported by this browser.");
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let text = "";
+  let finalValue: string | null = null;
+  let streamError: string | null = null;
+
+  const consume = (block: string) => {
+    let event = "message";
+    const dataLines: string[] = [];
+    for (const line of block.split("\n")) {
+      if (line.startsWith("event:")) event = line.slice(6).trim();
+      else if (line.startsWith("data:"))
+        dataLines.push(line.slice(5).trimStart());
+    }
+    if (dataLines.length === 0) return;
+    const payload = JSON.parse(dataLines.join("\n")) as Record<
+      string,
+      unknown
+    >;
+    if (event === "delta") {
+      if (typeof payload.text === "string") {
+        text += payload.text;
+        handlers.onDelta?.(payload.text);
+      }
+    } else if (event === "done") {
+      if (typeof payload[resultKey] === "string") {
+        finalValue = payload[resultKey] as string;
+      }
+    } else if (event === "error") {
+      streamError =
+        typeof payload.error === "string"
+          ? payload.error
+          : "Generation failed. Try again.";
+    }
+  };
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      buffer = buffer.replace(/\r\n/g, "\n");
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary >= 0) {
+        const block = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        if (block.trim()) consume(block);
+        boundary = buffer.indexOf("\n\n");
+      }
+      if (streamError) break;
+    }
+    buffer += decoder.decode();
+    if (buffer.trim() && !streamError) consume(buffer);
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (streamError) throw new Error(streamError);
+  return finalValue ?? text;
+}
+
+/** Stream an AI-written long-term memory summary for the active branch. */
+export async function generateSessionSummaryStream(
+  id: string,
+  options: { signal?: AbortSignal } = {},
+  handlers: GenerationStreamHandlers = {},
+): Promise<string> {
+  return streamGenerationText(
+    `/api/sessions/${encodeURIComponent(id)}/memory/generate?stream=1`,
+    {},
+    options,
+    handlers,
+    "summary",
+  );
+}
+
+/** Stream an AI translation for one field, preserving rich markup. */
+export async function translateFieldTextStream(
+  values: {
+    text: string;
+    from?: string;
+    to: string;
+    context?: string;
+    rich?: boolean;
+  },
+  options: { signal?: AbortSignal } = {},
+  handlers: GenerationStreamHandlers = {},
+): Promise<string> {
+  return streamGenerationText(
+    "/api/localize/translate?stream=1",
+    values,
+    options,
+    handlers,
+    "text",
+  );
 }
 
 /** The signed-in user's saved personas, oldest first. */
@@ -796,12 +934,33 @@ export async function sendSessionMessageStream(
 }
 
 /** Ask the configured provider to write the next user message as the persona. */
-export async function impersonateSession(id: string): Promise<string> {
+export async function impersonateSession(
+  id: string,
+  guide?: string,
+): Promise<string> {
   const data = await request<{ text: string }>(
     `/api/sessions/${encodeURIComponent(id)}/impersonate`,
-    { method: "POST" },
+    {
+      method: "POST",
+      body: JSON.stringify(guide?.trim() ? { guide } : {}),
+    },
   );
   return data.text;
+}
+
+/** Stream the next user message as the persona into the composer. */
+export async function impersonateSessionStream(
+  id: string,
+  options: { signal?: AbortSignal; guide?: string } = {},
+  handlers: GenerationStreamHandlers = {},
+): Promise<string> {
+  return streamGenerationText(
+    `/api/sessions/${encodeURIComponent(id)}/impersonate?stream=1`,
+    options.guide?.trim() ? { guide: options.guide } : {},
+    options,
+    handlers,
+    "text",
+  );
 }
 
 /** Rewrite a message's text, keeping its place in the tree. */

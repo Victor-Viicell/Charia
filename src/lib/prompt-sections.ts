@@ -3,6 +3,7 @@ import {
   behaviorSnippets,
   type BehaviorSettings,
 } from "./behavior";
+import { richTextForPrompt } from "./plain-text";
 
 export type PromptRole = "system" | "user" | "assistant";
 
@@ -135,22 +136,22 @@ export function buildPromptSections(
     input.userName?.trim() || input.persona?.name?.trim() || "User";
   const contents: Record<PromptSectionId, string> = {
     main: mainPromptText(input.speaker, userName),
-    worldInfoBefore: input.worldInfo?.trim() ?? "",
-    personaDescription: input.persona?.description?.trim() ?? "",
-    charDescription: input.description?.trim() ?? "",
+    worldInfoBefore: richTextForPrompt(input.worldInfo ?? ""),
+    personaDescription: richTextForPrompt(input.persona?.description ?? ""),
+    charDescription: richTextForPrompt(input.description ?? ""),
     charPersonality: [
       behaviorPromptText(input.behavior),
-      input.customInstruction?.trim() ?? "",
+      richTextForPrompt(input.customInstruction ?? ""),
     ]
       .filter(Boolean)
       .join("\n\n"),
-    scenario: input.scenario?.trim() ?? "",
-    summary: input.memorySummary?.trim()
-      ? `Summary of this chat so far:\n${input.memorySummary.trim()}`
+    scenario: richTextForPrompt(input.scenario ?? ""),
+    summary: richTextForPrompt(input.memorySummary ?? "")
+      ? `Summary of this chat so far:\n${richTextForPrompt(input.memorySummary ?? "")}`
       : "",
     chatHistory: "",
     postHistory: [
-      input.postHistoryInstruction?.trim() ?? "",
+      richTextForPrompt(input.postHistoryInstruction ?? ""),
       input.language?.trim()
         ? `Write the character's replies in ${input.language.trim()}.`
         : "",

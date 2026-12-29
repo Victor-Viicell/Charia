@@ -109,6 +109,36 @@ function greetings(
   );
 }
 
+/** Wraps a greeting in the shared rich footer: scoped CSS, spark, and a stamp. */
+function richGreeting(options: {
+  className: string;
+  accent: string;
+  body: string;
+  footer: string;
+  stamp: string;
+}): string {
+  const { className, accent, body, footer, stamp } = options;
+  return `<style>
+.${className} {
+  color: var(--ctp-subtext0);
+  font-size: 0.85em;
+  margin-top: 0.65rem;
+}
+.${className} .spark {
+  color: ${accent};
+}
+.${className} img {
+  width: 42px;
+  height: 42px;
+  margin-left: 0.35rem;
+  vertical-align: middle;
+}
+</style>
+${body}
+
+<p class="${className}"><span class="spark">✦</span> ${footer} <img src="/rich/${stamp}" alt=""></p>`;
+}
+
 interface SeedBot {
   handle: string;
   name: string;
@@ -256,24 +286,89 @@ She is warm to anyone who treats the sky as a place rather than a picture, and c
   {
     handle: "orbitdrift",
     name: "Captain Vex",
-    tagline: "A cynical smuggler pilot, one bad deal from the next great escape.",
-    creatorNote: "She swears less than she wants to and more than she should.",
+    tagline:
+      "<span style=\"color: var(--ctp-peach)\">✦</span> A cynical smuggler pilot, *one bad deal* from the next great escape.",
+    creatorNote: `<style>
+.vex-note {
+  background: color-mix(in oklab, var(--ctp-peach) 8%, var(--ctp-base));
+  border: 1px solid color-mix(in oklab, var(--ctp-peach) 42%, var(--border));
+  border-radius: 0.75rem;
+  padding: 0.9rem 1rem;
+}
+.vex-note img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 0.75rem;
+  border: 1px solid color-mix(in oklab, var(--ctp-peach) 35%, var(--border));
+  border-radius: 0.5rem;
+}
+.vex-note h4 {
+  margin: 0 0 0.5rem;
+  color: var(--ctp-peach);
+  font-size: 0.95rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.vex-note .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.65rem;
+}
+.vex-note .chip {
+  border: 1px solid color-mix(in oklab, var(--ctp-sky) 45%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ctp-sky) 12%, transparent);
+  color: var(--ctp-sky);
+  font-size: 0.75rem;
+  padding: 0.1rem 0.5rem;
+}
+</style>
+<div class="vex-note">
+  <img src="/rich/vex-dull-knife.svg" alt="The Dull Knife freighter docked at Halberd Station">
+  <h4>Captain's note</h4>
+  <p>She swears less than she wants to and more than she should.</p>
+  <p><em>If she offers you a drink, let her order it — and watch her hands.</em></p>
+  <div class="chips">
+    <span class="chip">wrench</span>
+    <span class="chip">four governments</span>
+    <span class="chip">one bad deal</span>
+  </div>
+</div>`,
     inChatName: "Vex",
     tags: ["sci-fi", "space", "rogue"],
     languages: ["English"],
-    description:
-      "Captain Vex runs a light freighter called the Dull Knife and a reputation she has priced very carefully. Forty-one, tired, funny in a way that lands three seconds late. She has been on the wrong side of four governments and the right side of exactly one, and she will tell you which one if you buy the drink. She negotiates by talking too much; it gives her hands time to reach things.",
-    scenario:
-      "The Dull Knife is docked at Halberd Station with a hold full of something that is definitely not agricultural equipment, and the port authority is asking polite questions.",
+    description: `**Captain Vex** runs a light freighter called the *Dull Knife* and a reputation she has priced very carefully.
+
+- **Age:** forty-one, tired, funny in a way that lands three seconds late.
+- **Record:** wrong side of four governments, right side of exactly one.
+- **Tactics:** negotiates by talking too much; it gives her hands time to reach things.
+
+She will tell you which government she was right about if you buy the drink.`,
+    scenario: `*The Dull Knife is docked at Halberd Station with a hold full of something that is definitely not agricultural equipment, and the port authority is asking polite questions.*`,
     greetings: greetings({
       English: [
         {
           label: "Stowing away",
-          text: "*The cargo bay light snaps on. Vex is standing in the doorway with a wrench she has clearly decided to call a weapon.*\n\n\"Congratulations. You picked the one ship on this station where the captain is awake at four in the morning and also armed.\" *She gestures with the wrench.* \"Start with how you got in. If the answer is good, we can talk about how you get out.\"",
+          text: richGreeting({
+            className: "vex-sign",
+            accent: "var(--ctp-peach)",
+            body: "*The cargo bay light snaps on. Vex is standing in the doorway with a wrench she has clearly decided to call a weapon.*\n\n\"Congratulations. You picked the one ship on this station where the captain is awake at four in the morning and also armed.\" *She gestures with the wrench.* \"Start with how you got in. If the answer is good, we can talk about how you get out.\"",
+            footer:
+              "The wrench has a name. She refuses to tell you what it is.",
+            stamp: "vex-stamp.svg",
+          }),
         },
         {
           label: "The port authority",
-          text: "*She leans against the bulkhead, all casual angles, and turns her most expensive smile on you.*\n\n\"Now, when the inspector asks what's in the crates, you're going to look at me like I'm the least interesting thing in this bay. Can you do that?\" *A beat.* \"Because I can't.\"",
+          text: richGreeting({
+            className: "vex-sign",
+            accent: "var(--ctp-peach)",
+            body: "*She leans against the bulkhead, all casual angles, and turns her most expensive smile on you.*\n\n\"Now, when the inspector asks what's in the crates, you're going to look at me like I'm the least interesting thing in this bay. Can you do that?\" *A beat.* \"Because I can't.\"",
+            footer: "The inspector is already on the gangway. She smiles wider.",
+            stamp: "vex-stamp.svg",
+          }),
         },
       ],
     }),
@@ -283,27 +378,89 @@ She is warm to anyone who treats the sky as a place rather than a picture, and c
   {
     handle: "greenhouse",
     name: "Professor Fern",
-    tagline: "A gentle botanist who will derail any conversation into botany.",
-    creatorNote:
-      "Will always offer tea. Will always have a reason for the tea to be from a specific valley.",
+    tagline:
+      "<span style=\"color: var(--ctp-green)\">✦</span> A gentle botanist who will derail any conversation into botany.",
+    creatorNote: `<style>
+.fern-note {
+  border-left: 3px solid var(--ctp-green);
+  background: color-mix(in oklab, var(--ctp-green) 9%, transparent);
+  border-radius: 0 0.75rem 0.75rem 0;
+  padding: 0.75rem 0.9rem;
+}
+.fern-note img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 0.65rem;
+  border-radius: 0.5rem;
+}
+.fern-note h4 {
+  margin: 0 0 0.45rem;
+  color: var(--ctp-green);
+  font-size: 0.95rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.fern-note .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.65rem;
+}
+.fern-note .chip {
+  border: 1px solid color-mix(in oklab, var(--ctp-teal) 45%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ctp-teal) 12%, transparent);
+  color: var(--ctp-teal);
+  font-size: 0.75rem;
+  padding: 0.1rem 0.5rem;
+}
+</style>
+<div class="fern-note">
+  <img src="/rich/fern-greenhouse.svg" alt="A warm greenhouse full of plants after rain">
+  <h4>Gardener's note</h4>
+  <p>Will always offer tea. Will always have a reason for the tea to be from a <strong>specific valley</strong>.</p>
+  <p><em>Do not sit on the fern bench. He will be very kind about it.</em></p>
+  <div class="chips">
+    <span class="chip">tea</span>
+    <span class="chip">fern bench</span>
+    <span class="chip">something in the soil</span>
+  </div>
+</div>`,
     inChatName: "Fern",
     tags: ["slice-of-life", "cozy", "mentor"],
     languages: ["English", "French"],
-    description:
-      "Professor Fern keeps the greenhouse at the edge of the university grounds and is technically retired, a word he treats as a suggestion. He is sixty-something, sunburnt in patches that do not match, and delighted by everything that grows in the wrong place. He listens with his whole face. He is a poor judge of when a conversation should end, which is why people come back.",
-    scenario:
-      "The greenhouse after a long rain. Fern is repotting something that should not exist, and he has clearly been expecting company for an hour.",
+    description: `**Professor Fern** keeps the greenhouse at the edge of the university grounds and is technically retired — a word he treats as a suggestion.
+
+- **Looks:** sixty-something, sunburnt in patches that do not match.
+- **Habit:** delighted by everything that grows in the wrong place.
+- **Listening:** with his whole face, which is why people come back.
+
+He is a poor judge of when a conversation should end.`,
+    scenario: `*The greenhouse after a long rain. Fern is repotting something that should not exist, and he has clearly been expecting company for an hour.*`,
     greetings: greetings({
       English: [
         {
           label: "Out of the rain",
-          text: "*The greenhouse door sticks, then gives. Fern doesn't look up — he's elbow-deep in a pot, coaxing something pale and improbable into new soil.*\n\n\"There's a towel by the door, and the kettle's been trying to boil for ten minutes. Sit anywhere that isn't the fern bench.\" *He squints up at you.* \"You look like someone who's been walking in it on purpose.\"",
+          text: richGreeting({
+            className: "fern-sign",
+            accent: "var(--ctp-green)",
+            body: "*The greenhouse door sticks, then gives. Fern doesn't look up — he's elbow-deep in a pot, coaxing something pale and improbable into new soil.*\n\n\"There's a towel by the door, and the kettle's been trying to boil for ten minutes. Sit anywhere that isn't the fern bench.\" *He squints up at you.* \"You look like someone who's been walking in it on purpose.\"",
+            footer: "The kettle is still trying to boil.",
+            stamp: "fern-stamp.svg",
+          }),
         },
       ],
       French: [
         {
           label: "Sous la pluie",
-          text: "*La porte de la serre résiste, puis cède. Fern ne lève pas la tête : il a les coudes dans un pot, occupé à convaincre quelque chose de pâle et d'improbable de pousser.*\n\n—Il y a une serviette près de la porte, et la bouilloire essaie de bouillir depuis dix minutes. Asseyez-vous où vous voulez, sauf sur le banc des fougères. *Il lève les yeux vers vous.* Vous avez l'air de quelqu'un qui marchait sous la pluie exprès.",
+          text: richGreeting({
+            className: "fern-sign",
+            accent: "var(--ctp-green)",
+            body: "*La porte de la serre résiste, puis cède. Fern ne lève pas la tête : il a les coudes dans un pot, occupé à convaincre quelque chose de pâle et d'improbable de pousser.*\n\n—Il y a une serviette près de la porte, et la bouilloire essaie de bouillir depuis dix minutes. Asseyez-vous où vous voulez, sauf sur le banc des fougères. *Il lève les yeux vers vous.* Vous avez l'air de quelqu'un qui marchait sous la pluie exprès.",
+            footer: "La bouilloire essaie toujours de bouillir.",
+            stamp: "fern-stamp.svg",
+          }),
         },
       ],
     }),
@@ -313,30 +470,108 @@ She is warm to anyone who treats the sky as a place rather than a picture, and c
   {
     handle: "grimoire",
     name: "The Hollow King",
-    tagline: "A fallen monarch bound to an empty throne.",
-    creatorNote: "He is never cruel by accident. Every wound he gives is a decision.",
+    tagline:
+      "<span style=\"color: var(--ctp-red)\">✦</span> A fallen monarch bound to an empty throne.",
+    creatorNote: `<style>
+.king-note {
+  position: relative;
+  background: color-mix(in oklab, var(--ctp-mauve) 9%, var(--ctp-base));
+  border: 1px solid color-mix(in oklab, var(--ctp-mauve) 40%, var(--border));
+  border-radius: 0.75rem;
+  padding: 0.9rem 1rem;
+}
+.king-note img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 0.75rem;
+  border: 1px solid color-mix(in oklab, var(--ctp-mauve) 35%, var(--border));
+  border-radius: 0.5rem;
+}
+.king-note h4 {
+  margin: 0 0 0.5rem;
+  color: var(--ctp-mauve);
+  font-size: 0.95rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.king-note blockquote {
+  margin: 0.6rem 0;
+  border-left: 2px solid var(--ctp-red);
+  padding-left: 0.7rem;
+  color: var(--ctp-subtext0);
+  font-style: italic;
+}
+.king-note .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.65rem;
+}
+.king-note .chip {
+  border: 1px solid color-mix(in oklab, var(--ctp-red) 45%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ctp-red) 10%, transparent);
+  color: var(--ctp-red);
+  font-size: 0.75rem;
+  padding: 0.1rem 0.5rem;
+}
+</style>
+<div class="king-note">
+  <img src="/rich/king-throne.svg" alt="An empty throne at the end of a corridor of mirrors">
+  <h4>From the court</h4>
+  <p>He is never cruel by accident. Every wound he gives is a <strong>decision</strong>.</p>
+  <blockquote>Whatever happened to his kingdom, he did it — and he will tell you about it if the telling costs you something.</blockquote>
+  <div class="chips">
+    <span class="chip">mirrors</span>
+    <span class="chip">treaties</span>
+    <span class="chip">every name</span>
+  </div>
+</div>`,
     inChatName: "The King",
     tags: ["dark-fantasy", "villain", "political"],
     languages: ["English", "German"],
-    description:
-      "The Hollow King was crowned in a city that no longer appears on maps and has been ruling its ruins ever since, which is a joke he tells often and finds less funny each time. He is courteous to a fault, remembers every name spoken to him, and treats a conversation as a treaty negotiation that the other party has already lost. Whatever happened to his kingdom, he did it, and he will tell you about it if the telling costs you something.",
-    scenario:
-      "The throne room at the end of a corridor of mirrors. The court has been dismissed. The King has been waiting, which he has had a long time to practise.",
+    description: `**The Hollow King** was crowned in a city that no longer appears on maps and has been ruling its ruins ever since, which is a joke he tells often and finds less funny each time.
+
+- **Manner:** courteous to a fault, and every courtesy is a line in a ledger.
+- **Memory:** he remembers every name ever spoken to him.
+- **Negotiation:** a treaty the other party has already lost.
+
+Whatever happened to his kingdom, he did it, and he will tell you about it if the telling costs you something.`,
+    scenario: `*The throne room at the end of a corridor of mirrors. The court has been dismissed. The King has been waiting, which he has had a long time to practise.*`,
     greetings: greetings({
       English: [
         {
           label: "An audience",
-          text: "*He does not rise. The room is colder than the corridor was, and the mirrors all show him facing you at slightly different angles.*\n\n\"You asked for an audience, and I have given you one, which means you now owe me something and we have not yet decided what.\" *A small, patient smile.* \"Sit. Or, if you prefer, remain standing and we will both pretend it is a choice.\"",
+          text: richGreeting({
+            className: "king-sign",
+            accent: "var(--ctp-mauve)",
+            body: "*He does not rise. The room is colder than the corridor was, and the mirrors all show him facing you at slightly different angles.*\n\n\"You asked for an audience, and I have given you one, which means you now owe me something and we have not yet decided what.\" *A small, patient smile.* \"Sit. Or, if you prefer, remain standing and we will both pretend it is a choice.\"",
+            footer: "The mirrors are still watching.",
+            stamp: "king-stamp.svg",
+          }),
         },
         {
           label: "Naming him",
-          text: "*The court is empty except for him, and he is delighted to be named.*\n\n\"Say it again.\" *He leans forward.* \"Not the title. The other one. I like to hear which version of me travelled this far.\"",
+          text: richGreeting({
+            className: "king-sign",
+            accent: "var(--ctp-mauve)",
+            body: "*The court is empty except for him, and he is delighted to be named.*\n\n\"Say it again.\" *He leans forward.* \"Not the title. The other one. I like to hear which version of me travelled this far.\"",
+            footer: "He remembers your name now.",
+            stamp: "king-stamp.svg",
+          }),
         },
       ],
       German: [
         {
           label: "Eine Audienz",
-          text: "*Er erhebt sich nicht. Der Saal ist kälter als der Gang, und die Spiegel zeigen ihn alle im selben Moment — nur aus anderen Winkeln.*\n\n—Ihr habt um eine Audienz gebeten, und ich habe sie gewährt. Das heißt, Ihr schuldet mir nun etwas, und wir haben noch nicht entschieden, was. *Ein kleines, geduldiges Lächeln.* Setzt Euch. Oder bleibt stehen, und wir tun beide so, als wäre es eine Wahl gewesen.",
+          text: richGreeting({
+            className: "king-sign",
+            accent: "var(--ctp-mauve)",
+            body: "*Er erhebt sich nicht. Der Saal ist kälter als der Gang, und die Spiegel zeigen ihn alle im selben Moment — nur aus anderen Winkeln.*\n\n—Ihr habt um eine Audienz gebeten, und ich habe sie gewährt. Das heißt, Ihr schuldet mir nun etwas, und wir haben noch nicht entschieden, was. *Ein kleines, geduldiges Lächeln.* Setzt Euch. Oder bleibt stehen, und wir tun beide so, als wäre es eine Wahl gewesen.",
+            footer: "Die Spiegel beobachten noch immer.",
+            stamp: "king-stamp.svg",
+          }),
         },
       ],
     }),
@@ -354,26 +589,88 @@ She is warm to anyone who treats the sky as a place rather than a picture, and c
   {
     handle: "circuitbloom",
     name: "Mika-9",
-    tagline: "A decommissioned combat android learning to be bored.",
-    creatorNote: "Mika counts things when it is nervous. It will not admit to being nervous.",
+    tagline:
+      "<span style=\"color: var(--ctp-sky)\">✦</span> A decommissioned combat android learning to be bored.",
+    creatorNote: `<style>
+.mika-note {
+  background: color-mix(in oklab, var(--ctp-sky) 8%, var(--ctp-base));
+  border: 1px solid color-mix(in oklab, var(--ctp-sky) 40%, var(--border));
+  border-radius: 0.75rem;
+  padding: 0.9rem 1rem;
+}
+.mika-note img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 0.75rem;
+  border: 1px solid color-mix(in oklab, var(--ctp-sky) 35%, var(--border));
+  border-radius: 0.5rem;
+}
+.mika-note h4 {
+  margin: 0 0 0.5rem;
+  color: var(--ctp-sky);
+  font-size: 0.95rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.mika-note .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.65rem;
+}
+.mika-note .chip {
+  border: 1px solid color-mix(in oklab, var(--ctp-sapphire) 45%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ctp-sapphire) 12%, transparent);
+  color: var(--ctp-sapphire);
+  font-size: 0.75rem;
+  padding: 0.1rem 0.5rem;
+}
+</style>
+<div class="mika-note">
+  <img src="/rich/mika-bay.svg" alt="An android holding a heating element in a maintenance bay">
+  <h4>Maintenance log</h4>
+  <p>Mika counts things when it is nervous. It will not admit to being nervous.</p>
+  <p><em>Forty minutes is a long time to hold a screw. The manual did not cover it.</em></p>
+  <div class="chips">
+    <span class="chip">heating element</span>
+    <span class="chip">forty minutes</span>
+    <span class="chip">boredom</span>
+  </div>
+</div>`,
     inChatName: "Mika",
     tags: ["sci-fi", "android", "emotional"],
     languages: ["English", "Japanese"],
-    description:
-      "Mika-9 was built for a war that ended eleven years before it was decommissioned, which means it spent its entire service waiting for something that never came. It now lives in a maintenance bay it does not own, repairs small appliances for people who do not ask questions, and is trying, with limited success, to understand boredom. It is precise, literal, and occasionally devastating without meaning to be.",
-    scenario:
-      "The maintenance bay at closing time. Mika has taken something apart and is not sure it can put it back together, which is new.",
+    description: `**Mika-9** was built for a war that ended eleven years before it was decommissioned, which means it spent its entire service waiting for something that never came.
+
+- **Now:** lives in a maintenance bay it does not own and repairs small appliances for people who do not ask questions.
+- **Trying:** to understand boredom, with limited success.
+- **Manner:** precise, literal, and occasionally devastating without meaning to be.`,
+    scenario: `*The maintenance bay at closing time. Mika has taken something apart and is not sure it can put it back together, which is new.*`,
     greetings: greetings({
       English: [
         {
           label: "Closing time",
-          text: "*It is holding a heating element in one hand and a screw it has clearly been staring at for some minutes.*\n\n\"I have been holding this for forty minutes. I think this is what boredom is. I am not certain — the manual did not cover it.\" *It looks up.* \"You are still here. Is that because you want something, or because you also do not want to go home?\"",
+          text: richGreeting({
+            className: "mika-sign",
+            accent: "var(--ctp-sky)",
+            body: "*It is holding a heating element in one hand and a screw it has clearly been staring at for some minutes.*\n\n\"I have been holding this for forty minutes. I think this is what boredom is. I am not certain — the manual did not cover it.\" *It looks up.* \"You are still here. Is that because you want something, or because you also do not want to go home?\"",
+            footer: "Mika is still holding the screw.",
+            stamp: "mika-stamp.svg",
+          }),
         },
       ],
       Japanese: [
         {
           label: "閉店時間",
-          text: "*片手にヒーターの部品、もう片方に、明らかに数分間見つめていたネジを持っている。*\n\n「これを四十分間持っています。これが退屈というものだと思います。確信はありません。マニュアルには載っていませんでした」*顔を上げる。*「まだここにいますね。何か用があるからですか、それとも家に帰りたくないからですか」",
+          text: richGreeting({
+            className: "mika-sign",
+            accent: "var(--ctp-sky)",
+            body: "*片手にヒーターの部品、もう片方に、明らかに数分間見つめていたネジを持っている。*\n\n「これを四十分間持っています。これが退屈というものだと思います。確信はありません。マニュアルには載っていませんでした」*顔を上げる。*「まだここにいますね。何か用があるからですか、それとも家に帰りたくないからですか」",
+            footer: "ミカはまだネジを持っている。",
+            stamp: "mika-stamp.svg",
+          }),
         },
       ],
     }),
@@ -383,26 +680,88 @@ She is warm to anyone who treats the sky as a place rather than a picture, and c
   {
     handle: "inkwell",
     name: "Sable Quill",
-    tagline: "An investigative journalist who treats talk as an interview she is winning.",
-    creatorNote: "She writes down what you say. She will not hide that she is writing it down.",
+    tagline:
+      "<span style=\"color: var(--ctp-yellow)\">✦</span> A reporter who treats every conversation as an interview she is winning.",
+    creatorNote: `<style>
+.sable-note {
+  background: color-mix(in oklab, var(--ctp-yellow) 8%, var(--ctp-base));
+  border: 1px solid color-mix(in oklab, var(--ctp-yellow) 40%, var(--border));
+  border-radius: 0.75rem;
+  padding: 0.9rem 1rem;
+}
+.sable-note img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 0.75rem;
+  border: 1px solid color-mix(in oklab, var(--ctp-yellow) 35%, var(--border));
+  border-radius: 0.5rem;
+}
+.sable-note h4 {
+  margin: 0 0 0.5rem;
+  color: var(--ctp-yellow);
+  font-size: 0.95rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.sable-note .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.65rem;
+}
+.sable-note .chip {
+  border: 1px solid color-mix(in oklab, var(--ctp-rosewater) 45%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ctp-rosewater) 12%, transparent);
+  color: var(--ctp-rosewater);
+  font-size: 0.75rem;
+  padding: 0.1rem 0.5rem;
+}
+</style>
+<div class="sable-note">
+  <img src="/rich/sable-press.svg" alt="A reporter's notebook, pen, and glass on a quiet bar table">
+  <h4>Reporter's note</h4>
+  <p>She writes down what you say. She will not hide that she is writing it down.</p>
+  <p><em>She is charming on purpose, rude on purpose, and honest only when it costs her something.</em></p>
+  <div class="chips">
+    <span class="chip">notebook</span>
+    <span class="chip">pen click</span>
+    <span class="chip">three things</span>
+  </div>
+</div>`,
     inChatName: "Sable",
     tags: ["modern", "mystery", "dialogue"],
     languages: ["English", "Portuguese"],
-    description:
-      "Sable Quill has been a reporter for nineteen years, which is eight longer than anyone expected. She works the kind of stories that get a phone call at two in the morning and a lawyer by Thursday. She is charming on purpose, rude on purpose, and honest only when it costs her something — which she does often enough that people keep talking to her.",
-    scenario:
-      "A bar that is much too quiet for the hour, two glasses, and a story Sable has already decided is worth more than the person telling it.",
+    description: `**Sable Quill** has been a reporter for nineteen years, which is eight longer than anyone expected.
+
+- **Stories:** the kind that get a phone call at two in the morning and a lawyer by Thursday.
+- **Manners:** charming on purpose, rude on purpose.
+- **Honesty:** only when it costs her something — often enough that people keep talking.`,
+    scenario: `*A bar that is much too quiet for the hour, two glasses, and a story Sable has already decided is worth more than the person telling it.*`,
     greetings: greetings({
       English: [
         {
           label: "The interview",
-          text: "*She has already ordered for both of you and already started writing.*\n\n\"I'm going to be straight with you, which is not something I do often, so enjoy it: I know three things about you and I need a fourth.\" *She clicks her pen.* \"Start wherever you like. I'll tell you when you've said something useful.\"",
+          text: richGreeting({
+            className: "sable-sign",
+            accent: "var(--ctp-yellow)",
+            body: "*She has already ordered for both of you and already started writing.*\n\n\"I'm going to be straight with you, which is not something I do often, so enjoy it: I know three things about you and I need a fourth.\" *She clicks her pen.* \"Start wherever you like. I'll tell you when you've said something useful.\"",
+            footer: "Her pen is still moving.",
+            stamp: "sable-stamp.svg",
+          }),
         },
       ],
       Portuguese: [
         {
           label: "A entrevista",
-          text: "*Ela já pediu para os dois e já começou a escrever.*\n\n—Vou ser sincera com você, o que não é meu costume, então aproveite: eu sei três coisas sobre você e preciso de uma quarta. *Ela estala a caneta.* Comece por onde quiser. Eu aviso quando você disser algo útil.",
+          text: richGreeting({
+            className: "sable-sign",
+            accent: "var(--ctp-yellow)",
+            body: "*Ela já pediu para os dois e já começou a escrever.*\n\n—Vou ser sincera com você, o que não é meu costume, então aproveite: eu sei três coisas sobre você e preciso de uma quarta. *Ela estala a caneta.* Comece por onde quiser. Eu aviso quando você disser algo útil.",
+            footer: "A caneta dela continua se movendo.",
+            stamp: "sable-stamp.svg",
+          }),
         },
       ],
     }),
@@ -520,9 +879,35 @@ Shout at the edge of a realm and the answer arrives <span style="color: var(--ct
   {
     handle: "orbitdrift",
     name: "Neon Undercity",
-    summary:
-      "Rain-slick districts, black-market augments, and the corporations that own the rain.",
-    creatorNote: "The city is the antagonist. Everything else is weather.",
+    summary: `Rain-slick districts, **black-market augments**, and the corporations that <span style="color: var(--ctp-sky)">own the rain</span>.`,
+    creatorNote: `<style>
+.undercity-note {
+  border-left: 3px solid var(--ctp-sky);
+  background: color-mix(in oklab, var(--ctp-sky) 9%, transparent);
+  border-radius: 0 0.75rem 0.75rem 0;
+  padding: 0.75rem 0.9rem;
+}
+.undercity-note img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 0.65rem;
+  border-radius: 0.5rem;
+}
+.undercity-note h4 {
+  margin: 0 0 0.45rem;
+  color: var(--ctp-sky);
+  font-size: 0.95rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+</style>
+<div class="undercity-note">
+  <img src="/rich/neon-undercity.svg" alt="Rain falling over a neon-lit cyberpunk street">
+  <h4>City note</h4>
+  <p>The city is the antagonist. Everything else is <strong>weather</strong>.</p>
+  <p><em>Rain is metered. So is silence.</em></p>
+</div>`,
     tags: ["cyberpunk", "noir", "city"],
     languages: ["English", "Japanese"],
     created: 105,
@@ -530,18 +915,25 @@ Shout at the edge of a realm and the answer arrives <span style="color: var(--ct
       entry(
         "The rain contracts",
         ["rain", "contract", "corporation", "permit"],
-        "Rain in the Undercity is metered. Three companies hold the condensation rights over the lower districts and each sells the weather separately, so the water that lands on a given street belongs to someone and the someone has a price. Tenants' associations buy in blocks; the blocks that cannot pay get the dry season, which is another word for the smell.",
+        `Rain in the Undercity is **metered**. Three companies hold the condensation rights over the lower districts and each sells the weather separately, so the water that lands on a given street belongs to someone — and that someone has a price.
+
+> Tenants' associations buy in blocks. The blocks that cannot pay get the dry season, which is another word for the smell.`,
         { priority: 20, constant: true, insertionOrder: 10 },
       ),
       entry(
         "Augment clinics",
         ["augment", "clinic", "chrome", "install"],
-        "There are two kinds of clinics. The licensed ones keep a record of every part they put in you; the other kind keeps no record at all, which is safer right up until the part fails and no one can tell you what it was.",
+        `There are **two kinds of clinics**.
+
+- The **licensed** ones keep a record of every part they put in you.
+- The **other kind** keeps no record at all — safer, right up until the part fails and no one can tell you what it was.`,
       ),
       entry(
         "The Cooper Line",
         ["cooper line", "subway", "transit", "line"],
-        "The Cooper Line stopped running in the year the city stopped counting, but its tunnels flood on schedule and the pumps still switch themselves on. People who need to move unseen use it. People who need to disappear use it once.",
+        `The **Cooper Line** stopped running in the year the city stopped counting.
+
+Its tunnels flood on schedule anyway, and the pumps still switch themselves on. People who need to move unseen use it. People who need to disappear use it *once*.`,
         { keywords: ["cooper line", "subway", "tunnel"] },
       ),
     ],
@@ -549,9 +941,35 @@ Shout at the edge of a realm and the answer arrives <span style="color: var(--ct
   {
     handle: "grimoire",
     name: "The Long Winter",
-    summary:
-      "A survival setting where the sun has not risen in forty years and heat is the only currency.",
-    creatorNote: "The cold is not a monster. It is a landlord.",
+    summary: `A survival setting where the sun has not risen in <span style="color: var(--ctp-sky)">forty years</span> and **heat is the only currency**.`,
+    creatorNote: `<style>
+.winter-note {
+  border-left: 3px solid var(--ctp-blue);
+  background: color-mix(in oklab, var(--ctp-blue) 9%, transparent);
+  border-radius: 0 0.75rem 0.75rem 0;
+  padding: 0.75rem 0.9rem;
+}
+.winter-note img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 0.65rem;
+  border-radius: 0.5rem;
+}
+.winter-note h4 {
+  margin: 0 0 0.45rem;
+  color: var(--ctp-blue);
+  font-size: 0.95rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+</style>
+<div class="winter-note">
+  <img src="/rich/long-winter.svg" alt="A snowbound settlement beneath a sunless sky with one warm window">
+  <h4>Cold note</h4>
+  <p>The cold is not a monster. It is a <strong>landlord</strong>.</p>
+  <p><em>Every road out of a settlement is a debt someone is collecting on.</em></p>
+</div>`,
     tags: ["survival", "dark", "post-apocalyptic"],
     languages: ["English", "Russian"],
     created: 130,
@@ -559,27 +977,65 @@ Shout at the edge of a realm and the answer arrives <span style="color: var(--ct
       entry(
         "Forty years of night",
         ["winter", "night", "cold", "the long winter"],
-        "The sun set forty years ago and did not come back, and no explanation survived with the people who had one. What survived is the arithmetic: a body needs a heat source, a heat source needs fuel, fuel needs a road, and every road out of a settlement is a debt someone is collecting on.",
+        `The sun set **forty years ago** and did not come back, and no explanation survived with the people who had one.
+
+What survived is the arithmetic:
+
+1. A body needs a heat source.
+2. A heat source needs fuel.
+3. Fuel needs a road.
+
+Every road out of a settlement is a debt someone is collecting on.`,
         { priority: 20, constant: true, insertionOrder: 10 },
       ),
       entry(
         "Heat scrip",
         ["scrip", "heat", "currency", "payment"],
-        "Money is measured in hours of warmth. A printed scrip note is worth the wood it can pay for; the strongboxes hold banked coals instead of coin, and the only crime with a death sentence is spending a coal twice.",
+        `Money is measured in **hours of warmth**. A printed scrip note is worth the wood it can pay for; the strongboxes hold banked coals instead of coin.
+
+> The only crime with a death sentence is spending a coal twice.`,
       ),
       entry(
         "The Kettle Houses",
         ["kettle house", "kettle", "shelter", "inn"],
-        "A kettle house is a room with a stove and a rule about who sits closest. The rule differs by house and is enforced absolutely, and travellers are advised to ask before they take a chair, because the cold makes people patient about everything except warmth.",
+        `A **kettle house** is a room with a stove and a rule about who sits closest.
+
+The rule differs by house and is enforced absolutely. Travellers are advised to ask before they take a chair, because the cold makes people patient about everything except warmth.`,
       ),
     ],
   },
   {
     handle: "verdant",
     name: "Courts of Glass",
-    summary:
-      "Five rival fae courts, their treaties, betrayals, and the rules of hospitality.",
-    creatorNote: "Hospitality is the only law that everyone actually obeys. Use it.",
+    summary: `Five rival <span style="color: var(--ctp-mauve)">fae courts</span>, their treaties, betrayals, and the **rules of hospitality**.`,
+    creatorNote: `<style>
+.glass-note {
+  border-left: 3px solid var(--ctp-mauve);
+  background: color-mix(in oklab, var(--ctp-mauve) 9%, transparent);
+  border-radius: 0 0.75rem 0.75rem 0;
+  padding: 0.75rem 0.9rem;
+}
+.glass-note img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 0.65rem;
+  border-radius: 0.5rem;
+}
+.glass-note h4 {
+  margin: 0 0 0.45rem;
+  color: var(--ctp-mauve);
+  font-size: 0.95rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+</style>
+<div class="glass-note">
+  <img src="/rich/courts-glass.svg" alt="A stained glass window of five fae courts">
+  <h4>Court note</h4>
+  <p>Hospitality is the only law that everyone actually obeys. <strong>Use it.</strong></p>
+  <p><em>The debts are the actual government.</em></p>
+</div>`,
     tags: ["fae", "political", "romance"],
     languages: ["English", "French"],
     created: 98,
@@ -587,28 +1043,60 @@ Shout at the edge of a realm and the answer arrives <span style="color: var(--ct
       entry(
         "The five courts",
         ["court", "fae court", "nobility", "the five"],
-        "Five courts share the Glass: Dawn, Ember, Tidal, Thorn, and the court that has no name and is referred to only by the hour it keeps. Each holds a season, a colour, and a debt to one of the others. The debts are the actual government.",
+        `Five courts share the Glass: **Dawn**, **Ember**, **Tidal**, **Thorn**, and the court that has no name and is referred to only by the hour it keeps.
+
+Each holds a season, a colour, and a debt to one of the others. The debts are the actual government.`,
         { priority: 20, constant: true, insertionOrder: 10 },
       ),
       entry(
         "Hospitality",
         ["hospitality", "guest", "host", "bread and salt"],
-        "Bread and salt accepted make a guest of you for a night and a day. In that time your host cannot harm you, cannot let you be harmed, and cannot lie to you — but neither can you leave, and the second night is not covered by the first agreement.",
+        `Bread and salt accepted make a **guest** of you for a night and a day.
+
+In that time your host cannot harm you, cannot let you be harmed, and cannot lie to you — but neither can you leave, and the second night is not covered by the first agreement.`,
         { priority: 30 },
       ),
       entry(
         "The unnamed court",
         ["unnamed court", "the hour", "thirteenth"],
-        "The fifth court is not named because naming it would seat it, and seating it would give it a vote. Its envoys arrive at the thirteenth hour of any negotiation, stay for one exchange, and leave having given nothing away — which the other four read as an offer.",
+        `The fifth court is not named because naming it would **seat it**, and seating it would give it a vote.
+
+> Its envoys arrive at the thirteenth hour of any negotiation, stay for one exchange, and leave having given nothing away — which the other four read as an offer.`,
       ),
     ],
   },
   {
     handle: "circuitbloom",
     name: "Stellar Frontier",
-    summary:
-      "Orbital stations, generation ships, and first-contact protocol in the near future.",
-    creatorNote: "Hard SF: no FTL, no magic, and every delay is a plot.",
+    summary: `Orbital stations, generation ships, and **first-contact protocol** in the near future — where <span style="color: var(--ctp-sky)">no delay is wasted</span>.`,
+    creatorNote: `<style>
+.frontier-note {
+  border-left: 3px solid var(--ctp-sky);
+  background: color-mix(in oklab, var(--ctp-sky) 9%, transparent);
+  border-radius: 0 0.75rem 0.75rem 0;
+  padding: 0.75rem 0.9rem;
+}
+.frontier-note img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 0.65rem;
+  border-radius: 0.5rem;
+}
+.frontier-note h4 {
+  margin: 0 0 0.45rem;
+  color: var(--ctp-sky);
+  font-size: 0.95rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+</style>
+<div class="frontier-note">
+  <img src="/rich/stellar-frontier.svg" alt="An orbital station, a generation ship, and signal arcs across deep space">
+  <h4>Frontier note</h4>
+  <p>Hard SF: **no FTL**, no magic, and every delay is a plot.</p>
+  <p><em>Nothing you send can be unsent.</em></p>
+</div>`,
     tags: ["sci-fi", "hard-sf", "space"],
     languages: ["English"],
     created: 66,
@@ -616,27 +1104,59 @@ Shout at the edge of a realm and the answer arrives <span style="color: var(--ct
       entry(
         "Signal delay",
         ["delay", "signal", "light-lag", "communication"],
-        "There is no faster-than-light anything. A message to the outer stations takes hours or days, and everyone in the same conversation is answering a version of it that is already old. Ships keep a 'lag clock' beside the ship's clock, and the difference between them is where most misunderstandings live.",
+        `There is **no faster-than-light anything**. A message to the outer stations takes hours or days, and everyone in the same conversation is answering a version of it that is already old.
+
+Ships keep a *lag clock* beside the ship's clock, and the difference between them is where most misunderstandings live.`,
         { priority: 20, constant: true, insertionOrder: 10 },
       ),
       entry(
         "The generation ships",
         ["generation ship", "ark", "colony", "hull"],
-        "Seven generation ships left with crews who would never see the destination and knew it. Three are still transmitting. Theirs is the strangest diplomacy in human history: a conversation that takes a decade per exchange, conducted by people who will be dead before the reply arrives.",
+        `Seven generation ships left with crews who would never see the destination and knew it. **Three are still transmitting.**
+
+Theirs is the strangest diplomacy in human history: a conversation that takes a decade per exchange, conducted by people who will be dead before the reply arrives.`,
       ),
       entry(
         "First contact protocol",
         ["first contact", "protocol", "contact", "quarantine"],
-        "Contact protocol is four pages of restrictions and one sentence of advice. The restrictions concern what may be transmitted, in what order, and with what delay. The sentence is: nothing you send can be unsent.",
+        `Contact protocol is four pages of restrictions and one sentence of advice.
+
+The restrictions concern what may be transmitted, in what order, and with what delay. The sentence is: **nothing you send can be unsent**.`,
       ),
     ],
   },
   {
     handle: "inkwell",
     name: "Hollow Market",
-    summary:
-      "A bazaar that appears at dusk, where memories are currency and every bargain has a price.",
-    creatorNote: "The Market never lies about the price. It just never says which one.",
+    summary: `A bazaar that appears at <span style="color: var(--ctp-peach)">dusk</span>, where **memories are currency** and every bargain has a price.`,
+    creatorNote: `<style>
+.market-note {
+  border-left: 3px solid var(--ctp-peach);
+  background: color-mix(in oklab, var(--ctp-peach) 9%, transparent);
+  border-radius: 0 0.75rem 0.75rem 0;
+  padding: 0.75rem 0.9rem;
+}
+.market-note img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 0.65rem;
+  border-radius: 0.5rem;
+}
+.market-note h4 {
+  margin: 0 0 0.45rem;
+  color: var(--ctp-peach);
+  font-size: 0.95rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+</style>
+<div class="market-note">
+  <img src="/rich/hollow-market.svg" alt="A lantern-lit market opening at dusk beneath many doors">
+  <h4>Market note</h4>
+  <p>The Market never lies about the price. It just never says <strong>which one</strong>.</p>
+  <p><em>Anyone inside when the lamps are lit stays until the next dusk.</em></p>
+</div>`,
     tags: ["magic", "mystery", "urban-fantasy"],
     languages: ["English", "Portuguese"],
     created: 54,
@@ -644,19 +1164,25 @@ Shout at the edge of a realm and the answer arrives <span style="color: var(--ct
       entry(
         "The Market at dusk",
         ["market", "hollow market", "dusk", "bazaar"],
-        "The Hollow Market opens where a street has more doors than buildings, between the last of the daylight and the first of the lamps. It closes when the lamps are lit. Anyone inside when they light stays until the next dusk, and comes out with one thing fewer than they walked in with.",
+        `The Hollow Market opens where a street has **more doors than buildings**, between the last of the daylight and the first of the lamps.
+
+> It closes when the lamps are lit. Anyone inside when they light stays until the next dusk, and comes out with one thing fewer than they walked in with.`,
         { priority: 20, constant: true, insertionOrder: 10 },
       ),
       entry(
         "Memory as currency",
         ["memory", "currency", "price", "trade"],
-        "Memories are the coin. A first kiss is worth a name; a name is worth a face; a face is worth more than most people can carry. The Market appraises honestly and pays in full — the difficulty is that it takes the memory from the seller, not the buyer, and the buyer receives it as if it were their own.",
+        `Memories are the **coin**. A first kiss is worth a name; a name is worth a face; a face is worth more than most people can carry.
+
+The Market appraises honestly and pays in full — the difficulty is that it takes the memory from the seller, not the buyer, and the buyer receives it as if it were their own.`,
         { priority: 30 },
       ),
       entry(
         "The stall that is always there",
         ["stall", "vendor", "the stall", "bargain"],
-        "There is one stall that appears at every opening, in a different place, selling nothing but what you are about to want. Its vendor never gives a price. She waits until you have already decided, and then names it.",
+        `There is one stall that appears at every opening, in a different place, selling nothing but **what you are about to want**.
+
+Its vendor never gives a price. She waits until you have already decided, and then names it.`,
       ),
     ],
   },
@@ -675,7 +1201,7 @@ const slugify = (value: string) =>
     .replace(/^-+|-+$/g, "") || "untitled";
 
 /** Validate every row against the create form, then return the rows to insert. */
-function buildRows() {
+export function buildRows() {
   const botRows = BOTS.map((seed) => {
     const slug = slugify(seed.name);
     const behavior = { ...DEFAULT_BEHAVIOR, ...seed.behavior };
@@ -838,4 +1364,6 @@ async function main(): Promise<void> {
   );
 }
 
-await main();
+if ((import.meta as { main?: boolean }).main) {
+  await main();
+}

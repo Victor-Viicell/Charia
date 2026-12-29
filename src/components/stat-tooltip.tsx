@@ -17,7 +17,7 @@ export function StatTooltip(props: {
           <span
             {...triggerProps}
             class={cn("inline-flex cursor-help items-center gap-1", props.class)}
-            aria-label={props.ariaLabel}
+            aria-label={props.ariaLabel ?? props.label}
           >
             {props.children}
           </span>

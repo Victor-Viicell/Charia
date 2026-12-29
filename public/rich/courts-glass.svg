@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 260" role="img" aria-label="A stained glass window of five fae courts">
+  <defs>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#11111b"/>
+      <stop offset="0.7" stop-color="#181825"/>
+      <stop offset="1" stop-color="#2a2333"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.4" r="0.7">
+      <stop offset="0" stop-color="#cba6f7" stop-opacity="0.25"/>
+      <stop offset="1" stop-color="#cba6f7" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="800" height="260" fill="url(#wall)"/>
+  <rect width="800" height="260" fill="url(#glow)"/>
+
+  <!-- Pointed arch frame -->
+  <path d="M196 232V120C196 70 300 26 400 26s204 44 204 94v112z" fill="#181825" stroke="#585b70" stroke-width="4"/>
+
+  <!-- Five panes: Dawn, Ember, Tidal, Thorn, Unnamed -->
+  <g stroke="#1e1e2e" stroke-width="5" stroke-linejoin="round">
+    <path d="M212 228V128c0-24 20-42 40-52v152z" fill="#f9e2af" opacity="0.85"/>
+    <path d="M252 228V96c14-16 34-26 50-30v162z" fill="#f38ba8" opacity="0.85"/>
+    <path d="M302 228V72c14-10 30-16 48-20v176z" fill="#89dceb" opacity="0.85"/>
+    <path d="M450 228V52c18 4 34 10 48 20v156z" fill="#a6e3a1" opacity="0.85"/>
+    <path d="M498 228V76c20 10 40 28 40 52v100z" fill="#cba6f7" opacity="0.85"/>
+  </g>
+
+  <!-- Lead lines -->
+  <g stroke="#181825" stroke-width="3" fill="none">
+    <path d="M350 52v176M302 132h198M252 156h300"/>
+  </g>
+
+  <!-- Motifs -->
+  <g fill="#181825" opacity="0.55">
+    <circle cx="252" cy="108" r="8"/>
+    <path d="M330 118l16-22 16 22z"/>
+    <path d="M326 168c14-18 30-18 44 0-14 14-30 14-44 0z"/>
+    <path d="M474 130c10-14 22-14 32 0-10 12-22 12-32 0z"/>
+    <path d="M518 154l12 22 12-22z"/>
+  </g>
+
+  <!-- Broken shard accents -->
+  <g stroke="#cdd6f4" stroke-width="1" opacity="0.35">
+    <path d="M252 96l40 36M498 76l-40 54M350 52l40 60M400 74l-60 84"/>
+  </g>
+
+  <!-- Floor reflection -->
+  <path d="M268 236h264l38 24H230z" fill="#313244" opacity="0.8"/>
+  <g opacity="0.35">
+    <rect x="300" y="240" width="36" height="4" fill="#f9e2af"/>
+    <rect x="352" y="240" width="36" height="4" fill="#89dceb"/>
+    <rect x="404" y="240" width="36" height="4" fill="#a6e3a1"/>
+    <rect x="456" y="240" width="36" height="4" fill="#cba6f7"/>
+  </g>
+</svg>

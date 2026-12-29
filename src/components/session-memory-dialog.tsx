@@ -1,6 +1,6 @@
 import { Show, createEffect, createSignal } from "solid-js";
 
-import { BrainIcon, SparklesIcon } from "~/components/icons";
+import { BrainIcon, SparklesIcon, SquareIcon } from "~/components/icons";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -12,7 +12,7 @@ import {
 } from "~/components/ui/dialog";
 import { Textarea } from "~/components/ui/textarea";
 import {
-  generateSessionSummary,
+  generateSessionSummaryStream,
   updateSession,
   type SessionDetail,
   type SessionMemory,
@@ -33,6 +33,7 @@ export function SessionMemoryDialog(props: SessionMemoryDialogProps) {
   const [summary, setSummary] = createSignal("");
   const [busy, setBusy] = createSignal<"save" | "generate" | null>(null);
   const [error, setError] = createSignal<string | null>(null);
+  let controller: AbortController | null = null;
 
   createEffect(
     () => props.open,
@@ -49,19 +50,39 @@ export function SessionMemoryDialog(props: SessionMemoryDialogProps) {
     Math.max(0, props.messageCount - (props.memory?.messageCount ?? 0));
 
   const generate = async () => {
+    if (busy() === "generate") {
+      controller?.abort();
+      return;
+    }
     if (busy() || props.messageCount === 0) return;
     setBusy("generate");
     setError(null);
+    setSummary("");
+    const abort = new AbortController();
+    controller = abort;
+    let accumulated = "";
     try {
-      const generated = await generateSessionSummary(props.sessionId);
+      const generated = await generateSessionSummaryStream(
+        props.sessionId,
+        { signal: abort.signal },
+        {
+          onDelta: (chunk) => {
+            accumulated += chunk;
+            setSummary(accumulated);
+          },
+        },
+      );
       setSummary(generated);
     } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Could not generate a summary.",
-      );
+      if (!(caught instanceof Error && caught.name === "AbortError")) {
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : "Could not generate a summary.",
+        );
+      }
     } finally {
+      if (controller === abort) controller = null;
       setBusy(null);
     }
   };
@@ -133,16 +154,32 @@ export function SessionMemoryDialog(props: SessionMemoryDialogProps) {
                 </span>
               </Show>
             </Show>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={busy() !== null || props.messageCount === 0}
-              onClick={() => void generate()}
+            <Show
+              when={busy() === "generate"}
+              fallback={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy() !== null || props.messageCount === 0}
+                  onClick={() => void generate()}
+                >
+                  <SparklesIcon class="size-3.5" />
+                  Generate
+                </Button>
+              }
             >
-              <SparklesIcon class="size-3.5" />
-              {busy() === "generate" ? "Generating…" : "Generate"}
-            </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                title="Stop generating"
+                onClick={() => void generate()}
+              >
+                <SquareIcon class="size-3.5" />
+                Stop
+              </Button>
+            </Show>
           </div>
 
           <div class="space-y-1.5">

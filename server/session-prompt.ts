@@ -7,6 +7,7 @@ import {
   localizedLorebookEntry,
 } from "../src/lib/localization.js";
 import { substituteMacros, type MacroContext } from "../src/lib/macros.js";
+import { richTextForPrompt } from "../src/lib/plain-text.js";
 import {
   behaviorPromptText,
   buildPromptSections,
@@ -314,7 +315,7 @@ export async function buildSessionPromptMessages(
         messages.push({
           role,
           content: substituteMacros(
-            `${message.content}${attachmentNote}`,
+            richTextForPrompt(`${message.content}${attachmentNote}`),
             macros,
           ),
         });

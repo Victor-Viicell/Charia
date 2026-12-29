@@ -17,6 +17,7 @@ import {
   markNotificationRead,
   type NotificationItem,
 } from "~/lib/content";
+import { adjustUnreadCount, syncUnreadCount } from "~/lib/notifications";
 import { cn } from "~/lib/utils";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -90,6 +91,7 @@ export function NotificationsPage() {
     try {
       const data = await fetchNotifications();
       setNotifications(data.notifications.map(toView));
+      syncUnreadCount(data.unreadCount);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not load notifications.",
@@ -109,6 +111,7 @@ export function NotificationsPage() {
 
   const markAllRead = () => {
     setSaving(true);
+    syncUnreadCount(0);
     setNotifications((items) =>
       items.map((item) => ({ ...item, unread: false, readAt: Date.now() })),
     );
@@ -118,6 +121,9 @@ export function NotificationsPage() {
   };
 
   const markRead = (id: string) => {
+    if (notifications().some((item) => item.id === id && item.unread)) {
+      adjustUnreadCount(-1);
+    }
     setNotifications((items) =>
       items.map((item) =>
         item.id === id ? { ...item, unread: false, readAt: Date.now() } : item,

@@ -40,6 +40,8 @@ import {
 } from "~/components/ui/dropdown-menu";
 import { SearchField } from "~/components/search-field";
 import { useAuth } from "~/lib/auth";
+import { isNavLinkActive } from "~/lib/nav";
+import { refreshUnreadCount, unreadCount } from "~/lib/notifications";
 import {
   CATALOG_KINDS,
   CATALOG_META,
@@ -83,7 +85,7 @@ const NAV_GROUPS: NavGroupDef[] = [
   {
     label: "Account",
     items: [
-      { href: "/notifications", label: "Notifications", icon: BellIcon, badge: "3" },
+      { href: "/notifications", label: "Notifications", icon: BellIcon },
       { href: "/subscription", label: "Subscription", icon: CrownIcon },
       { href: "/profile", label: "Profile", icon: UserIcon },
     ],
@@ -111,14 +113,29 @@ interface NavLinkProps {
 
 function NavLink(props: NavLinkProps) {
   const Icon = props.item.icon;
+  const location = useLocation();
+  const active = () => isNavLinkActive(location.pathname, props.item.href);
+  const badge = () => {
+    if (props.item.href === "/notifications") {
+      const count = unreadCount();
+      return count > 0 ? String(count) : undefined;
+    }
+    return props.item.badge;
+  };
   return (
-    <a href={props.item.href} class={SIDEBAR_LINK_CLASS} onClick={props.onNavigate}>
+    <a
+      href={props.item.href}
+      class={SIDEBAR_LINK_CLASS}
+      data-active={active() ? "" : undefined}
+      aria-current={active() ? "page" : undefined}
+      onClick={() => props.onNavigate?.()}
+    >
       <Icon class="size-4" />
       <span class="truncate">{props.item.label}</span>
-      <Show when={props.item.badge}>
-        {(badge) => (
+      <Show when={badge()}>
+        {(value) => (
           <Badge variant="secondary" class="ml-auto">
-            {badge()}
+            {value()}
           </Badge>
         )}
       </Show>
@@ -150,19 +167,25 @@ function SidebarContent(props: { onNavigate?: () => void }) {
       <div class="shrink-0 space-y-3 border-t p-3">
         <Show when={user()}>
           {(current) => (
-            <div class="flex items-center gap-3">
-              <Avatar size="lg">
-                <Show when={current().avatarUrl}>
-                  {(src) => <AvatarImage src={src()} alt="" />}
-                </Show>
-                <AvatarFallback>{getInitials(current().displayName)}</AvatarFallback>
-              </Avatar>
-              <div class="min-w-0 flex-1">
-                <p class="truncate text-sm font-medium">{current().displayName}</p>
-                <p class="text-muted-foreground truncate text-xs">
-                  @{current().username}
-                </p>
-              </div>
+            <div class="flex items-center gap-2">
+              <a
+                href="/profile"
+                class="hover:bg-muted flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1 transition-colors"
+                onClick={() => props.onNavigate?.()}
+              >
+                <Avatar size="lg">
+                  <Show when={current().avatarUrl}>
+                    {(src) => <AvatarImage src={src()} alt="" />}
+                  </Show>
+                  <AvatarFallback>{getInitials(current().displayName)}</AvatarFallback>
+                </Avatar>
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-sm font-medium">{current().displayName}</p>
+                  <p class="text-muted-foreground truncate text-xs">
+                    @{current().username}
+                  </p>
+                </div>
+              </a>
               <Button
                 variant="ghost"
                 size="icon"
@@ -523,10 +546,29 @@ export const AppShell: ParentComponent<AppShellProps> = (props) => {
   const toggleMenu = () => (menuOpen() ? closeMenu() : openMenu());
 
   // Navigating from the mobile drawer closes it, regardless of how the link was followed.
+  let lastPathname: string | null = null;
   createEffect(
-    () => location.pathname,
     () => {
-      if (!isDesktop() && menuOpen()) closeMenu();
+      const pathname = location.pathname;
+      const navigated = lastPathname !== null && pathname !== lastPathname;
+      lastPathname = pathname;
+      if (!navigated) return false;
+      return !isDesktop() && menuOpen();
+    },
+    (shouldClose) => {
+      if (shouldClose) closeMenu();
+    },
+  );
+
+  // Keep the unread notification badge in sync while signed in.
+  createEffect(
+    () => {
+      if (!auth.isAuthenticated()) return null;
+      return location.pathname;
+    },
+    (pathname) => {
+      if (pathname === null) return;
+      void refreshUnreadCount();
     },
   );
 
@@ -575,11 +617,17 @@ export const AppShell: ParentComponent<AppShellProps> = (props) => {
 
           <a
             href="/notifications"
-            aria-label="Notifications"
+            aria-label={
+              unreadCount() > 0
+                ? `Notifications, ${unreadCount()} unread`
+                : "Notifications"
+            }
             class="hover:bg-muted text-muted-foreground hover:text-foreground relative grid size-10 place-items-center rounded-lg transition-colors"
           >
             <BellIcon class="size-6" />
-            <span class="bg-destructive absolute top-1.5 right-1.5 size-1.5 rounded-full" />
+            <Show when={unreadCount() > 0}>
+              <span class="bg-destructive absolute top-1.5 right-1.5 size-1.5 rounded-full" />
+            </Show>
           </a>
 
           <Show when={user()}>
@@ -590,6 +638,9 @@ export const AppShell: ParentComponent<AppShellProps> = (props) => {
                 class="hover:bg-muted flex items-center gap-2 rounded-lg p-1 transition-colors"
               >
                 <Avatar class="size-10">
+                  <Show when={current().avatarUrl}>
+                    {(src) => <AvatarImage src={src()} alt="" />}
+                  </Show>
                   <AvatarFallback>{getInitials(current().displayName)}</AvatarFallback>
                 </Avatar>
               </a>
@@ -634,7 +685,9 @@ export const AppShell: ParentComponent<AppShellProps> = (props) => {
           >
             <div class="flex h-full w-72 max-w-full flex-col">
               <SidebarContent
-                onNavigate={isDesktop() ? undefined : closeMenu}
+                onNavigate={() => {
+                  if (!isDesktop()) closeMenu();
+                }}
               />
             </div>
           </aside>

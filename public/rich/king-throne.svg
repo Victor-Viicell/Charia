@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 260" role="img" aria-label="An empty throne at the end of a corridor of mirrors">
+  <defs>
+    <linearGradient id="hall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#11111b"/>
+      <stop offset="0.55" stop-color="#1e1e2e"/>
+      <stop offset="1" stop-color="#2a1f33"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#cba6f7" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#cba6f7" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="crown" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f9e2af"/>
+      <stop offset="1" stop-color="#fab387"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="800" height="260" fill="url(#hall)"/>
+
+  <!-- Vanishing-point floor -->
+  <g stroke="#45475a" stroke-width="1" opacity="0.55">
+    <path d="M400 152L0 260M400 152L160 260M400 152L320 260M400 152L480 260M400 152L640 260M400 152L800 260"/>
+    <path d="M120 188h560M60 214h680M0 246h800"/>
+  </g>
+
+  <!-- Mirrors on both walls, each showing a slightly different king -->
+  <g>
+    <g transform="translate(70 40)">
+      <rect width="82" height="150" rx="8" fill="url(#glass)" stroke="#585b70" stroke-width="2"/>
+      <circle cx="41" cy="58" r="14" fill="#11111b" opacity="0.7"/>
+      <path d="M22 140c4-44 34-48 38 0z" fill="#11111b" opacity="0.7"/>
+    </g>
+    <g transform="translate(178 66)">
+      <rect width="66" height="116" rx="8" fill="url(#glass)" stroke="#585b70" stroke-width="2"/>
+      <circle cx="33" cy="46" r="11" fill="#11111b" opacity="0.7"/>
+      <path d="M18 110c3-34 27-38 30 0z" fill="#11111b" opacity="0.7"/>
+    </g>
+    <g transform="translate(648 40)">
+      <rect width="82" height="150" rx="8" fill="url(#glass)" stroke="#585b70" stroke-width="2"/>
+      <circle cx="41" cy="58" r="14" fill="#11111b" opacity="0.7"/>
+      <path d="M22 140c4-44 34-48 38 0z" fill="#11111b" opacity="0.7"/>
+    </g>
+    <g transform="translate(556 66)">
+      <rect width="66" height="116" rx="8" fill="url(#glass)" stroke="#585b70" stroke-width="2"/>
+      <circle cx="33" cy="46" r="11" fill="#11111b" opacity="0.7"/>
+      <path d="M18 110c3-34 27-38 30 0z" fill="#11111b" opacity="0.7"/>
+    </g>
+  </g>
+
+  <!-- Throne -->
+  <g transform="translate(400 178)">
+    <path d="M-74 0c0-58 14-84 74-92 60 8 74 34 74 92z" fill="#313244" stroke="#585b70" stroke-width="2"/>
+    <path d="M-46 0c0-38 8-56 46-62 38 6 46 24 46 62z" fill="#181825"/>
+    <rect x="-96" y="-2" width="192" height="16" rx="5" fill="#45475a"/>
+    <rect x="-88" y="14" width="20" height="28" rx="4" fill="#313244"/>
+    <rect x="68" y="14" width="20" height="28" rx="4" fill="#313244"/>
+    <path d="M-44 -96l16 20 28-28 28 28 16-20 8 40h-104z" fill="url(#crown)" stroke="#f9e2af" stroke-width="1.2" stroke-linejoin="round"/>
+    <circle cx="0" cy="-88" r="5" fill="#f38ba8"/>
+  </g>
+
+  <!-- Cold light shaft -->
+  <path d="M400 0l150 260h-300z" fill="#cba6f7" opacity="0.07"/>
+</svg>

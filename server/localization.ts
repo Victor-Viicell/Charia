@@ -10,6 +10,8 @@ import { db } from "./db/drizzle.js";
 import { bots, lorebooks, type GreetingsByLanguage } from "./db/schema.js";
 import { json, readJson } from "./http.js";
 import { getUserProviderKey } from "./secrets.js";
+import { requestChatCompletionStream } from "./sessions.js";
+import { sseResponse } from "./sse.js";
 
 async function currentUserId(request: Request): Promise<string | null> {
   const session = await auth.api.getSession({ headers: request.headers });
@@ -137,7 +139,74 @@ const translateSchema = z.object({
   to: z.string().trim().min(1, "Choose a target language.").max(64),
   /** Optional context, e.g. "lorebook entry" or "greeting". */
   context: z.string().trim().max(200).optional(),
+  /** Whether the field is rendered as rich text, so markup must be preserved. */
+  rich: z.boolean().optional(),
 });
+
+const PROTECTED_RICH =
+  /<style\b[^>]*>[\s\S]*?<\/style\s*>|<!--[\s\S]*?-->|```[\s\S]*?```|`[^`\n]+`|<[^>]+>|\{\{[^}]+\}\}|https?:\/\/[^\s<>"')]+/gi;
+const PROTECTED_PLAIN = /\{\{[^}]+\}\}|https?:\/\/[^\s<>"')]+/gi;
+
+/**
+ * Replaces protected markup, code, macros, and URLs with stable tokens so the
+ * model translates only the human-readable text and formatting survives.
+ */
+function protectMarkup(
+  text: string,
+  rich: boolean,
+): {
+  text: string;
+  tokens: string[];
+  restore: (value: string) => string;
+} {
+  const tokens: string[] = [];
+  const protectedText = text.replace(rich ? PROTECTED_RICH : PROTECTED_PLAIN, (match) => {
+    const index = tokens.length;
+    tokens.push(match);
+    return `⟦${index}⟧`;
+  });
+  return {
+    text: protectedText,
+    tokens,
+    restore: (value) =>
+      value.replace(/⟦\s*(\d+)\s*⟧/g, (match, index: string) => {
+        const original = tokens[Number(index)];
+        return original ?? match;
+      }),
+  };
+}
+
+/** Restores markup tokens from a streaming response without splitting tokens. */
+function createMarkupStreamRestorer(tokens: string[]): {
+  push: (chunk: string) => string;
+  flush: () => string;
+} {
+  let pending = "";
+  const restore = (value: string) =>
+    value.replace(/⟦\s*(\d+)\s*⟧/g, (match, index: string) => {
+      const original = tokens[Number(index)];
+      return original ?? match;
+    });
+  return {
+    push(chunk) {
+      pending += chunk;
+      const open = pending.lastIndexOf("⟦");
+      if (open >= 0 && pending.indexOf("⟧", open) < 0) {
+        const ready = pending.slice(0, open);
+        pending = pending.slice(open);
+        return restore(ready);
+      }
+      const ready = pending;
+      pending = "";
+      return restore(ready);
+    },
+    flush() {
+      const ready = pending;
+      pending = "";
+      return restore(ready);
+    },
+  };
+}
 
 /** `POST /api/localize/translate` — AI-translate one field using the reader's provider key. */
 export async function translateText(request: Request): Promise<Response> {
@@ -173,13 +242,52 @@ export async function translateText(request: Request): Promise<Response> {
   }
 
   const { text, from, to, context } = parsed.data;
+  const rich = parsed.data.rich ?? true;
+  const input = protectMarkup(text, rich);
   const system =
     "You are a precise game/roleplay content translator. " +
     `Translate the user's text ${from ? `from ${from} ` : ""}to ${to}. ` +
-    "Preserve formatting, line breaks, markdown headings, lists, and any {{user}}, {{char}}, {{persona}}, or other macros exactly as written. " +
-    "Keep names, placeholders, and punctuation style faithful to the source. " +
+    (rich
+      ? "Tokens like ⟦0⟧ stand for protected markup — HTML tags, style blocks and CSS, code, links, images, and macros such as {{user}}. " +
+        "Keep every ⟦n⟧ token exactly as written and in the same place; never translate, reorder, or remove it. " +
+        "Translate only the human-readable text around them, preserving Markdown formatting, line breaks, headings, lists, blockquotes, emphasis, and punctuation style. "
+      : "Tokens like ⟦0⟧ stand for protected macros or links. " +
+        "Keep every ⟦n⟧ token exactly as written; never translate, reorder, or remove it. " +
+        "Translate only the human-readable text, preserving line breaks and punctuation style. ") +
+    "Keep names and placeholders faithful to the source. " +
     (context ? `This text is a ${context}. ` : "") +
     "Return only the translated text with no preamble, notes, or surrounding quotes.";
+
+  if (new URL(request.url).searchParams.get("stream") === "1") {
+    return sseResponse(request, async (send, signal) => {
+      const streamRestore = createMarkupStreamRestorer(input.tokens);
+      const result = await requestChatCompletionStream(
+        provider,
+        apiKey,
+        [
+          { role: "system", content: system },
+          { role: "user", content: input.text },
+        ],
+        {
+          temperature: 0.3,
+          maxTokens: 4096,
+          signal,
+          onDelta: (chunk) => {
+            const ready = streamRestore.push(chunk);
+            if (ready) send("delta", { text: ready });
+          },
+        },
+      );
+      if (result.aborted) return;
+      const tail = streamRestore.flush();
+      if (tail) send("delta", { text: tail });
+      if (result.error && !result.text) {
+        send("error", { error: result.error });
+        return;
+      }
+      send("done", { text: input.restore(result.text.trim()) });
+    });
+  }
 
   const endpoint =
     provider === "deepseek"
@@ -206,7 +314,7 @@ export async function translateText(request: Request): Promise<Response> {
         max_tokens: 4096,
         messages: [
           { role: "system", content: system },
-          { role: "user", content: text },
+          { role: "user", content: input.text },
         ],
       }),
     });
@@ -263,7 +371,7 @@ export async function translateText(request: Request): Promise<Response> {
       )
       .join("");
   }
-  translated = translated.trim();
+  translated = input.restore(translated.trim());
   if (!translated) {
     return json({ error: "The provider returned an empty translation." }, 502);
   }

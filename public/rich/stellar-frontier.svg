@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 260" role="img" aria-label="An orbital station, a generation ship, and signal arcs across deep space">
+  <defs>
+    <linearGradient id="deep" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0c0c16"/>
+      <stop offset="0.6" stop-color="#181825"/>
+      <stop offset="1" stop-color="#2a3350"/>
+    </linearGradient>
+    <radialGradient id="star" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#f9e2af" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#f9e2af" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9399b2"/>
+      <stop offset="1" stop-color="#45475a"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="800" height="260" fill="url(#deep)"/>
+
+  <circle cx="676" cy="58" r="64" fill="url(#star)"/>
+  <circle cx="676" cy="58" r="26" fill="#f9e2af" opacity="0.85"/>
+
+  <g fill="#cdd6f4">
+    <circle cx="44" cy="28" r="1.5" opacity="0.8"/>
+    <circle cx="108" cy="76" r="1" opacity="0.5"/>
+    <circle cx="166" cy="34" r="1.7" opacity="0.8"/>
+    <circle cx="238" cy="84" r="1.1" opacity="0.55"/>
+    <circle cx="306" cy="26" r="1.4" opacity="0.7"/>
+    <circle cx="380" cy="70" r="1.2" opacity="0.5"/>
+    <circle cx="456" cy="30" r="1.5" opacity="0.75"/>
+    <circle cx="530" cy="80" r="1.1" opacity="0.5"/>
+    <circle cx="600" cy="26" r="1.3" opacity="0.65"/>
+    <circle cx="752" cy="120" r="1.2" opacity="0.5"/>
+    <circle cx="92" cy="152" r="1.1" opacity="0.45"/>
+    <circle cx="420" cy="148" r="1" opacity="0.4"/>
+    <circle cx="706" cy="188" r="1.3" opacity="0.5"/>
+  </g>
+
+  <!-- Orbital station -->
+  <g transform="translate(190 128)">
+    <circle cx="0" cy="0" r="46" fill="none" stroke="url(#metal)" stroke-width="12"/>
+    <circle cx="0" cy="0" r="30" fill="none" stroke="#585b70" stroke-width="3" stroke-dasharray="6 6"/>
+    <circle cx="0" cy="0" r="18" fill="#313244" stroke="#9399b2" stroke-width="2"/>
+    <rect x="-6" y="-72" width="12" height="40" rx="3" fill="#585b70"/>
+    <circle cx="0" cy="-76" r="5" fill="#fab387"/>
+    <g fill="#89dceb">
+      <rect x="-40" y="-42" width="8" height="6" rx="2"/>
+      <rect x="32" y="-42" width="8" height="6" rx="2"/>
+      <rect x="-40" y="36" width="8" height="6" rx="2"/>
+      <rect x="32" y="36" width="8" height="6" rx="2"/>
+    </g>
+  </g>
+
+  <!-- Generation ship -->
+  <g transform="translate(478 142) rotate(-8)">
+    <path d="M-120 0c20-26 60-38 110-38 40 0 70 10 90 38-20 28-50 38-90 38-50 0-90-12-110-38z" fill="url(#metal)" stroke="#cdd6f4" stroke-width="1.5"/>
+    <g stroke="#585b70" stroke-width="2">
+      <path d="M-70 -30v60M-30 -36v72M10 -38v76M50 -34v68"/>
+    </g>
+    <circle cx="-20" cy="0" r="10" fill="#89dceb" opacity="0.7"/>
+    <circle cx="20" cy="0" r="7" fill="#a6e3a1" opacity="0.7"/>
+    <path d="M80 0l34 12-34 12z" fill="#fab387" opacity="0.7"/>
+  </g>
+
+  <!-- Signal arcs -->
+  <g fill="none" stroke="#89dceb" stroke-width="1.6" opacity="0.45" stroke-linecap="round">
+    <path d="M238 118c26-20 56-30 92-30"/>
+    <path d="M246 104c26-16 54-24 84-24" opacity="0.7"/>
+    <path d="M256 90c22-12 46-18 72-18" opacity="0.5"/>
+  </g>
+
+  <!-- Lag clock -->
+  <g transform="translate(682 196)">
+    <rect x="-44" y="-18" width="88" height="36" rx="6" fill="#181825" stroke="#585b70" stroke-width="2"/>
+    <text x="-34" y="5" fill="#89dceb" font-family="ui-monospace, monospace" font-size="13" letter-spacing="1">LAG 04:12</text>
+  </g>
+
+  <path d="M0 238c120-12 240-10 380 0 140 10 290 8 420-8v30H0z" fill="#11111b"/>
+</svg>

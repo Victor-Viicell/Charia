@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 
 import { behaviorSchema } from "../src/lib/behavior.js";
+import { richTextForPrompt } from "../src/lib/plain-text.js";
 import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
 import {
@@ -26,6 +27,7 @@ import {
 } from "./db/schema.js";
 import { json, readJson } from "./http.js";
 import { buildSessionPromptMessages } from "./session-prompt.js";
+import { sseResponse } from "./sse.js";
 import { getUserProviderKey } from "./secrets.js";
 
 export interface SessionBotSummary {
@@ -1638,11 +1640,11 @@ export async function updateSession(
 const SUMMARY_SYSTEM_PROMPT =
   "You write concise long-term memory summaries for an ongoing roleplay chat. " +
   "Capture important events, relationships, character details, promises, and the current situation. " +
-  "Write in plain prose, no preamble or bullet list. Return only the summary, under 180 words.";
+  "Write in the same language as the conversation, in plain prose with no preamble, no Markdown, and no bullet list. Return only the summary, under 180 words.";
 
-type ChatCompletionRole = "system" | "user" | "assistant";
+export type ChatCompletionRole = "system" | "user" | "assistant";
 
-interface ChatCompletionMessage {
+export interface ChatCompletionMessage {
   role: ChatCompletionRole;
   content: string;
 }
@@ -1749,7 +1751,7 @@ function extractDeltaText(delta: unknown): string {
 }
 
 /** Stream an OpenAI-compatible chat completion, invoking `onDelta` per chunk. */
-async function requestChatCompletionStream(
+export async function requestChatCompletionStream(
   provider: "deepseek" | "openrouter",
   apiKey: string,
   messages: ChatCompletionMessage[],
@@ -1907,7 +1909,7 @@ async function requestSummaryCompletion(
       { role: "system", content: systemPrompt },
       { role: "user", content: userPrompt },
     ],
-    { temperature: 0.4, maxTokens: 400 },
+    { temperature: 0.4, maxTokens: 1024 },
   );
 }
 
@@ -2011,6 +2013,11 @@ async function generateAssistantReply(
   };
 }
 
+const impersonateSchema = z.object({
+  /** Text in the composer used as direction for the generated message. */
+  guide: z.string().trim().max(4000).optional(),
+});
+
 /** `POST /api/sessions/:id/impersonate` — suggest a user message as the persona. */
 export async function impersonateSession(
   request: Request,
@@ -2018,6 +2025,18 @@ export async function impersonateSession(
 ): Promise<Response> {
   const userId = await currentUserId(request);
   if (!userId) return json({ error: "Sign in to write a message." }, 401);
+
+  const parsed = impersonateSchema.safeParse((await readJson(request)) ?? {});
+  if (!parsed.success) {
+    return json(
+      {
+        error:
+          parsed.error.issues[0]?.message ?? "Invalid impersonation request.",
+        issues: parsed.error.issues,
+      },
+      400,
+    );
+  }
 
   const owned = await ownedSession(id, userId);
   if (!owned) return json({ error: "Session not found." }, 404);
@@ -2073,10 +2092,36 @@ export async function impersonateSession(
     memorySummary: normalizeMemory(owned.session.memory)?.summary ?? null,
     personaLorebooks,
   });
+  const guide = parsed.data.guide?.trim();
+  const direction = guide
+    ? `\n\n[The writer left this draft in the message field as a guide for what the message should lean toward. Use it for direction, intent, and tone, but write the complete message yourself instead of repeating it unless it already fits naturally: ${guide}]`
+    : "";
   messages.push({
     role: "system",
-    content: `[Write your next reply from the point of view of ${userName}, using the chat history so far as a guideline for the writing style of ${userName}. Don't write as ${speaker} or system. Don't describe actions of ${speaker}.]`,
+    content: `[Write your next reply from the point of view of ${userName}, using the chat history so far as a guideline for the writing style of ${userName}. Don't write as ${speaker} or system. Don't describe actions of ${speaker}.]${direction}`,
   });
+
+  if (new URL(request.url).searchParams.get("stream") === "1") {
+    return sseResponse(request, async (send, signal) => {
+      const result = await requestChatCompletionStream(
+        provider.provider,
+        provider.key,
+        messages,
+        {
+          temperature: 0.9,
+          maxTokens: 512,
+          signal,
+          onDelta: (text) => send("delta", { text }),
+        },
+      );
+      if (result.aborted) return;
+      if (result.error && !result.text) {
+        send("error", { error: result.error });
+        return;
+      }
+      send("done", { text: result.text.trim() });
+    });
+  }
 
   const result = await requestChatCompletion(
     provider.provider,
@@ -2139,7 +2184,7 @@ export async function generateSessionSummary(
   const transcript = path
     .map(
       (message) =>
-        `${message.role === "user" ? "User" : speaker}: ${message.content}`,
+        `${message.role === "user" ? "User" : speaker}: ${richTextForPrompt(message.content)}`,
     )
     .join("\n\n");
   const clipped =
@@ -2150,6 +2195,33 @@ export async function generateSessionSummary(
   const userPrompt = `${
     previous ? `Existing summary:\n${previous}\n\n` : ""
   }Conversation:\n\n${clipped}\n\nWrite the updated long-term memory summary for this chat.`;
+
+  if (new URL(request.url).searchParams.get("stream") === "1") {
+    const provider = deepseekKey ? ("deepseek" as const) : ("openrouter" as const);
+    const apiKey = (deepseekKey ?? openrouterKey)!;
+    return sseResponse(request, async (send, signal) => {
+      const result = await requestChatCompletionStream(
+        provider,
+        apiKey,
+        [
+          { role: "system", content: SUMMARY_SYSTEM_PROMPT },
+          { role: "user", content: userPrompt },
+        ],
+        {
+          temperature: 0.4,
+          maxTokens: 1024,
+          signal,
+          onDelta: (text) => send("delta", { text }),
+        },
+      );
+      if (result.aborted) return;
+      if (result.error && !result.text) {
+        send("error", { error: result.error });
+        return;
+      }
+      send("done", { summary: result.text.trim() });
+    });
+  }
 
   const result = deepseekKey
     ? await requestSummaryCompletion(

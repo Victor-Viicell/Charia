@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 260" role="img" aria-label="An android holding a heating element in a maintenance bay">
+  <defs>
+    <linearGradient id="bay" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#11111b"/>
+      <stop offset="0.6" stop-color="#181825"/>
+      <stop offset="1" stop-color="#313244"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9399b2"/>
+      <stop offset="1" stop-color="#45475a"/>
+    </linearGradient>
+    <radialGradient id="lamp" cx="0.5" cy="0.2" r="0.8">
+      <stop offset="0" stop-color="#89dceb" stop-opacity="0.4"/>
+      <stop offset="1" stop-color="#89dceb" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="800" height="260" fill="url(#bay)"/>
+  <rect width="800" height="260" fill="url(#lamp)"/>
+
+  <!-- Hanging work lamp -->
+  <path d="M400 0v34" stroke="#585b70" stroke-width="2"/>
+  <path d="M374 52l26-18 26 18z" fill="#45475a"/>
+  <ellipse cx="400" cy="54" rx="16" ry="5" fill="#89dceb" opacity="0.8"/>
+
+  <!-- Workbench and tools -->
+  <rect x="60" y="188" width="680" height="14" rx="4" fill="#45475a"/>
+  <rect x="96" y="202" width="16" height="58" fill="#313244"/>
+  <rect x="688" y="202" width="16" height="58" fill="#313244"/>
+  <g stroke="#9399b2" stroke-width="3" stroke-linecap="round">
+    <path d="M118 188v-30M130 188v-22M142 188v-34M154 188v-18"/>
+  </g>
+  <rect x="626" y="152" width="74" height="36" rx="4" fill="#313244" stroke="#585b70" stroke-width="2"/>
+  <g fill="#a6e3a1">
+    <circle cx="642" cy="166" r="3"/>
+    <circle cx="660" cy="176" r="3"/>
+    <circle cx="678" cy="162" r="3"/>
+  </g>
+
+  <!-- Mika-9 -->
+  <g transform="translate(400 120)">
+    <circle cx="0" cy="-46" r="40" fill="url(#metal)" stroke="#cdd6f4" stroke-width="1.5"/>
+    <rect x="-26" y="-58" width="52" height="20" rx="8" fill="#181825"/>
+    <circle cx="0" cy="-48" r="8" fill="#89dceb"/>
+    <circle cx="0" cy="-48" r="3.4" fill="#11111b"/>
+    <path d="M-22 -12h44l18 68h-80z" fill="url(#metal)" stroke="#cdd6f4" stroke-width="1.5"/>
+    <path d="M-34 10L-76 34M34 10l42 24" stroke="#9399b2" stroke-width="10" stroke-linecap="round"/>
+    <circle cx="-84" cy="38" r="10" fill="#45475a"/>
+    <circle cx="84" cy="38" r="10" fill="#45475a"/>
+    <!-- heating element in one hand -->
+    <rect x="-122" y="26" width="36" height="14" rx="6" fill="#fab387"/>
+    <path d="M-116 26c0-10 12-10 12 0M-102 26c0-10 12-10 12 0" fill="none" stroke="#f9e2af" stroke-width="2"/>
+    <!-- screw in the other hand -->
+    <path d="M92 56h18M96 52v8M102 52v8" stroke="#cdd6f4" stroke-width="2"/>
+    <circle cx="0" cy="8" r="7" fill="#45475a" stroke="#9399b2" stroke-width="2"/>
+  </g>
+
+  <g fill="#cdd6f4" opacity="0.12">
+    <rect x="0" y="0" width="800" height="260"/>
+  </g>
+  <path d="M0 234c140-10 260-8 380 0 140 10 290 6 420-6v32H0z" fill="#181825"/>
+</svg>

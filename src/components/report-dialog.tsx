@@ -45,8 +45,8 @@ export function ReportDialog(props: ReportDialogProps) {
 
   createEffect(
     () => props.open,
-    () => {
-      if (props.open) {
+    (open) => {
+      if (open) {
         setReason(null);
         setDetails("");
         setSubmitting(false);

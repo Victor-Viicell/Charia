@@ -5,14 +5,17 @@ import { ConfirmDialog } from "~/components/confirm-dialog";
 import { LabeledField } from "~/components/form-field";
 import {
   ArrowLeftIcon,
+  BookIcon,
   ChevronRightIcon,
   EyeIcon,
   LanguagesIcon,
   PlusIcon,
   SparklesIcon,
+  SquareIcon,
   TrashIcon,
 } from "~/components/icons";
 import { PageHeader } from "~/components/page-header";
+import { RichText } from "~/components/rich-text";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
@@ -37,13 +40,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "~/components/ui/select";
-import { Spinner } from "~/components/ui/spinner";
+
 import { Textarea } from "~/components/ui/textarea";
 import { LANGUAGES } from "~/lib/catalog";
 import {
   fetchBot,
   fetchLorebook,
-  translateFieldText,
+  translateFieldTextStream,
   updateBotLocalization,
   updateLorebookLocalization,
   type BotRecord,
@@ -121,12 +124,22 @@ interface TranslateFieldProps {
   source: string;
   value: string;
   onChange: (value: string) => void;
-  onTranslate: (sourceText: string, context: string) => Promise<string>;
+  onTranslate: (
+    sourceText: string,
+    context: string,
+    options: {
+      signal: AbortSignal;
+      onDelta: (text: string) => void;
+      rich: boolean;
+    },
+  ) => Promise<string>;
   defaultLanguage: string;
   targetLanguage: string;
   multiline?: boolean;
   rows?: number;
   placeholder?: string;
+  /** Field renders through the rich-text pipeline; preserve markup and preview it. */
+  rich?: boolean;
 }
 
 /** One field with its default-language reference and an AI translate button. */
@@ -134,23 +147,41 @@ function TranslateField(props: TranslateFieldProps) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [referenceOpen, setReferenceOpen] = createSignal(false);
+  const [previewOpen, setPreviewOpen] = createSignal(false);
+  let controller: AbortController | null = null;
 
   const run = async () => {
-    if (busy()) return;
+    if (busy()) {
+      controller?.abort();
+      return;
+    }
     if (!props.source.trim()) {
       setError("Nothing to translate in the default language.");
       return;
     }
     setBusy(true);
     setError(null);
+    const abort = new AbortController();
+    controller = abort;
+    let accumulated = "";
     try {
-      const translated = await props.onTranslate(props.source, props.label);
+      const translated = await props.onTranslate(props.source, props.label, {
+        signal: abort.signal,
+        onDelta: (chunk) => {
+          accumulated += chunk;
+          props.onChange(accumulated);
+        },
+        rich: Boolean(props.rich),
+      });
       if (translated.trim()) props.onChange(translated);
     } catch (caught) {
-      setError(
-        caught instanceof Error ? caught.message : "Could not translate.",
-      );
+      if (!(caught instanceof Error && caught.name === "AbortError")) {
+        setError(
+          caught instanceof Error ? caught.message : "Could not translate.",
+        );
+      }
     } finally {
+      if (controller === abort) controller = null;
       setBusy(false);
     }
   };
@@ -163,6 +194,19 @@ function TranslateField(props: TranslateFieldProps) {
         error={error() ?? undefined}
         action={
           <div class="flex items-center gap-1.5">
+            <Show when={props.rich}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                disabled={!props.value.trim()}
+                title="Preview the translated field with rich formatting"
+                onClick={() => setPreviewOpen(true)}
+              >
+                <EyeIcon class="size-3.5" />
+                Preview
+              </Button>
+            </Show>
             <Button
               type="button"
               variant="ghost"
@@ -170,22 +214,35 @@ function TranslateField(props: TranslateFieldProps) {
               title={`View the ${props.defaultLanguage} reference`}
               onClick={() => setReferenceOpen(true)}
             >
-              <EyeIcon class="size-3.5" />
+              <BookIcon class="size-3.5" />
               Reference
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              disabled={busy()}
-              title={`Translate from ${props.defaultLanguage} to ${props.targetLanguage} with AI`}
-              onClick={() => void run()}
+            <Show
+              when={busy()}
+              fallback={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  title={`Translate from ${props.defaultLanguage} to ${props.targetLanguage} with AI`}
+                  onClick={() => void run()}
+                >
+                  <SparklesIcon class="size-3.5" />
+                  Translate
+                </Button>
+              }
             >
-              <Show when={!busy()} fallback={<Spinner class="size-3.5" />}>
-                <SparklesIcon class="size-3.5" />
-              </Show>
-              Translate
-            </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                title="Stop translating"
+                onClick={() => void run()}
+              >
+                <SquareIcon class="size-3.5" />
+                Stop
+              </Button>
+            </Show>
           </div>
         }
       >
@@ -210,6 +267,19 @@ function TranslateField(props: TranslateFieldProps) {
         </Show>
       </LabeledField>
 
+      <Show when={busy() && props.rich}>
+        <div class="space-y-1">
+          <span class="text-muted-foreground text-xs">Streaming preview</span>
+          <div class="border-border bg-muted/30 max-h-48 overflow-y-auto rounded-lg border p-3">
+            <RichText
+              text={props.value}
+              cursor={true}
+              class="text-sm leading-relaxed"
+            />
+          </div>
+        </div>
+      </Show>
+
       <Dialog open={referenceOpen()} onOpenChange={setReferenceOpen}>
         <DialogContent class="sm:max-w-lg">
           <DialogHeader>
@@ -221,11 +291,43 @@ function TranslateField(props: TranslateFieldProps) {
               {props.targetLanguage} translation.
             </DialogDescription>
           </DialogHeader>
-          <p class="bg-muted/40 max-h-[60dvh] overflow-y-auto rounded-lg border p-3 text-sm leading-relaxed whitespace-pre-wrap">
-            {props.source.trim() || "—"}
-          </p>
+          <div class="bg-muted/40 max-h-[60dvh] overflow-y-auto rounded-lg border p-3 text-sm leading-relaxed">
+            <Show
+              when={props.source.trim()}
+              fallback={<span class="text-muted-foreground">—</span>}
+            >
+              <Show
+                when={props.rich}
+                fallback={
+                  <p class="whitespace-pre-wrap">{props.source}</p>
+                }
+              >
+                <RichText text={props.source} />
+              </Show>
+            </Show>
+          </div>
         </DialogContent>
       </Dialog>
+
+      <Show when={props.rich}>
+        <Dialog open={previewOpen()} onOpenChange={setPreviewOpen}>
+          <DialogContent class="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>
+                {props.label} — {props.targetLanguage}
+              </DialogTitle>
+              <DialogDescription>
+                Preview of the translated field with Markdown, HTML, and scoped{" "}
+                {"<style>"} CSS applied. Edit the raw text in the field to
+                change it.
+              </DialogDescription>
+            </DialogHeader>
+            <div class="bg-muted/40 max-h-[60dvh] overflow-y-auto rounded-lg border p-3 text-sm leading-relaxed">
+              <RichText text={props.value} />
+            </div>
+          </DialogContent>
+        </Dialog>
+      </Show>
     </>
   );
 }
@@ -787,15 +889,28 @@ export function LocalizeBotLanguagePage() {
     setDirty(true);
   };
 
-  const translate = async (text: string, context: string) => {
+  const translate = async (
+    text: string,
+    context: string,
+    options: {
+      signal: AbortSignal;
+      onDelta: (text: string) => void;
+      rich: boolean;
+    },
+  ) => {
     const lang = language();
     if (!lang) throw new Error("Missing target language.");
-    return translateFieldText({
-      text,
-      from: defaultLanguage(),
-      to: lang,
-      context: `bot ${context}`,
-    });
+    return translateFieldTextStream(
+      {
+        text,
+        from: defaultLanguage(),
+        to: lang,
+        context: `bot ${context}`,
+        rich: options.rich,
+      },
+      { signal: options.signal },
+      { onDelta: options.onDelta },
+    );
   };
 
   const save = async () => {
@@ -852,6 +967,7 @@ export function LocalizeBotLanguagePage() {
               <TranslateField
                 id="localize-bot-tagline"
                 label="Tagline"
+                rich
                 source={bot()?.tagline ?? ""}
                 value={current().tagline ?? ""}
                 defaultLanguage={defaultLanguage()}
@@ -872,6 +988,7 @@ export function LocalizeBotLanguagePage() {
               <TranslateField
                 id="localize-bot-creator-note"
                 label="Creator's note"
+                rich
                 source={bot()?.creatorNote ?? ""}
                 value={current().creatorNote ?? ""}
                 defaultLanguage={defaultLanguage()}
@@ -884,6 +1001,7 @@ export function LocalizeBotLanguagePage() {
               <TranslateField
                 id="localize-bot-description"
                 label="Description"
+                rich
                 source={bot()?.description ?? ""}
                 value={current().description ?? ""}
                 defaultLanguage={defaultLanguage()}
@@ -896,6 +1014,7 @@ export function LocalizeBotLanguagePage() {
               <TranslateField
                 id="localize-bot-scenario"
                 label="Scenario"
+                rich
                 source={bot()?.scenario ?? ""}
                 value={current().scenario ?? ""}
                 defaultLanguage={defaultLanguage()}
@@ -908,6 +1027,7 @@ export function LocalizeBotLanguagePage() {
               <TranslateField
                 id="localize-bot-custom-instruction"
                 label="Custom instruction"
+                rich
                 source={bot()?.customInstruction ?? ""}
                 value={current().customInstruction ?? ""}
                 defaultLanguage={defaultLanguage()}
@@ -951,6 +1071,7 @@ export function LocalizeBotLanguagePage() {
                     <TranslateField
                       id={`localize-bot-greeting-${index()}`}
                       label={`Greeting ${index() + 1}`}
+                      rich
                       source={defaultGreetings()?.greetings[index()]?.text ?? ""}
                       value={greeting.text}
                       defaultLanguage={defaultLanguage()}
@@ -1258,15 +1379,28 @@ export function LocalizeLorebookLanguagePage() {
     setDirty(true);
   };
 
-  const translate = async (text: string, context: string) => {
+  const translate = async (
+    text: string,
+    context: string,
+    options: {
+      signal: AbortSignal;
+      onDelta: (text: string) => void;
+      rich: boolean;
+    },
+  ) => {
     const lang = language();
     if (!lang) throw new Error("Missing target language.");
-    return translateFieldText({
-      text,
-      from: defaultLanguage(),
-      to: lang,
-      context: `lorebook ${context}`,
-    });
+    return translateFieldTextStream(
+      {
+        text,
+        from: defaultLanguage(),
+        to: lang,
+        context: `lorebook ${context}`,
+        rich: options.rich,
+      },
+      { signal: options.signal },
+      { onDelta: options.onDelta },
+    );
   };
 
   const parseList = (raw: string) =>
@@ -1338,6 +1472,7 @@ export function LocalizeLorebookLanguagePage() {
               <TranslateField
                 id="localize-lorebook-summary"
                 label="Summary"
+                rich
                 source={book()?.summary ?? ""}
                 value={current().summary ?? ""}
                 defaultLanguage={defaultLanguage()}
@@ -1350,6 +1485,7 @@ export function LocalizeLorebookLanguagePage() {
               <TranslateField
                 id="localize-lorebook-creator-note"
                 label="Creator's note"
+                rich
                 source={book()?.creatorNote ?? ""}
                 value={current().creatorNote ?? ""}
                 defaultLanguage={defaultLanguage()}
@@ -1388,6 +1524,7 @@ export function LocalizeLorebookLanguagePage() {
                   <TranslateField
                     id={`localize-entry-content-${index()}`}
                     label="Content"
+                    rich
                     source={entry.content}
                     value={entryTranslation(index()).content ?? ""}
                     defaultLanguage={defaultLanguage()}

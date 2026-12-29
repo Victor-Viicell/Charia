@@ -1,8 +1,10 @@
+import { useLocation } from "@solidjs/router";
 import { For, Show, type ParentComponent } from "solid-js";
 
 import { Brand } from "~/components/layout/brand";
 import { ThemeSwitcher } from "~/components/theme-switcher";
 import { buttonVariants } from "~/components/ui/button";
+import { isNavLinkActive } from "~/lib/nav";
 import { cn } from "~/lib/utils";
 
 const PUBLIC_LINKS = [
@@ -10,6 +12,24 @@ const PUBLIC_LINKS = [
   { href: "/lorebooks", label: "Lorebooks" },
   { href: "/leaderboard", label: "Leaderboard" },
 ];
+
+function PublicNavLink(props: { href: string; label: string; class?: string }) {
+  const location = useLocation();
+  const active = () => isNavLinkActive(location.pathname, props.href);
+  return (
+    <a
+      href={props.href}
+      data-active={active() ? "" : undefined}
+      aria-current={active() ? "page" : undefined}
+      class={cn(
+        buttonVariants({ variant: "ghost", size: "sm" }),
+        props.class,
+      )}
+    >
+      {props.label}
+    </a>
+  );
+}
 
 export interface PublicShellProps {
   /** Render children edge-to-edge (the landing page supplies its own container). */
@@ -35,15 +55,11 @@ export const PublicShell: ParentComponent<PublicShellProps> = (props) => (
         <nav class="hidden items-center gap-1 md:flex">
           <For each={PUBLIC_LINKS}>
             {(link) => (
-              <a
+              <PublicNavLink
                 href={link.href}
-                class={cn(
-                  buttonVariants({ variant: "ghost", size: "sm" }),
-                  "text-muted-foreground data-active:text-foreground",
-                )}
-              >
-                {link.label}
-              </a>
+                label={link.label}
+                class="text-muted-foreground data-active:text-foreground"
+              />
             )}
           </For>
         </nav>
@@ -77,15 +93,11 @@ export const PublicShell: ParentComponent<PublicShellProps> = (props) => (
         <div class="mx-auto flex w-full max-w-6xl items-center gap-1 overflow-x-auto px-2 py-1.5">
           <For each={PUBLIC_LINKS}>
             {(link) => (
-              <a
+              <PublicNavLink
                 href={link.href}
-                class={cn(
-                  buttonVariants({ variant: "ghost", size: "sm" }),
-                  "shrink-0 data-active:text-foreground text-muted-foreground",
-                )}
-              >
-                {link.label}
-              </a>
+                label={link.label}
+                class="shrink-0 data-active:text-foreground text-muted-foreground"
+              />
             )}
           </For>
         </div>

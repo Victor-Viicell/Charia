@@ -25,6 +25,25 @@ function decodeEntity(entity: string): string {
   return `&${entity};`;
 }
 
+/** Strips rich HTML/CSS while keeping Markdown and line breaks for LLM prompts. */
+export function richTextForPrompt(value: string): string {
+  return value
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, "")
+    .replace(/<img\b[^>]*>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(
+      /<\/?(?:p|div|section|article|figure|figcaption|blockquote|h[1-6]|li|tr|ul|ol|table|thead|tbody)\b[^>]*>/gi,
+      "\n",
+    )
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (_match, entity: string) =>
+      decodeEntity(entity),
+    )
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /** Strips rich HTML/Markdown formatting down to readable preview text. */
 export function richTextToPlainText(value: string): string {
   return value

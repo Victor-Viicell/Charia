@@ -1,5 +1,12 @@
 import { useNavigate, useParams } from "@solidjs/router";
-import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
+import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+} from "solid-js";
 
 import { AllSessionsDialog } from "~/components/all-sessions-dialog";
 import { BotSettingsDialog } from "~/components/bot-settings-dialog";
@@ -53,7 +60,7 @@ import {
   editSessionMessage,
   fetchSecrets,
   fetchSession,
-  impersonateSession,
+  impersonateSessionStream,
   newSession,
   regenerateSessionMessage,
   sendSessionMessageStream,
@@ -69,7 +76,12 @@ import { copyText } from "~/lib/clipboard";
 import { substituteMacros, type MacroContext } from "~/lib/macros";
 import { loadPersonas, personas } from "~/lib/personas";
 import { profilePreferences } from "~/lib/profile-preferences";
-import { applyTheme, isThemeName, useTheme } from "~/lib/theme";
+import {
+  applyTheme,
+  isThemeName,
+  useTheme,
+  type ThemeName,
+} from "~/lib/theme";
 import { uploadFiles } from "~/lib/uploadthing";
 import { cn } from "~/lib/utils";
 
@@ -163,24 +175,29 @@ export function SessionPage() {
   const [streamingId, setStreamingId] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   const activeTheme = useTheme();
-  const baseTheme = activeTheme.theme();
+  const baseTheme = createMemo(() => activeTheme.theme());
   let appliedSessionTheme: string | null = null;
+  let cleanupTheme: ThemeName | null = null;
 
   createEffect(
-    () => session()?.settings.theme,
-    (themeName) => {
+    () => ({
+      themeName: session()?.settings.theme,
+      fallbackTheme: baseTheme(),
+    }),
+    ({ themeName, fallbackTheme }) => {
+      cleanupTheme = fallbackTheme;
       if (isThemeName(themeName)) {
         appliedSessionTheme = themeName;
         applyTheme(themeName);
       } else if (appliedSessionTheme) {
         appliedSessionTheme = null;
-        applyTheme(baseTheme);
+        applyTheme(fallbackTheme);
       }
     },
   );
 
   onCleanup(() => {
-    if (appliedSessionTheme) applyTheme(baseTheme);
+    if (appliedSessionTheme && cleanupTheme) applyTheme(cleanupTheme);
   });
   const [editingId, setEditingId] = createSignal<string | null>(null);
   const [editText, setEditText] = createSignal("");
@@ -199,6 +216,7 @@ export function SessionPage() {
   let endEl: HTMLDivElement | undefined;
   let attachmentInput: HTMLInputElement | undefined;
   let sendController: AbortController | null = null;
+  let impersonateController: AbortController | null = null;
   let loadSeq = 0;
 
   const transcript = () =>
@@ -206,10 +224,12 @@ export function SessionPage() {
   const siblings = () => siblingInfoMap(messages());
 
   const clearPendingAttachments = () => {
-    for (const item of pendingAttachments()) {
-      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
-    }
-    setPendingAttachments([]);
+    setPendingAttachments((current) => {
+      for (const item of current) {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      }
+      return [];
+    });
     if (attachmentInput) attachmentInput.value = "";
   };
 
@@ -297,9 +317,9 @@ export function SessionPage() {
   );
 
   createEffect(
-    () => [sessionId(), draft()] as const,
-    ([id, value]) => {
-      if (!id || !draftReady()) return;
+    () => [sessionId(), draft(), draftReady()] as const,
+    ([id, value, ready]) => {
+      if (!id || !ready) return;
       writeSessionDraft(id, value);
     },
   );
@@ -311,8 +331,8 @@ export function SessionPage() {
       const last = path[path.length - 1];
       return `${session()?.activeLeafId ?? ""}:${path.length}:${messages().length}:${last?.content.length ?? 0}`;
     },
-    () => {
-      if (loading()) return;
+    (key) => {
+      if (key === "loading") return;
       window.requestAnimationFrame(() => {
         endEl?.scrollIntoView({ block: "end" });
       });
@@ -727,20 +747,43 @@ export function SessionPage() {
   };
 
   const impersonate = async () => {
-    if (impersonating() || !session()) return;
+    if (impersonating()) {
+      impersonateController?.abort();
+      return;
+    }
+    if (!session() || sending()) return;
+    const guide = draft().trim();
     setImpersonating(true);
     setError(null);
+    setDraft("");
+    setCommandIndex(0);
+    const abort = new AbortController();
+    impersonateController = abort;
+    let accumulated = "";
     try {
-      const text = await impersonateSession(sessionId());
+      const text = await impersonateSessionStream(
+        sessionId(),
+        { signal: abort.signal, ...(guide ? { guide } : {}) },
+        {
+          onDelta: (chunk) => {
+            accumulated += chunk;
+            setDraft(accumulated);
+            setCommandIndex(0);
+          },
+        },
+      );
       setDraft(text);
       setCommandIndex(0);
     } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Could not generate a persona message.",
-      );
+      if (!(caught instanceof Error && caught.name === "AbortError")) {
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : "Could not generate a persona message.",
+        );
+      }
     } finally {
+      if (impersonateController === abort) impersonateController = null;
       setImpersonating(false);
     }
   };
@@ -1412,16 +1455,26 @@ export function SessionPage() {
                       <button
                         type="button"
                         class="text-muted-foreground hover:bg-muted hover:text-foreground grid size-9 cursor-pointer place-items-center rounded-full transition-colors disabled:opacity-50"
-                        aria-label="Generate persona impersonation"
-                        title="Write a message as your persona"
-                        disabled={impersonating() || sending()}
+                        aria-label={
+                          impersonating()
+                            ? "Stop generating impersonation"
+                            : "Generate persona impersonation"
+                        }
+                        title={
+                          impersonating()
+                            ? "Stop generating"
+                            : draft().trim()
+                              ? "Write a message as your persona, using the field text as a guide"
+                              : "Write a message as your persona"
+                        }
+                        disabled={sending()}
                         onClick={() => void impersonate()}
                       >
                         <Show
                           when={impersonating()}
                           fallback={<SparklesIcon class="size-4" />}
                         >
-                          <Spinner class="size-4" />
+                          <SquareIcon class="size-3.5 fill-current" />
                         </Show>
                       </button>
 

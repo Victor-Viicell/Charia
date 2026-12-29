@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 260" role="img" aria-label="Rain falling over a neon-lit cyberpunk street">
+  <defs>
+    <linearGradient id="city" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#11111b"/>
+      <stop offset="0.55" stop-color="#1e1e2e"/>
+      <stop offset="1" stop-color="#2a3350"/>
+    </linearGradient>
+    <linearGradient id="street" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#313244"/>
+      <stop offset="1" stop-color="#181825"/>
+    </linearGradient>
+    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f38ba8"/>
+      <stop offset="1" stop-color="#cba6f7"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="800" height="260" fill="url(#city)"/>
+
+  <!-- Skyline -->
+  <g fill="#181825" stroke="#313244" stroke-width="1.5">
+    <rect x="20" y="60" width="86" height="150"/>
+    <rect x="118" y="24" width="70" height="186"/>
+    <rect x="200" y="86" width="96" height="124"/>
+    <rect x="310" y="44" width="64" height="166"/>
+    <rect x="388" y="100" width="104" height="110"/>
+    <rect x="506" y="30" width="76" height="180"/>
+    <rect x="596" y="76" width="92" height="134"/>
+    <rect x="702" y="50" width="78" height="160"/>
+  </g>
+
+  <!-- Windows -->
+  <g fill="#89dceb" opacity="0.55">
+    <rect x="34" y="78" width="8" height="10"/><rect x="52" y="78" width="8" height="10"/>
+    <rect x="34" y="102" width="8" height="10"/><rect x="70" y="126" width="8" height="10"/>
+    <rect x="132" y="44" width="8" height="10"/><rect x="150" y="44" width="8" height="10"/>
+    <rect x="168" y="68" width="8" height="10"/><rect x="132" y="92" width="8" height="10"/>
+    <rect x="326" y="62" width="8" height="10"/><rect x="344" y="62" width="8" height="10"/>
+    <rect x="344" y="88" width="8" height="10"/><rect x="326" y="116" width="8" height="10"/>
+    <rect x="520" y="50" width="8" height="10"/><rect x="538" y="50" width="8" height="10"/>
+    <rect x="556" y="74" width="8" height="10"/><rect x="520" y="98" width="8" height="10"/>
+    <rect x="716" y="68" width="8" height="10"/><rect x="734" y="68" width="8" height="10"/>
+    <rect x="752" y="94" width="8" height="10"/>
+  </g>
+  <g fill="#f9e2af" opacity="0.5">
+    <rect x="226" y="104" width="8" height="10"/><rect x="244" y="104" width="8" height="10"/>
+    <rect x="410" y="118" width="8" height="10"/><rect x="448" y="118" width="8" height="10"/>
+    <rect x="612" y="94" width="8" height="10"/><rect x="650" y="120" width="8" height="10"/>
+  </g>
+
+  <!-- Neon signs -->
+  <g>
+    <rect x="226" y="64" width="78" height="28" rx="6" fill="none" stroke="#89dceb" stroke-width="3"/>
+    <text x="238" y="84" fill="#89dceb" font-family="ui-monospace, monospace" font-size="14" letter-spacing="2">RAIN</text>
+    <rect x="404" y="58" width="84" height="30" rx="6" fill="none" stroke="url(#neon)" stroke-width="3"/>
+    <text x="416" y="79" fill="#f38ba8" font-family="ui-monospace, monospace" font-size="14" letter-spacing="2">CHROME</text>
+    <rect x="616" y="52" width="68" height="26" rx="6" fill="none" stroke="#a6e3a1" stroke-width="3"/>
+    <text x="626" y="71" fill="#a6e3a1" font-family="ui-monospace, monospace" font-size="13" letter-spacing="2">CLINIC</text>
+  </g>
+
+  <!-- Wet street reflections -->
+  <rect x="0" y="204" width="800" height="56" fill="url(#street)"/>
+  <g opacity="0.45">
+    <rect x="236" y="208" width="58" height="4" fill="#89dceb"/>
+    <rect x="420" y="214" width="64" height="4" fill="#f38ba8"/>
+    <rect x="628" y="208" width="48" height="4" fill="#a6e3a1"/>
+    <rect x="84" y="220" width="40" height="3" fill="#89dceb"/>
+    <rect x="546" y="226" width="52" height="3" fill="#f9e2af"/>
+  </g>
+
+  <!-- Rain -->
+  <g stroke="#89dceb" stroke-width="1.3" opacity="0.45" stroke-linecap="round">
+    <path d="M40 10l-12 34M92 44l-12 34M148 8l-12 34M210 54l-12 34M268 16l-12 34M330 64l-12 34M386 22l-12 34M452 58l-12 34M510 12l-12 34M568 52l-12 34M636 20l-12 34M694 58l-12 34M752 14l-12 34"/>
+    <path d="M66 130l-10 28M184 142l-10 28M300 134l-10 28M420 148l-10 28M548 136l-10 28M672 146l-10 28"/>
+  </g>
+</svg>
