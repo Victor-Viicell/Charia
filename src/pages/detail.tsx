@@ -9,6 +9,7 @@ import {
   DefinitionList,
   type DefinitionBlock,
 } from "~/components/content-detail";
+import { UserHandle } from "~/components/user-handle";
 import {
   ArrowRightIcon,
   BookIcon,
@@ -128,6 +129,7 @@ export function EntityDetail(props: EntityDetailProps) {
       title: user.displayName,
       description: profilePreferences().bio || "This is your public profile.",
       byline: `@${user.username}`,
+      authorPlan: user.plan,
       tags: [],
       languages: [],
       meta: "Your account",
@@ -171,6 +173,21 @@ export function EntityDetail(props: EntityDetailProps) {
     const byline = item()?.byline ?? "";
     return byline.startsWith("@") ? byline.slice(1) : undefined;
   };
+  const bylineContent = (nameClass?: string) => {
+    const current = item();
+    if (!current) return null;
+    const handle = creatorHandle();
+    if (handle) {
+      return (
+        <UserHandle
+          username={handle}
+          plan={current.authorPlan ?? (isSelf() ? auth.user()?.plan : null)}
+          nameClass={nameClass}
+        />
+      );
+    }
+    return <span class={nameClass}>{current.byline}</span>;
+  };
 
   const singular = () => meta().singular.toLowerCase();
 
@@ -206,9 +223,9 @@ export function EntityDetail(props: EntityDetailProps) {
                             </h1>
                             <Badge variant="outline">{meta().singular}</Badge>
                           </div>
-                          <p class="text-muted-foreground text-sm">
-                            {current().byline}
-                          </p>
+                          <div class="text-muted-foreground text-sm">
+                            {bylineContent()}
+                          </div>
                         </div>
                       </div>
                     }
@@ -229,9 +246,9 @@ export function EntityDetail(props: EntityDetailProps) {
                               ? (auth.user()?.displayName ?? current().title)
                               : current().title}
                           </h1>
-                          <p class="text-muted-foreground truncate text-sm">
-                            {current().byline}
-                          </p>
+                          <div class="text-muted-foreground truncate text-sm">
+                            {bylineContent()}
+                          </div>
                         </div>
                       </div>
 
@@ -389,7 +406,7 @@ export function EntityDetail(props: EntityDetailProps) {
                     </div>
                     <div class="flex justify-between gap-4 sm:block sm:space-y-1">
                       <dt class="text-muted-foreground">By</dt>
-                      <dd class="font-medium">{current().byline}</dd>
+                      <dd class="font-medium">{bylineContent("font-medium")}</dd>
                     </div>
                     <div class="flex justify-between gap-4 sm:block sm:space-y-1">
                       <dt class="text-muted-foreground">Stats</dt>
@@ -447,9 +464,9 @@ export function EntityDetail(props: EntityDetailProps) {
                         </AvatarFallback>
                       </Avatar>
                       <div class="min-w-0 flex-1">
-                        <p class="truncate text-sm font-medium">
-                          {current().byline}
-                        </p>
+                        <div class="truncate text-sm font-medium">
+                          {bylineContent("font-medium")}
+                        </div>
                         <p class="text-muted-foreground text-xs">View profile</p>
                       </div>
                       <ChevronRightIcon class="text-muted-foreground size-4" />
@@ -515,6 +532,7 @@ interface BotDetail {
   nsfw: boolean;
   byline: string;
   ownerUsername: string | null;
+  ownerPlan?: import("~/lib/ink").InkTierId | null;
   anonymous: boolean;
   createdAt: number | null;
   updatedAt: number | null;
@@ -540,6 +558,7 @@ interface LorebookDetail {
   nsfw: boolean;
   byline: string;
   ownerUsername: string | null;
+  ownerPlan?: import("~/lib/ink").InkTierId | null;
   anonymous: boolean;
   createdAt: number | null;
   updatedAt: number | null;
@@ -576,6 +595,7 @@ function botDetail(record: BotRecord): BotDetail {
     nsfw: record.nsfw,
     byline: record.byline,
     ownerUsername: record.ownerUsername ?? handleFromByline(record.byline),
+    ownerPlan: record.ownerPlan ?? null,
     anonymous: record.anonymous,
     createdAt: toMillis(record.createdAt),
     updatedAt: toMillis(record.updatedAt),
@@ -605,6 +625,7 @@ function fixtureBotDetail(item: CatalogItem): BotDetail {
     nsfw: Boolean(item.nsfw),
     byline: item.byline,
     ownerUsername: handleFromByline(item.byline),
+    ownerPlan: item.authorPlan ?? null,
     anonymous: false,
     createdAt: null,
     updatedAt: null,
@@ -728,6 +749,7 @@ function lorebookDetail(record: LorebookRecord): LorebookDetail {
     nsfw: record.nsfw,
     byline: record.byline,
     ownerUsername: record.ownerUsername ?? handleFromByline(record.byline),
+    ownerPlan: record.ownerPlan ?? null,
     anonymous: record.anonymous,
     createdAt: toMillis(record.createdAt),
     updatedAt: toMillis(record.updatedAt),
@@ -750,6 +772,7 @@ function fixtureLorebookDetail(item: CatalogItem): LorebookDetail {
     nsfw: Boolean(item.nsfw),
     byline: item.byline,
     ownerUsername: handleFromByline(item.byline),
+    ownerPlan: item.authorPlan ?? null,
     anonymous: false,
     createdAt: null,
     updatedAt: null,
@@ -937,6 +960,7 @@ export function BotDetailPage() {
               nsfw={view().bot.nsfw}
               byline={view().bot.byline}
               ownerUsername={view().bot.ownerUsername}
+              ownerPlan={view().bot.ownerPlan ?? null}
               createdAt={view().bot.createdAt}
               updatedAt={view().bot.updatedAt}
               localizeHref={
@@ -1026,6 +1050,7 @@ export function LorebookDetailPage() {
               nsfw={view().book.nsfw}
               byline={view().book.byline}
               ownerUsername={view().book.ownerUsername}
+              ownerPlan={view().book.ownerPlan ?? null}
               createdAt={view().book.createdAt}
               updatedAt={view().book.updatedAt}
               localizeHref={

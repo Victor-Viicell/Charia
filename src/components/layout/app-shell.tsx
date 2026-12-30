@@ -22,6 +22,7 @@ import {
   MenuIcon,
   MessageIcon,
   PlusIcon,
+  SlidersIcon,
   TagIcon,
   TrophyIcon,
   UserIcon,
@@ -38,8 +39,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
+import { InkWellSidebar } from "~/components/ink-well";
 import { SearchField } from "~/components/search-field";
+import { UserHandle } from "~/components/user-handle";
 import { useAuth } from "~/lib/auth";
+import { isAdminEmail } from "~/lib/admin";
+import { clearInkState, refreshInk } from "~/lib/ink-store";
 import { isNavLinkActive } from "~/lib/nav";
 import { refreshUnreadCount, unreadCount } from "~/lib/notifications";
 import {
@@ -91,6 +96,11 @@ const NAV_GROUPS: NavGroupDef[] = [
     ],
   },
 ];
+
+const ADMIN_NAV_GROUP: NavGroupDef = {
+  label: "Admin",
+  items: [{ href: "/admin/ink", label: "Ink Well test", icon: SlidersIcon }],
+};
 
 const SIDEBAR_LINK_CLASS = cn(
   "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors",
@@ -146,11 +156,13 @@ function NavLink(props: NavLinkProps) {
 function SidebarContent(props: { onNavigate?: () => void }) {
   const auth = useAuth();
   const user = () => auth.user();
+  const groups = () =>
+    isAdminEmail(user()?.email) ? [...NAV_GROUPS, ADMIN_NAV_GROUP] : NAV_GROUPS;
 
   return (
     <div class="flex h-full min-h-0 flex-col">
       <nav class="min-h-0 flex-1 space-y-5 overflow-y-auto px-3 pt-4 pb-4">
-        <For each={NAV_GROUPS}>
+        <For each={groups()}>
           {(group) => (
             <div class="space-y-1">
               <p class="text-muted-foreground px-3 text-xs font-semibold tracking-wide uppercase">
@@ -165,6 +177,7 @@ function SidebarContent(props: { onNavigate?: () => void }) {
       </nav>
 
       <div class="shrink-0 space-y-3 border-t p-3">
+        <InkWellSidebar />
         <Show when={user()}>
           {(current) => (
             <div class="flex items-center gap-2">
@@ -181,9 +194,11 @@ function SidebarContent(props: { onNavigate?: () => void }) {
                 </Avatar>
                 <div class="min-w-0 flex-1">
                   <p class="truncate text-sm font-medium">{current().displayName}</p>
-                  <p class="text-muted-foreground truncate text-xs">
-                    @{current().username}
-                  </p>
+                  <UserHandle
+                    username={current().username}
+                    plan={current().plan}
+                    class="text-muted-foreground max-w-full text-xs"
+                  />
                 </div>
               </a>
               <Button
@@ -560,17 +575,28 @@ export const AppShell: ParentComponent<AppShellProps> = (props) => {
     },
   );
 
-  // Keep the unread notification badge in sync while signed in.
+  // Keep the unread notification badge and Ink Well in sync while signed in.
   createEffect(
     () => {
       if (!auth.isAuthenticated()) return null;
       return location.pathname;
     },
     (pathname) => {
-      if (pathname === null) return;
+      if (pathname === null) {
+        clearInkState();
+        return;
+      }
       void refreshUnreadCount();
+      void refreshInk();
     },
   );
+
+  if (typeof window !== "undefined") {
+    const inkTimer = window.setInterval(() => {
+      if (auth.isAuthenticated()) void refreshInk();
+    }, 60_000);
+    onCleanup(() => window.clearInterval(inkTimer));
+  }
 
   // ⌘K / Ctrl+K focuses the global search field.
   const focusSearch = (event: KeyboardEvent) => {

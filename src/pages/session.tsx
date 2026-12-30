@@ -10,9 +10,11 @@ import {
 
 import { AllSessionsDialog } from "~/components/all-sessions-dialog";
 import { BotSettingsDialog } from "~/components/bot-settings-dialog";
+import { InkWellPanel } from "~/components/ink-well";
 import { ConfirmDialog } from "~/components/confirm-dialog";
 import { getInitials } from "~/components/layout/app-shell";
 import { PersonasDialog } from "~/components/personas-dialog";
+import { PinnedMessagesDialog } from "~/components/pinned-messages-dialog";
 import { RichText } from "~/components/rich-text";
 import { SessionMemoryDialog } from "~/components/session-memory-dialog";
 import { SessionSecretsDialog } from "~/components/session-secrets-dialog";
@@ -32,6 +34,7 @@ import {
   MessageIcon,
   MoreHorizontalIcon,
   PencilIcon,
+  PinIcon,
   PlusIcon,
   ResetIcon,
   SendIcon,
@@ -60,11 +63,13 @@ import {
   editSessionMessage,
   fetchSecrets,
   fetchSession,
+  forkSession,
   impersonateSessionStream,
   newSession,
   regenerateSessionMessage,
   sendSessionMessageStream,
   setActiveMessage,
+  setMessagePinned,
   updateSession,
   type ChatAttachment,
   type SessionDetail,
@@ -74,6 +79,7 @@ import { activePathOf, siblingInfoMap } from "~/lib/session-tree";
 import { useAuth } from "~/lib/auth";
 import { copyText } from "~/lib/clipboard";
 import { substituteMacros, type MacroContext } from "~/lib/macros";
+import { refreshInk } from "~/lib/ink-store";
 import { loadPersonas, personas } from "~/lib/personas";
 import { profilePreferences } from "~/lib/profile-preferences";
 import {
@@ -86,6 +92,8 @@ import { uploadFiles } from "~/lib/uploadthing";
 import { cn } from "~/lib/utils";
 
 const DRAFT_PREFIX = "charia-session-draft:";
+/** How many messages are mounted at once; older turns load in chunks. */
+const MESSAGE_WINDOW = 40;
 
 /** Restore the unsent message text for this session, like SillyTavern's input restore. */
 function readSessionDraft(sessionId: string): string {
@@ -166,6 +174,7 @@ export function SessionPage() {
   const [sessionSettingsOpen, setSessionSettingsOpen] = createSignal(false);
   const [personasOpen, setPersonasOpen] = createSignal(false);
   const [memoryOpen, setMemoryOpen] = createSignal(false);
+  const [pinnedOpen, setPinnedOpen] = createSignal(false);
   const [treeOpen, setTreeOpen] = createSignal(false);
   const [allSessionsOpen, setAllSessionsOpen] = createSignal(false);
   const [creatingNew, setCreatingNew] = createSignal(false);
@@ -202,6 +211,8 @@ export function SessionPage() {
   const [editingId, setEditingId] = createSignal<string | null>(null);
   const [editText, setEditText] = createSignal("");
   const [messageBusy, setMessageBusy] = createSignal<string | null>(null);
+  const [pinBusy, setPinBusy] = createSignal<string | null>(null);
+  const [forkingId, setForkingId] = createSignal<string | null>(null);
   const [pendingDelete, setPendingDelete] = createSignal<SessionMessage | null>(
     null,
   );
@@ -219,9 +230,18 @@ export function SessionPage() {
   let impersonateController: AbortController | null = null;
   let loadSeq = 0;
 
-  const transcript = () =>
-    activePathOf(messages(), session()?.activeLeafId ?? null);
-  const siblings = () => siblingInfoMap(messages());
+  const transcript = createMemo(() =>
+    activePathOf(messages(), session()?.activeLeafId ?? null),
+  );
+  const siblings = createMemo(() => siblingInfoMap(messages()));
+  const [visibleCount, setVisibleCount] = createSignal(MESSAGE_WINDOW);
+  const visibleTranscript = createMemo(() => {
+    const path = transcript();
+    if (path.length <= visibleCount()) return path;
+    return path.slice(-visibleCount());
+  });
+  const hiddenMessageCount = () =>
+    Math.max(0, transcript().length - visibleTranscript().length);
 
   const clearPendingAttachments = () => {
     setPendingAttachments((current) => {
@@ -270,6 +290,7 @@ export function SessionPage() {
       setError(null);
       setEditingId(null);
       setPendingDelete(null);
+      setVisibleCount(MESSAGE_WINDOW);
       setLoading(true);
       if (!id) {
         setLoading(false);
@@ -298,6 +319,7 @@ export function SessionPage() {
     (email) => {
       if (email) {
         void loadPersonas(email).catch(() => undefined);
+        void refreshInk();
       }
     },
   );
@@ -513,6 +535,7 @@ export function SessionPage() {
     } finally {
       if (sendController === controller) sendController = null;
       setSending(false);
+      void refreshInk();
     }
   };
 
@@ -628,6 +651,47 @@ export function SessionPage() {
     }
   };
 
+  const forkFromMessage = async (message: SessionMessage) => {
+    if (forkingId() || creatingNew()) return;
+    setForkingId(message.id);
+    setError(null);
+    try {
+      const created = await forkSession(sessionId(), message.id);
+      navigate(`/sessions/${encodeURIComponent(created.session.id)}`);
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Could not fork this chat.",
+      );
+    } finally {
+      setForkingId(null);
+    }
+  };
+
+  const togglePin = async (message: SessionMessage) => {
+    if (pinBusy()) return;
+    setPinBusy(message.id);
+    setError(null);
+    try {
+      const updated = await setMessagePinned(
+        sessionId(),
+        message.id,
+        !message.pinned,
+      );
+      setSession(updated);
+      setMessages(updated.messages);
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Could not update pinned messages.",
+      );
+    } finally {
+      setPinBusy(null);
+    }
+  };
+
   const regenerate = async (messageId: string) => {
     if (messageBusy() || switching()) return;
     setMessageBusy(messageId);
@@ -644,6 +708,7 @@ export function SessionPage() {
       );
     } finally {
       setMessageBusy(null);
+      void refreshInk();
     }
   };
 
@@ -677,6 +742,11 @@ export function SessionPage() {
       name: "/memory",
       label: "Open session memory",
       run: () => setMemoryOpen(true),
+    },
+    {
+      name: "/pins",
+      label: "Open pinned messages",
+      run: () => setPinnedOpen(true),
     },
     {
       name: "/settings",
@@ -785,6 +855,7 @@ export function SessionPage() {
     } finally {
       if (impersonateController === abort) impersonateController = null;
       setImpersonating(false);
+      void refreshInk();
     }
   };
 
@@ -868,6 +939,7 @@ export function SessionPage() {
               else if (value === "bot") setSettingsOpen(true);
               else if (value === "session") setSessionSettingsOpen(true);
               else if (value === "memory") setMemoryOpen(true);
+              else if (value === "pins") setPinnedOpen(true);
               else if (value === "new") void startNewSession();
               else if (value === "sessions") setAllSessionsOpen(true);
               else if (value === "tree") setTreeOpen(true);
@@ -899,6 +971,7 @@ export function SessionPage() {
                     </div>
 
                     <div class="flex items-center gap-1.5">
+                      <InkWellPanel class="hidden sm:flex" />
                       <DropdownMenu onAction={runMenu}>
                         <DropdownMenuTrigger
                           render={(partProps) => (
@@ -930,6 +1003,10 @@ export function SessionPage() {
                             <BrainIcon />
                             Session memory
                           </DropdownMenuItem>
+                          <DropdownMenuItem value="pins">
+                            <PinIcon />
+                            Pinned messages
+                          </DropdownMenuItem>
                           <DropdownMenuItem
                             value="new"
                             disabled={creatingNew()}
@@ -949,6 +1026,9 @@ export function SessionPage() {
                       </DropdownMenu>
                     </div>
                   </div>
+                  <div class="px-3 pb-2 sm:hidden">
+                    <InkWellPanel class="w-full" />
+                  </div>
                 </header>
 
                 <main class="min-h-0 flex-1 overflow-y-auto">
@@ -965,7 +1045,26 @@ export function SessionPage() {
                         </p>
                       }
                     >
-                      <For each={transcript()}>
+                      <Show when={hiddenMessageCount() > 0}>
+                        <div class="flex justify-center">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setVisibleCount(
+                                (count) => count + MESSAGE_WINDOW,
+                              )
+                            }
+                          >
+                            Show {Math.min(hiddenMessageCount(), MESSAGE_WINDOW)}{" "}
+                            earlier message
+                            {Math.min(hiddenMessageCount(), MESSAGE_WINDOW) === 1
+                              ? ""
+                              : "s"}
+                          </Button>
+                        </div>
+                      </Show>
+                      <For each={visibleTranscript()}>
                         {(message) => {
                           const isUser = message.role === "user";
                           const branch = () => siblings().get(message.id);
@@ -973,29 +1072,35 @@ export function SessionPage() {
                           return (
                             <article
                               class={cn(
-                                "border-border bg-card/80 rounded-xl border px-3 py-2.5 shadow-sm transition-colors hover:border-foreground/20",
+                                "border-border bg-card/80 rounded-xl border px-3 py-2.5 shadow-sm transition-colors hover:border-foreground/20 [content-visibility:auto] [contain-intrinsic-size:auto_120px]",
                                 isUser && "bg-card/50",
                               )}
                             >
                               <div class="flex gap-3">
-                                <Avatar class="mt-0.5 size-10 shrink-0 rounded-xl ring-1 ring-border after:rounded-xl">
-                                  <Show when={isUser ? null : bot().avatarUrl}>
+                                <div class="bg-muted border-border mt-0.5 grid size-10 shrink-0 place-items-center overflow-hidden rounded-xl border">
+                                  <Show
+                                    when={isUser ? null : bot().avatarUrl}
+                                    fallback={
+                                      isUser ? (
+                                        <UserIcon class="text-muted-foreground size-5" />
+                                      ) : (
+                                        <span class="text-muted-foreground text-xs font-semibold">
+                                          {getInitials(speaker())}
+                                        </span>
+                                      )
+                                    }
+                                  >
                                     {(src) => (
-                                      <AvatarImage
+                                      <img
                                         src={src() ?? ""}
                                         alt=""
-                                        class="rounded-xl"
+                                        loading="lazy"
+                                        decoding="async"
+                                        class="size-full object-cover"
                                       />
                                     )}
                                   </Show>
-                                  <AvatarFallback class="rounded-xl">
-                                    {isUser ? (
-                                      <UserIcon class="size-5" />
-                                    ) : (
-                                      getInitials(speaker())
-                                    )}
-                                  </AvatarFallback>
-                                </Avatar>
+                                </div>
 
                                 <div class="min-w-0 flex-1 space-y-1.5">
                                   <div class="flex items-center gap-2">
@@ -1009,6 +1114,15 @@ export function SessionPage() {
                                     >
                                       {isUser ? "You" : speaker()}
                                     </span>
+                                    <Show when={message.pinned}>
+                                      <span
+                                        class="text-primary shrink-0"
+                                        title="Pinned memory"
+                                        aria-label="Pinned memory"
+                                      >
+                                        <PinIcon class="size-3.5" />
+                                      </span>
+                                    </Show>
                                     <div class="ml-auto flex shrink-0 items-center gap-1">
                                     <Show when={hasBranches()}>
                                       <span class="text-muted-foreground mr-0.5 text-xs tabular-nums">
@@ -1063,6 +1177,10 @@ export function SessionPage() {
                                                 macroContext(),
                                               ),
                                             ).catch(() => undefined);
+                                          } else if (value === "fork") {
+                                            void forkFromMessage(message);
+                                          } else if (value === "pin") {
+                                            void togglePin(message);
                                           } else if (value === "delete") {
                                             setPendingDelete(message);
                                           }
@@ -1114,6 +1232,29 @@ export function SessionPage() {
                                           <DropdownMenuItem value="copy">
                                             <CopyIcon class="size-3.5" />
                                             Copy message
+                                          </DropdownMenuItem>
+                                          <DropdownMenuItem
+                                            value="fork"
+                                            disabled={
+                                              forkingId() !== null ||
+                                              messageBusy() !== null ||
+                                              creatingNew()
+                                            }
+                                          >
+                                            <GitBranchIcon class="size-3.5" />
+                                            Fork chat from here
+                                          </DropdownMenuItem>
+                                          <DropdownMenuItem
+                                            value="pin"
+                                            disabled={
+                                              pinBusy() !== null ||
+                                              messageBusy() !== null
+                                            }
+                                          >
+                                            <PinIcon class="size-3.5" />
+                                            {message.pinned
+                                              ? "Unpin message"
+                                              : "Pin message"}
                                           </DropdownMenuItem>
                                           <DropdownMenuItem
                                             value="delete"
@@ -1256,6 +1397,11 @@ export function SessionPage() {
                                           setEditText(event.currentTarget.value)
                                         }
                                       />
+                                      <p class="text-muted-foreground text-xs">
+                                        Editing an older message invalidates the
+                                        prefix cache from that point and may
+                                        consume more Ink.
+                                      </p>
                                     </div>
                                     </Show>
                                   </div>
@@ -1514,116 +1660,144 @@ export function SessionPage() {
                   </form>
                 </div>
 
-                <BotSettingsDialog
-                  open={settingsOpen()}
-                  onOpenChange={setSettingsOpen}
-                  sessionId={sessionId()}
-                  snapshot={current().botSnapshot}
-                  overrides={current().botOverrides}
-                  snapshotAt={current().snapshotAt}
-                  language={current().settings.language ?? null}
-                  memorySummary={current().memory?.summary ?? null}
-                  onUpdated={(updated) => {
-                    setSession(updated);
-                    setMessages(updated.messages);
-                  }}
-                />
+                <Show when={settingsOpen()}>
+                  <BotSettingsDialog
+                    open
+                    onOpenChange={setSettingsOpen}
+                    sessionId={sessionId()}
+                    snapshot={current().botSnapshot}
+                    overrides={current().botOverrides}
+                    snapshotAt={current().snapshotAt}
+                    language={current().settings.language ?? null}
+                    memorySummary={current().memory?.summary ?? null}
+                    onUpdated={(updated) => {
+                      setSession(updated);
+                      setMessages(updated.messages);
+                    }}
+                  />
+                </Show>
 
-                <SessionSecretsDialog
-                  open={secretsOpen()}
-                  onOpenChange={setSecretsOpen}
-                />
+                <Show when={secretsOpen()}>
+                  <SessionSecretsDialog open onOpenChange={setSecretsOpen} />
+                </Show>
 
-                <SessionSettingsDialog
-                  open={sessionSettingsOpen()}
-                  onOpenChange={setSessionSettingsOpen}
-                  sessionId={sessionId()}
-                  settings={current().settings}
-                  languages={languages()}
-                  onUpdated={(updated) => {
-                    setSession(updated);
-                    setMessages(updated.messages);
-                  }}
-                  onArchive={() => {
-                    setSessionSettingsOpen(false);
-                    void archive();
-                  }}
-                />
+                <Show when={sessionSettingsOpen()}>
+                  <SessionSettingsDialog
+                    open
+                    onOpenChange={setSessionSettingsOpen}
+                    sessionId={sessionId()}
+                    settings={current().settings}
+                    languages={languages()}
+                    onUpdated={(updated) => {
+                      setSession(updated);
+                      setMessages(updated.messages);
+                    }}
+                    onArchive={() => {
+                      setSessionSettingsOpen(false);
+                      void archive();
+                    }}
+                  />
+                </Show>
 
-                <PersonasDialog
-                  open={personasOpen()}
-                  onOpenChange={setPersonasOpen}
-                  selectedId={current().settings.personaId ?? null}
-                  allowNone
-                  onSelect={(entry) => {
-                    void changePersona(entry?.id ?? null);
-                  }}
-                  onDeleted={(id) => {
-                    if (current().settings.personaId !== id) return;
-                    setSession((previous) =>
-                      previous
-                        ? {
-                            ...previous,
-                            settings: { ...previous.settings, personaId: null },
-                          }
-                        : previous,
-                    );
-                  }}
-                />
+                <Show when={personasOpen()}>
+                  <PersonasDialog
+                    open
+                    onOpenChange={setPersonasOpen}
+                    selectedId={current().settings.personaId ?? null}
+                    allowNone
+                    onSelect={(entry) => {
+                      void changePersona(entry?.id ?? null);
+                    }}
+                    onDeleted={(id) => {
+                      if (current().settings.personaId !== id) return;
+                      setSession((previous) =>
+                        previous
+                          ? {
+                              ...previous,
+                              settings: { ...previous.settings, personaId: null },
+                            }
+                          : previous,
+                      );
+                    }}
+                  />
+                </Show>
 
-                <SessionMemoryDialog
-                  open={memoryOpen()}
-                  onOpenChange={setMemoryOpen}
-                  sessionId={sessionId()}
-                  memory={current().memory}
-                  messageCount={transcript().length}
-                  onUpdated={(updated) => {
-                    setSession(updated);
-                    setMessages(updated.messages);
-                  }}
-                />
+                <Show when={memoryOpen()}>
+                  <SessionMemoryDialog
+                    open
+                    onOpenChange={setMemoryOpen}
+                    sessionId={sessionId()}
+                    memory={current().memory}
+                    messageCount={transcript().length}
+                    onUpdated={(updated) => {
+                      setSession(updated);
+                      setMessages(updated.messages);
+                    }}
+                  />
+                </Show>
 
-                <AllSessionsDialog
-                  open={allSessionsOpen()}
-                  onOpenChange={setAllSessionsOpen}
-                  currentSessionId={sessionId()}
-                  botId={bot().id}
-                  botName={bot().name}
-                  onDeleted={(id) => {
-                    if (id === sessionId()) {
-                      setAllSessionsOpen(false);
-                      navigate("/my_sessions");
-                    }
-                  }}
-                />
+                <Show when={pinnedOpen()}>
+                  <PinnedMessagesDialog
+                    open
+                    onOpenChange={setPinnedOpen}
+                    messages={messages()}
+                    speaker={speaker()}
+                    busyId={pinBusy()}
+                    onJump={(messageId) => {
+                      setPinnedOpen(false);
+                      void goToMessage(messageId, "message");
+                    }}
+                    onUnpin={(message) => void togglePin(message)}
+                  />
+                </Show>
 
-                <SessionTreeDialog
-                  open={treeOpen()}
-                  onOpenChange={setTreeOpen}
-                  messages={messages()}
-                  activeLeafId={current().activeLeafId}
-                  botName={speaker()}
-                  botAvatarUrl={bot().avatarUrl}
-                  botInitials={getInitials(speaker())}
-                  onJump={(messageId) => {
-                    setTreeOpen(false);
-                    void goToMessage(messageId, "message");
-                  }}
-                />
+                <Show when={allSessionsOpen()}>
+                  <AllSessionsDialog
+                    open
+                    onOpenChange={setAllSessionsOpen}
+                    currentSessionId={sessionId()}
+                    botId={bot().id}
+                    botName={bot().name}
+                    onDeleted={(id) => {
+                      if (id === sessionId()) {
+                        setAllSessionsOpen(false);
+                        navigate("/my_sessions");
+                      }
+                    }}
+                  />
+                </Show>
 
-                <ConfirmDialog
-                  open={pendingDelete() !== null}
-                  onOpenChange={(open) => {
-                    if (!open) setPendingDelete(null);
-                  }}
-                  title="Delete this message?"
-                  description="This message and any replies that follow it will be permanently removed."
-                  confirmLabel="Delete message"
-                  onConfirm={async () => {
-                    const target = pendingDelete();
-                    if (target) await removeMessage(target.id);
-                  }}
-                />
+                <Show when={treeOpen()}>
+                  <SessionTreeDialog
+                    open
+                    onOpenChange={setTreeOpen}
+                    messages={messages()}
+                    activeLeafId={current().activeLeafId}
+                    botName={speaker()}
+                    botAvatarUrl={bot().avatarUrl}
+                    botInitials={getInitials(speaker())}
+                    onJump={(messageId) => {
+                      setTreeOpen(false);
+                      void goToMessage(messageId, "message");
+                    }}
+                  />
+                </Show>
+
+                <Show when={pendingDelete() !== null}>
+                  <ConfirmDialog
+                    open
+                    onOpenChange={(open) => {
+                      if (!open) setPendingDelete(null);
+                    }}
+                    title="Delete this message?"
+                    description="This message and any replies that follow it will be permanently removed."
+                    confirmLabel="Delete message"
+                    onConfirm={async () => {
+                      const target = pendingDelete();
+                      if (target) await removeMessage(target.id);
+                    }}
+                  />
+                </Show>
               </>
             );
           }}

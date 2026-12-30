@@ -1,5 +1,11 @@
 import { relations, sql } from "drizzle-orm";
-import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
+import {
+  sqliteTable,
+  text,
+  integer,
+  real,
+  index,
+} from "drizzle-orm/sqlite-core";
 
 export const user = sqliteTable("user", {
   id: text("id").primaryKey(),
@@ -18,6 +24,14 @@ export const user = sqliteTable("user", {
     .$onUpdate(() => /* @__PURE__ */ new Date())
     .notNull(),
   plan: text("plan").default("free"),
+  billingPeriod: text("billing_period").default("monthly"),
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeSubscriptionId: text("stripe_subscription_id"),
+  /** Ink Well economy state; computed lazily from timestamps. */
+  inkBalance: real("ink_balance").notNull().default(0),
+  inkMaxCapacity: integer("ink_max_capacity").notNull().default(1500),
+  inkRegenPerMin: real("ink_regen_per_min").notNull().default(0.5),
+  inkLastUpdatedAt: integer("ink_last_updated_at", { mode: "timestamp_ms" }),
 });
 
 export const session = sqliteTable(

@@ -505,6 +505,8 @@ export interface SessionMemory {
   summary: string;
   /** Active-path message count when the summary was last saved. */
   messageCount: number;
+  /** Last message id folded into the rolling summary by sawtooth pruning. */
+  prunedThroughId?: string | null;
   updatedAt: number;
 }
 
@@ -575,6 +577,8 @@ export const chatMessages = sqliteTable(
     content: text("content").notNull(),
     /** Images and files attached to this message. */
     attachments: text("attachments", { mode: "json" }).$type<ChatAttachment[] | null>(),
+    /** Pinned messages stay in the prompt as long-term memories. */
+    pinned: integer("pinned", { mode: "boolean" }).notNull().default(false),
     createdAt: timestamp("created_at"),
   },
   (table) => [

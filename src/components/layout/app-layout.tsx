@@ -29,6 +29,7 @@ const PROTECTED_ROUTES = [
   "/sessions",
   "/subscription",
   "/notifications",
+  "/admin",
 ];
 
 function isProtectedPath(pathname: string): boolean {

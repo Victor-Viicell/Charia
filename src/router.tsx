@@ -32,6 +32,7 @@ import { NotificationsPage } from "~/pages/notifications";
 import { ProfilePage } from "~/pages/profile";
 import { SearchPage } from "~/pages/search";
 import { SessionPage } from "~/pages/session";
+import { InkWellTestPage } from "~/pages/ink-test";
 import { SubscriptionPage } from "~/pages/subscription";
 import { UserDetailPage } from "~/pages/user-detail";
 
@@ -84,6 +85,9 @@ export const routes = defineRoutes([
   { path: "/subscription", component: SubscriptionPage },
   { path: "/leaderboard", component: LeaderboardPage },
   { path: "/notifications", component: NotificationsPage },
+
+  // Internal admin tools
+  { path: "/admin/ink", component: InkWellTestPage },
 
   // Catch-all
   { path: "*404", component: NotFoundPage },

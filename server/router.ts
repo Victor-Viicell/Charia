@@ -104,6 +104,30 @@ async function dispatch(request: Request): Promise<Response> {
     return handleAuth(req);
   }
 
+  if (path === "/api/billing/checkout") {
+    if (req.method !== "POST") return methodNotAllowed();
+    const { createCheckout } = await import("./billing.js");
+    return createCheckout(req);
+  }
+
+  if (path === "/api/billing/portal") {
+    if (req.method !== "POST") return methodNotAllowed();
+    const { createPortalSession } = await import("./billing.js");
+    return createPortalSession(req);
+  }
+
+  if (path === "/api/billing/webhook") {
+    if (req.method !== "POST") return methodNotAllowed();
+    const { handleBillingWebhook } = await import("./billing.js");
+    return handleBillingWebhook(req);
+  }
+
+  if (path === "/api/ink") {
+    if (req.method !== "GET") return methodNotAllowed();
+    const { getInk } = await import("./ink.js");
+    return getInk(req);
+  }
+
   if (path === "/api/uploadthing") return uploadthing(req);
   if (path === "/api/uploads/delete") return deleteUpload(req);
 
@@ -291,6 +315,13 @@ async function dispatch(request: Request): Promise<Response> {
         const { regenerateMessage } = await import("./sessions.js");
         return regenerateMessage(req, sessionId, messageId);
       }
+      if (fourth === "pin") {
+        if (req.method !== "PUT" && req.method !== "PATCH") {
+          return methodNotAllowed();
+        }
+        const { setMessagePinned } = await import("./sessions.js");
+        return setMessagePinned(req, sessionId, messageId);
+      }
       if (!fourth) {
         if (req.method === "PATCH" || req.method === "PUT") {
           const { editMessage } = await import("./sessions.js");
@@ -302,6 +333,11 @@ async function dispatch(request: Request): Promise<Response> {
         }
       }
       return methodNotAllowed();
+    }
+    if (action === "fork") {
+      if (req.method !== "POST") return methodNotAllowed();
+      const { forkSession } = await import("./sessions.js");
+      return forkSession(req, sessionId);
     }
     if (action === "archive") {
       if (req.method !== "POST") return methodNotAllowed();

@@ -33,6 +33,8 @@ export interface CatalogItem {
   description: string;
   /** Author handle or short byline shown under the title. */
   byline: string;
+  /** Creator's subscription tier, shown as a badge beside the handle. */
+  authorPlan?: import("./ink").InkTierId | null;
   tags: string[];
   /** Languages the content is available in. */
   languages: string[];

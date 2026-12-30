@@ -28,6 +28,7 @@ import {
 } from "~/components/ui/dropdown-menu";
 import { getInitials } from "~/components/layout/app-shell";
 import { StatTooltip } from "~/components/stat-tooltip";
+import { UserHandle } from "~/components/user-handle";
 import { useAuth } from "~/lib/auth";
 import type { CatalogItem, CatalogKind } from "~/lib/catalog";
 import { copyText } from "~/lib/clipboard";
@@ -341,6 +342,24 @@ export function CatalogCard(props: CatalogCardProps) {
     const handle = byline.slice(1).trim();
     return handle ? `/users/${encodeURIComponent(handle)}` : undefined;
   };
+  const authorHandle = () => {
+    const byline = props.item.byline.trim();
+    if (!byline.startsWith("@") || byline === "@Anonymous") return undefined;
+    return byline.slice(1).trim() || undefined;
+  };
+  const bylineContent = (nameClass?: string) => {
+    const handle = authorHandle();
+    if (handle) {
+      return (
+        <UserHandle
+          username={handle}
+          plan={props.item.authorPlan}
+          nameClass={nameClass}
+        />
+      );
+    }
+    return <span class={nameClass}>{props.item.byline}</span>;
+  };
 
   if (props.kind === "users") {
     return (
@@ -360,9 +379,9 @@ export function CatalogCard(props: CatalogCardProps) {
             <p class="truncate font-semibold transition-colors group-hover:text-primary">
               {props.item.title}
             </p>
-            <p class="text-muted-foreground truncate text-sm">
-              {props.item.byline}
-            </p>
+            <div class="text-muted-foreground truncate text-sm">
+              {bylineContent()}
+            </div>
           </div>
         </div>
       </a>
@@ -477,7 +496,7 @@ export function CatalogCard(props: CatalogCardProps) {
                 when={authorHref()}
                 fallback={
                   <span class="text-primary min-w-0 truncate font-medium">
-                    {props.item.byline}
+                    {bylineContent("font-medium")}
                   </span>
                 }
               >
@@ -491,7 +510,7 @@ export function CatalogCard(props: CatalogCardProps) {
                       navigate(target());
                     }}
                   >
-                    {props.item.byline}
+                    {bylineContent("font-medium")}
                   </button>
                 )}
               </Show>

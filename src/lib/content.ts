@@ -1,4 +1,5 @@
 import type { BehaviorSettings } from "./behavior";
+import type { InkState, InkTierId } from "./ink";
 import type { ThemeName } from "./theme";
 import type {
   BotTranslations,
@@ -35,6 +36,7 @@ export interface BotSummary {
   avatarUrl: string | null;
   byline: string;
   ownerUsername: string | null;
+  ownerPlan?: InkTierId | null;
   createdAt: number;
   totalTokens?: number;
   likes?: number;
@@ -79,6 +81,7 @@ export interface LorebookSummary {
   avatarUrl: string | null;
   byline: string;
   ownerUsername: string | null;
+  ownerPlan?: InkTierId | null;
   entryCount: number;
   createdAt: number;
   totalTokens?: number;
@@ -122,6 +125,7 @@ export interface PublicUser {
   username: string;
   displayName: string;
   avatarUrl: string | null;
+  plan: InkTierId;
   createdAt: number;
 }
 
@@ -149,6 +153,7 @@ export interface NotificationItem {
     username: string;
     displayName: string;
     avatarUrl: string | null;
+    plan: InkTierId;
   } | null;
 }
 
@@ -183,6 +188,7 @@ export interface SessionMessage {
   role: "user" | "assistant" | "system";
   content: string;
   attachments?: ChatAttachment[];
+  pinned?: boolean;
   createdAt: number;
 }
 
@@ -203,7 +209,14 @@ export interface SessionMemory {
   summary: string;
   /** Active-path message count when the summary was last saved. */
   messageCount: number;
+  /** Last message folded into the rolling summary by sawtooth pruning. */
+  prunedThroughId?: string | null;
   updatedAt: number;
+}
+
+export async function fetchInk(): Promise<InkState> {
+  const data = await request<{ ink: InkState }>("/api/ink");
+  return data.ink;
 }
 
 export type SecretProvider = "deepseek" | "openrouter";
@@ -614,6 +627,7 @@ export interface LeaderboardEntry {
   username: string;
   displayName: string;
   avatarUrl: string | null;
+  plan: InkTierId;
   cards: number;
   followers: number;
   favorites: number;
@@ -745,6 +759,19 @@ export async function newSession(
 }
 
 /** Update the session's memory summary or settings. */
+export async function forkSession(
+  id: string,
+  messageId?: string,
+): Promise<{ session: SessionDetail; created: boolean }> {
+  return request<{ session: SessionDetail; created: boolean }>(
+    `/api/sessions/${encodeURIComponent(id)}/fork`,
+    {
+      method: "POST",
+      body: JSON.stringify(messageId ? { messageId } : {}),
+    },
+  );
+}
+
 export async function updateSession(
   id: string,
   patch: SessionPatch,
@@ -984,6 +1011,18 @@ export async function deleteSessionMessage(
   const data = await request<{ session: SessionDetail }>(
     `/api/sessions/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}`,
     { method: "DELETE" },
+  );
+  return data.session;
+}
+
+export async function setMessagePinned(
+  id: string,
+  messageId: string,
+  pinned: boolean,
+): Promise<SessionDetail> {
+  const data = await request<{ session: SessionDetail }>(
+    `/api/sessions/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/pin`,
+    { method: "PUT", body: JSON.stringify({ pinned }) },
   );
   return data.session;
 }

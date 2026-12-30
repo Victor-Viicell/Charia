@@ -43,6 +43,8 @@ export interface SessionPromptInput {
   /** Fallback name for the user when no persona is selected. */
   accountName: string;
   memorySummary: string | null;
+  /** Pinned messages kept in long-term memory for every request. */
+  pinnedMessages?: ChatMessageRow[];
   /** Live lorebooks linked to the session's persona, used alongside the session's own. */
   personaLorebooks?: LorebookSnapshot[];
 }
@@ -251,9 +253,22 @@ async function buildSessionPromptSections(
 ): Promise<PromptSection[]> {
   const { session, path, persona, accountName, memorySummary } = input;
   const bot = effectiveBot(session);
+  const userName = persona?.name?.trim() || accountName;
+  const pinnedMemories = (input.pinnedMessages ?? [])
+    .filter((message) => message.pinned && message.content.trim())
+    .sort(
+      (a, b) =>
+        a.createdAt.getTime() - b.createdAt.getTime() ||
+        a.id.localeCompare(b.id),
+    )
+    .map((message) => {
+      const author = message.role === "user" ? userName : bot.speaker;
+      return `${author}: ${richTextForPrompt(message.content)}`;
+    })
+    .join("\n\n");
   const sections = buildPromptSections({
     speaker: bot.speaker,
-    userName: persona?.name ?? accountName,
+    userName,
     description: bot.description,
     scenario: bot.scenario,
     behavior: bot.behavior,
@@ -262,6 +277,7 @@ async function buildSessionPromptSections(
     language: session.settings?.language ?? null,
     persona,
     memorySummary,
+    pinnedMemories,
     worldInfo: await worldInfoText(
       session,
       path,
@@ -275,14 +291,22 @@ async function buildSessionPromptSections(
   }));
 }
 
+export interface SessionPromptParts {
+  /** Static prefix: instructions, character card, world state, post-history. */
+  staticMessages: PromptMessage[];
+  /** Rolling summary block, only present once the session has one. */
+  summaryMessage: PromptMessage | null;
+  /** Append-only chat history for the active branch. */
+  historyMessages: PromptMessage[];
+}
+
 /**
- * Flatten sections into chat-completion messages, expanding the chatHistory
- * marker with the active branch's messages (prefixed by the "[Start a new
- * Chat]" marker, as SillyTavern does).
+ * Split the ordered prompt into the sawtooth layers: cached static prefix,
+ * rolling summary, and append-only chat history.
  */
-export async function buildSessionPromptMessages(
+export async function buildSessionPromptParts(
   input: SessionPromptInput,
-): Promise<PromptMessage[]> {
+): Promise<SessionPromptParts> {
   const sections = await buildSessionPromptSections(input);
   const bot = effectiveBot(input.session);
   const macros: MacroContext = {
@@ -293,11 +317,14 @@ export async function buildSessionPromptMessages(
     scenario: bot.scenario,
     personality: behaviorPromptText(bot.behavior),
   };
-  const messages: PromptMessage[] = [];
+  const staticMessages: PromptMessage[] = [];
+  let summaryMessage: PromptMessage | null = null;
+  const historyMessages: PromptMessage[] = [];
+
   for (const section of sections) {
     if (section.identifier === "chatHistory") {
       if (input.path.length > 0) {
-        messages.push({ role: "system", content: "[Start a new Chat]" });
+        historyMessages.push({ role: "system", content: "[Start a new Chat]" });
       }
       for (const message of input.path) {
         const role: PromptRole =
@@ -312,7 +339,7 @@ export async function buildSessionPromptMessages(
                 .map((attachment) => attachment.name)
                 .join(", ")}]`
             : "";
-        messages.push({
+        historyMessages.push({
           role,
           content: substituteMacros(
             richTextForPrompt(`${message.content}${attachmentNote}`),
@@ -324,10 +351,31 @@ export async function buildSessionPromptMessages(
     }
     const content = section.content.trim();
     if (!content) continue;
-    messages.push({
+    const promptMessage: PromptMessage = {
       role: section.role,
       content: substituteMacros(content, macros),
-    });
+    };
+    if (section.identifier === "summary") {
+      summaryMessage = promptMessage;
+    } else {
+      staticMessages.push(promptMessage);
+    }
   }
-  return messages;
+  return { staticMessages, summaryMessage, historyMessages };
+}
+
+/**
+ * Flatten sections into chat-completion messages, expanding the chatHistory
+ * marker with the active branch's messages (prefixed by the "[Start a new
+ * Chat]" marker, as SillyTavern does).
+ */
+export async function buildSessionPromptMessages(
+  input: SessionPromptInput,
+): Promise<PromptMessage[]> {
+  const parts = await buildSessionPromptParts(input);
+  return [
+    ...parts.staticMessages,
+    ...(parts.summaryMessage ? [parts.summaryMessage] : []),
+    ...parts.historyMessages,
+  ];
 }

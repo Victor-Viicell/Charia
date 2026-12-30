@@ -32,6 +32,7 @@ import {
   type CommentItem,
   type CommentTargetType,
 } from "~/lib/comments";
+import { UserHandle } from "~/components/user-handle";
 import { cn } from "~/lib/utils";
 
 type SortOrder = "top" | "recent";
@@ -260,9 +261,11 @@ export function CommentsSection(props: CommentsSectionProps) {
       <div class="min-w-0 flex-1 space-y-1.5">
         <div class="flex items-start justify-between gap-2">
           <p class="min-w-0 text-sm leading-tight">
-            <span class="truncate font-semibold">
-              @{comment.author.username}
-            </span>
+            <UserHandle
+              username={comment.author.username}
+              plan={comment.author.plan}
+              nameClass="font-semibold"
+            />
             <span class="text-muted-foreground">
               {" "}
               · {timeAgo(comment.createdAt)}
@@ -480,9 +483,11 @@ export function CommentsSection(props: CommentsSectionProps) {
                 <div class="text-muted-foreground flex items-center gap-1 px-1 text-xs">
                   <span>
                     Replying to{" "}
-                    <span class="text-foreground font-medium">
-                      @{target().author.username}
-                    </span>
+                    <UserHandle
+                      username={target().author.username}
+                      plan={target().author.plan}
+                      class="text-foreground font-medium"
+                    />
                   </span>
                   <Button
                     type="button"

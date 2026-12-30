@@ -1,5 +1,6 @@
 import { eq, isNotNull, or, sql } from "drizzle-orm";
 
+import { normalizeInkTier, type InkTierId } from "../src/lib/ink.js";
 import { db } from "./db/drizzle.js";
 import {
   bots,
@@ -18,6 +19,7 @@ export interface LeaderboardEntry {
   username: string;
   displayName: string;
   avatarUrl: string | null;
+  plan: InkTierId;
   /** Bots + lorebooks owned by the creator. */
   cards: number;
   followers: number;
@@ -63,6 +65,7 @@ export async function getLeaderboard(): Promise<Response> {
         username: user.username,
         name: user.name,
         image: user.image,
+        plan: user.plan,
       })
       .from(user)
       .where(isNotNull(user.username)),
@@ -151,6 +154,7 @@ export async function getLeaderboard(): Promise<Response> {
       username,
       displayName: row.name || username,
       avatarUrl: row.image ?? null,
+      plan: normalizeInkTier(row.plan),
       cards: 0,
       followers: 0,
       favorites: 0,

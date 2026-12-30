@@ -7,6 +7,7 @@ import {
 } from "solid-js";
 
 import { authClient } from "./auth-client";
+import { normalizeBillingPeriod, normalizeInkTier } from "./ink";
 import type { AuthUser, Plan } from "./schemas";
 
 export type { Plan } from "./schemas";
@@ -23,6 +24,7 @@ interface SessionUser {
   image?: string | null;
   createdAt: Date | string;
   plan?: string | null;
+  billingPeriod?: string | null;
 }
 
 interface SessionData {
@@ -39,15 +41,17 @@ export interface AuthContextValue {
   logout: () => Promise<void>;
   updateProfile: (
     patch: Partial<
-      Pick<AuthUser, "displayName" | "plan" | "avatarUrl" | "username">
+      Pick<AuthUser, "displayName" | "avatarUrl" | "username">
     >,
   ) => Promise<void>;
+  /** Re-fetch the session (e.g. after Stripe checkout or a plan change). */
+  refresh: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue>();
 
 function toPlan(value: unknown): Plan {
-  return value === "plus" || value === "pro" ? value : "free";
+  return normalizeInkTier(value);
 }
 
 /** Map Better Auth's user onto the app's existing profile shape. */
@@ -60,6 +64,7 @@ function toAuthUser(user: SessionUser): AuthUser {
     displayName: user.name || handle,
     email,
     plan: toPlan(user.plan),
+    billingPeriod: normalizeBillingPeriod(user.billingPeriod),
     joinedAt: new Date(user.createdAt).toISOString(),
     avatarUrl: user.image ?? null,
   };
@@ -104,15 +109,14 @@ export const AuthProvider: ParentComponent = (props) => {
       await authClient.signOut();
       await refresh();
     },
+    refresh,
     updateProfile: async (patch) => {
       const payload: {
         name?: string;
-        plan?: string;
         image?: string | null;
         username?: string;
       } = {};
       if (patch.displayName !== undefined) payload.name = patch.displayName;
-      if (patch.plan !== undefined) payload.plan = patch.plan;
       if (patch.avatarUrl !== undefined) payload.image = patch.avatarUrl;
       if (patch.username !== undefined) payload.username = patch.username;
       if (Object.keys(payload).length === 0) return;

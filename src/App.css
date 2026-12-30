@@ -510,6 +510,105 @@
 }
 
 /* ==========================================================================
+ * Tiered metallic usernames & tier titles
+ * ========================================================================== */
+.user-handle-text,
+.tier-name-text {
+  --tier-metal: linear-gradient(
+    110deg,
+    #78818d 0%,
+    #e2e7ed 24%,
+    #9aa3af 45%,
+    #ffffff 52%,
+    #88919e 62%,
+    #d5dce4 84%,
+    #828b97 100%
+  );
+  background-image:
+    linear-gradient(
+      110deg,
+      transparent 0%,
+      transparent 44%,
+      rgba(255, 255, 255, 0.55) 50%,
+      transparent 56%,
+      transparent 100%
+    ),
+    var(--tier-metal);
+  background-size: 220% 100%, 100% 100%;
+  background-position: 100% 0, 0 0;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  font-weight: 700;
+  display: inline-block;
+}
+
+/* Free — Brushed Steel */
+.user-handle-text[data-tier="free"],
+.tier-name-text[data-tier="free"] {
+  --tier-metal: linear-gradient(
+    110deg,
+    #8a939e 0%,
+    #e6ebf0 25%,
+    #9ca5b0 46%,
+    #ffffff 52%,
+    #8d96a2 62%,
+    #dce2e8 85%,
+    #8a939e 100%
+  );
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.45));
+}
+
+/* Starter — Burnished Bronze / Copper */
+.user-handle-text[data-tier="starter"],
+.tier-name-text[data-tier="starter"] {
+  --tier-metal: linear-gradient(
+    110deg,
+    #a86432 0%,
+    #f3c192 25%,
+    #b86e39 46%,
+    #ffebd6 52%,
+    #9e5a2b 62%,
+    #e5ab76 85%,
+    #a86432 100%
+  );
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.5));
+}
+
+/* Pro — Royal Amethyst Chrome */
+.user-handle-text[data-tier="pro"],
+.tier-name-text[data-tier="pro"] {
+  --tier-metal: linear-gradient(
+    110deg,
+    #8b5cf6 0%,
+    #ddd6fe 25%,
+    #9333ea 46%,
+    #f5f3ff 52%,
+    #7e22ce 62%,
+    #c4b5fd 85%,
+    #8b5cf6 100%
+  );
+  filter: drop-shadow(0 1px 6px rgba(168, 85, 247, 0.35));
+}
+
+/* Ultra — 24k Radiant Gold */
+.user-handle-text[data-tier="ultra"],
+.tier-name-text[data-tier="ultra"] {
+  --tier-metal: linear-gradient(
+    110deg,
+    #d97706 0%,
+    #fde68a 24%,
+    #b45309 45%,
+    #fffbeb 52%,
+    #d97706 62%,
+    #fcd34d 84%,
+    #b45309 100%
+  );
+  filter: drop-shadow(0 1px 8px rgba(245, 158, 11, 0.38));
+}
+
+/* ==========================================================================
  * Card grids
  *
  * Columns follow the available content width rather than the viewport, so

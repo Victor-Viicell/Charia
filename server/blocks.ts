@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { normalizeInkTier } from "../src/lib/ink.js";
 import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
 import { blocks, user } from "./db/schema.js";
@@ -28,6 +29,7 @@ export async function listBlocks(request: Request): Promise<Response> {
       username: user.username,
       name: user.name,
       image: user.image,
+      plan: user.plan,
       createdAt: user.createdAt,
     })
     .from(blocks)
@@ -41,6 +43,7 @@ export async function listBlocks(request: Request): Promise<Response> {
       username: row.username!.trim(),
       displayName: row.name || row.username!.trim(),
       avatarUrl: row.image ?? null,
+      plan: normalizeInkTier(row.plan),
       createdAt: row.createdAt.getTime(),
     }));
   return json({ blocked });

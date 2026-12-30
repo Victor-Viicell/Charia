@@ -6,6 +6,7 @@ import {
   lorebookFormSchema,
   type LorebookFormValues,
 } from "../../src/lib/schemas.js";
+import { getInkTierConfig } from "../../src/lib/ink.js";
 import { formatTag } from "../../src/lib/tag-format.js";
 import { db } from "./drizzle.js";
 import { bots, lorebooks, user } from "./schema.js";
@@ -33,7 +34,7 @@ interface SeedUser {
   handle: string;
   name: string;
   email: string;
-  plan: "free" | "plus" | "pro";
+  plan: "free" | "starter" | "pro" | "ultra";
   bio: string;
   joined: number;
 }
@@ -51,7 +52,7 @@ const USERS: SeedUser[] = [
     handle: "orbitdrift",
     name: "orbitdrift",
     email: "orbit@charia.example",
-    plan: "plus",
+    plan: "starter",
     bio: "Writes pilots, smugglers, and the ships that love them.",
     joined: 365,
   },
@@ -75,7 +76,7 @@ const USERS: SeedUser[] = [
     handle: "circuitbloom",
     name: "circuitbloom",
     email: "circuit@charia.example",
-    plan: "plus",
+    plan: "starter",
     bio: "Android stories about memory, maintenance, and meaning.",
     joined: 210,
   },
@@ -91,7 +92,7 @@ const USERS: SeedUser[] = [
     handle: "verdant",
     name: "verdant",
     email: "verdant@charia.example",
-    plan: "plus",
+    plan: "starter",
     bio: "Courts, etiquette, and the politics of who sits where.",
     joined: 132,
   },
@@ -1335,13 +1336,19 @@ async function main(): Promise<void> {
   await db.delete(lorebooks).where(like(lorebooks.id, "seed_%"));
   await db.delete(user).where(like(user.id, "seed_%"));
 
+  const now = new Date();
   for (const seed of USERS) {
+    const tier = getInkTierConfig(seed.plan);
     await db.insert(user).values({
       id: userId(seed.handle),
       name: seed.name,
       email: seed.email,
       emailVerified: true,
       plan: seed.plan,
+      inkBalance: tier.maxCapacity,
+      inkMaxCapacity: tier.maxCapacity,
+      inkRegenPerMin: tier.regenPerMinute,
+      inkLastUpdatedAt: now,
       createdAt: daysAgo(seed.joined),
       updatedAt: daysAgo(seed.joined),
     });

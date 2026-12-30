@@ -15,6 +15,8 @@ interface ImportMetaEnv {
   readonly VITE_AUTH_URL?: string;
   /** Where the Android APK is hosted; defaults to `/charia-android.apk`. */
   readonly VITE_ANDROID_APK_URL?: string;
+  /** Comma-separated allowlist of staff emails for internal admin pages. */
+  readonly VITE_ADMIN_EMAILS?: string;
 }
 
 interface ImportMeta {

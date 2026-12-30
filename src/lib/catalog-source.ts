@@ -62,6 +62,7 @@ function botToItem(bot: BotSummary): CatalogItem {
     title: bot.name,
     description: richTextToPlainText(bot.tagline || bot.description),
     byline: bot.byline,
+    authorPlan: bot.ownerPlan ?? null,
     tags: bot.tags,
     languages: bot.languages,
     meta: sinceLabel(Number(bot.createdAt)),
@@ -86,6 +87,7 @@ function lorebookToItem(lorebook: LorebookSummary): CatalogItem {
     title: lorebook.name,
     description: richTextToPlainText(lorebook.summary),
     byline: lorebook.byline,
+    authorPlan: lorebook.ownerPlan ?? null,
     tags: lorebook.tags,
     languages: lorebook.languages,
     meta: `${lorebook.entryCount} ${lorebook.entryCount === 1 ? "entry" : "entries"}`,
@@ -111,12 +113,14 @@ function userToItem(user: {
   username: string;
   displayName: string;
   avatarUrl: string | null;
+  plan?: import("./ink").InkTierId | null;
 }): CatalogItem {
   return {
     id: user.username,
     title: user.displayName,
     description: "",
     byline: `@${user.username}`,
+    authorPlan: user.plan ?? null,
     tags: [],
     languages: [],
     meta: "",

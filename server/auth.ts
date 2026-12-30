@@ -47,13 +47,29 @@ export const auth = betterAuth({
       enabled: true,
     },
     additionalFields: {
-      // Subscriptions are still a UI mock; a real billing flow must set this
-      // server-side instead of trusting the client.
+      // Billing state is owned by the Stripe webhook (server side); clients
+      // must never be able to set their own plan.
       plan: {
         type: "string",
         required: false,
         defaultValue: "free",
-        input: true,
+        input: false,
+      },
+      billingPeriod: {
+        type: "string",
+        required: false,
+        defaultValue: "monthly",
+        input: false,
+      },
+      stripeCustomerId: {
+        type: "string",
+        required: false,
+        input: false,
+      },
+      stripeSubscriptionId: {
+        type: "string",
+        required: false,
+        input: false,
       },
     },
   },

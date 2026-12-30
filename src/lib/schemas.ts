@@ -8,9 +8,13 @@ export const envSchema = z.object({
   VITE_SUPABASE_PUBLISHABLE_KEY: z.string().min(1),
 });
 
-/** Subscription plans a user can be on. */
-export const planSchema = z.enum(["free", "plus", "pro"]);
+/** Subscription plans a user can be on (the Ink Well tiers). */
+export const planSchema = z.enum(["free", "starter", "pro", "ultra"]);
 export type Plan = z.infer<typeof planSchema>;
+
+/** How a paid plan is billed. Weekly plans use a scaled-down Ink Well. */
+export const billingPeriodSchema = z.enum(["monthly", "weekly"]);
+export type BillingPeriod = z.infer<typeof billingPeriodSchema>;
 
 /** A signed-in user as persisted in local storage. */
 export const authUserSchema = z.object({
@@ -20,6 +24,7 @@ export const authUserSchema = z.object({
   displayName: z.string().min(1).trim(),
   email: z.string().trim().toLowerCase(),
   plan: planSchema,
+  billingPeriod: billingPeriodSchema,
   joinedAt: z.iso.datetime(),
   avatarUrl: z.string().nullable(),
 });

@@ -13,6 +13,7 @@ import {
 import { ReportDialog } from "~/components/report-dialog";
 import { PaginatedList } from "~/components/pagination";
 import { CatalogCard } from "~/components/catalog-card";
+import { UserHandle } from "~/components/user-handle";
 import { NotFoundPanel } from "~/pages/not-found";
 import { Badge } from "~/components/ui/badge";
 import { Button, buttonVariants } from "~/components/ui/button";
@@ -124,6 +125,8 @@ export function UserDetailPage() {
     isSelf()
       ? (auth.user()?.username ?? handle())
       : (profile()?.username ?? handle());
+  const profilePlan = () =>
+    isSelf() ? (auth.user()?.plan ?? "free") : (profile()?.plan ?? "free");
   const avatarUrl = () => {
     if (isSelf()) return auth.user()?.avatarUrl ?? null;
     return profile()?.avatarUrl ?? null;
@@ -184,6 +187,7 @@ export function UserDetailPage() {
     title: user.displayName,
     description: "",
     byline: `@${user.username}`,
+    authorPlan: user.plan,
     tags: [],
     languages: [],
     meta: "",
@@ -206,6 +210,7 @@ export function UserDetailPage() {
       title: user.displayName || name,
       description: "",
       byline: `@${name}`,
+      authorPlan: user.plan,
       tags: [],
       languages: [],
       meta: "",
@@ -488,9 +493,11 @@ export function UserDetailPage() {
                 <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">
                   {displayName()}
                 </h1>
-                <p class="text-primary text-base font-semibold">
-                  @{username()}
-                </p>
+                <UserHandle
+                  username={username()}
+                  plan={profilePlan()}
+                  class="text-primary text-base font-semibold"
+                />
               </div>
 
               <Show when={bio()}>

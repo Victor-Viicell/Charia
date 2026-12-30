@@ -9,6 +9,7 @@ import {
   TrophyIcon,
 } from "~/components/icons";
 import { PageHeader } from "~/components/page-header";
+import { UserHandle } from "~/components/user-handle";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
 import { fetchLeaderboard, type LeaderboardEntry } from "~/lib/content";
@@ -202,9 +203,11 @@ function LeaderboardTable(props: {
                       <p class="truncate font-medium">
                         {row.entry.displayName}
                       </p>
-                      <p class="text-muted-foreground truncate text-xs">
-                        @{row.entry.username}
-                      </p>
+                      <UserHandle
+                        username={row.entry.username}
+                        plan={row.entry.plan}
+                        class="text-muted-foreground text-xs"
+                      />
                     </div>
                     <span class="text-right font-medium tabular-nums">
                       {props.segment.format(row.value)}

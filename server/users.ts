@@ -1,5 +1,6 @@
 import { asc, isNotNull, sql } from "drizzle-orm";
 
+import { normalizeInkTier, type InkTierId } from "../src/lib/ink.js";
 import { db } from "./db/drizzle.js";
 import { user } from "./db/schema.js";
 import { json } from "./http.js";
@@ -9,6 +10,7 @@ export interface PublicUser {
   username: string;
   displayName: string;
   avatarUrl: string | null;
+  plan: InkTierId;
   createdAt: number;
 }
 
@@ -22,6 +24,7 @@ function toPublicUser(row: UserRow): PublicUser | null {
     username,
     displayName: row.name || username,
     avatarUrl: row.image ?? null,
+    plan: normalizeInkTier(row.plan),
     createdAt: row.createdAt.getTime(),
   };
 }

@@ -1,0 +1,136 @@
+import { Show, createMemo } from "solid-js";
+
+import {
+  currentInkBalance,
+  formatInkDrops,
+  formatInkRate,
+  getInkTierConfig,
+} from "~/lib/ink";
+import { inkNow, inkState } from "~/lib/ink-store";
+import { cn } from "~/lib/utils";
+
+function useLiveInk() {
+  const state = () => inkState();
+  const balance = createMemo(() => {
+    const value = state();
+    if (!value) return 0;
+    return currentInkBalance(
+      value.balance,
+      value.capacity,
+      value.regenPerMinute,
+      value.lastUpdatedAt,
+      inkNow(),
+    );
+  });
+  const percent = createMemo(() => {
+    const value = state();
+    if (!value || value.capacity <= 0) return 0;
+    return Math.min(100, Math.max(0, (balance() / value.capacity) * 100));
+  });
+  return { state, balance, percent };
+}
+
+/** Compact Ink Well meter shown in the main navigation sidebar. */
+export function InkWellSidebar() {
+  const { state, balance, percent } = useLiveInk();
+  return (
+    <div class="bg-muted/40 space-y-1.5 rounded-lg border px-3 py-2">
+      <div class="flex items-center justify-between gap-2 text-xs">
+        <span class="font-medium">Ink Well</span>
+        <Show when={state()}>
+          {(ink) => (
+            <span class="text-muted-foreground">
+              {ink().tierName} · {formatInkRate(ink().regenPerMinute)}
+            </span>
+          )}
+        </Show>
+      </div>
+      <Show
+        when={state()}
+        fallback={<p class="text-muted-foreground text-xs">Loading…</p>}
+      >
+        {(ink) => (
+          <>
+            <div class="flex items-baseline justify-between gap-2 text-xs tabular-nums">
+              <span class="font-semibold">
+                {formatInkDrops(balance())}
+                <span class="text-muted-foreground font-normal">
+                  {" "}
+                  / {formatInkDrops(ink().capacity)} drops
+                </span>
+              </span>
+              <span class="text-muted-foreground">{Math.round(percent())}%</span>
+            </div>
+            <div class="bg-muted h-1.5 overflow-hidden rounded-full">
+              <div
+                class="bg-primary h-full rounded-full transition-[width]"
+                style={{ width: `${percent()}%` }}
+              />
+            </div>
+          </>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+/** Larger Ink Well readout for the chat screen header. */
+export function InkWellPanel(props: { class?: string }) {
+  const { state, balance, percent } = useLiveInk();
+  return (
+    <div
+      class={cn(
+        "bg-muted/40 flex min-w-44 flex-col gap-1 rounded-lg border px-3 py-1.5",
+        props.class,
+      )}
+    >
+      <Show
+        when={state()}
+        fallback={
+          <p class="text-muted-foreground text-xs">Ink Well loading…</p>
+        }
+      >
+        {(ink) => (
+          <>
+            <div class="flex items-center justify-between gap-3 text-xs">
+              <span class="font-medium">Ink Well</span>
+              <span class="text-muted-foreground">
+                {ink().tierName} · {formatInkRate(ink().regenPerMinute)}
+              </span>
+            </div>
+            <div class="flex items-center gap-2">
+              <div class="bg-muted h-1.5 min-w-20 flex-1 overflow-hidden rounded-full">
+                <div
+                  class="bg-primary h-full rounded-full transition-[width]"
+                  style={{ width: `${percent()}%` }}
+                />
+              </div>
+              <span class="text-xs font-medium tabular-nums">
+                {formatInkDrops(balance())} /{" "}
+                {formatInkDrops(ink().capacity)}
+              </span>
+            </div>
+          </>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+/** Tier details shown where space allows (e.g. session sidebar). */
+export function InkWellTierLine() {
+  const tier = createMemo(() => {
+    const value = inkState();
+    return value ? getInkTierConfig(value.tier) : null;
+  });
+  return (
+    <Show when={tier()}>
+      {(config) => (
+        <p class="text-muted-foreground text-xs">
+          {config().name} tier · {config().maxContext.toLocaleString()} token
+          context · {config().maxTokens} token replies
+        </p>
+      )}
+    </Show>
+  );
+}

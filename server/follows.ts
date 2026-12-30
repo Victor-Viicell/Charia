@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { normalizeInkTier, type InkTierId } from "../src/lib/ink.js";
 import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
 import { follows, user } from "./db/schema.js";
@@ -31,6 +32,7 @@ function publicUser(row: {
   username: string | null;
   name: string;
   image: string | null;
+  plan: string | null;
   createdAt: Date;
 }): PublicUser | null {
   const username = row.username?.trim();
@@ -40,6 +42,7 @@ function publicUser(row: {
     username,
     displayName: row.name || username,
     avatarUrl: row.image ?? null,
+    plan: normalizeInkTier(row.plan),
     createdAt: row.createdAt.getTime(),
   };
 }
@@ -64,6 +67,7 @@ export async function getFollows(request: Request): Promise<Response> {
       username: user.username,
       name: user.name,
       image: user.image,
+      plan: user.plan,
       createdAt: user.createdAt,
     })
     .from(follows)
@@ -76,6 +80,7 @@ export async function getFollows(request: Request): Promise<Response> {
       username: user.username,
       name: user.name,
       image: user.image,
+      plan: user.plan,
       createdAt: user.createdAt,
     })
     .from(follows)

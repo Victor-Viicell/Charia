@@ -7,6 +7,7 @@ import { CommentsSection } from "~/components/comments-section";
 import { ReportDialog } from "~/components/report-dialog";
 import { RichText } from "~/components/rich-text";
 import { StatTooltip } from "~/components/stat-tooltip";
+import { UserHandle } from "~/components/user-handle";
 import {
   BookIcon,
   BotIcon,
@@ -103,6 +104,7 @@ export interface ContentDetailProps {
   nsfw: boolean;
   byline: string;
   ownerUsername: string | null;
+  ownerPlan?: import("~/lib/ink").InkTierId | null;
   createdAt: number | null;
   updatedAt: number | null;
   /** Link to the localization page, shown to the owner. */
@@ -436,6 +438,24 @@ export function ContentDetail(props: ContentDetailProps) {
     props.ownerUsername
       ? `/users/${encodeURIComponent(props.ownerUsername)}`
       : undefined;
+  const bylineHandle = () => {
+    const byline = props.byline.trim();
+    if (!byline.startsWith("@") || byline === "@Anonymous") return undefined;
+    return byline.slice(1).trim() || undefined;
+  };
+  const bylineLabel = (nameClass?: string) => {
+    const handle = bylineHandle();
+    if (handle) {
+      return (
+        <UserHandle
+          username={handle}
+          plan={props.ownerPlan}
+          nameClass={nameClass}
+        />
+      );
+    }
+    return <span class={nameClass}>{props.byline}</span>;
+  };
 
   const actionIcon = () => (
     <Show
@@ -615,14 +635,14 @@ export function ContentDetail(props: ContentDetailProps) {
                     By{" "}
                     <Show
                       when={creatorHref()}
-                      fallback={<span class="not-italic">{props.byline}</span>}
+                      fallback={bylineLabel("not-italic")}
                     >
                       {(href) => (
                         <a
                           href={href()}
                           class="text-primary not-italic hover:underline"
                         >
-                          {props.byline}
+                          {bylineLabel("not-italic")}
                         </a>
                       )}
                     </Show>
@@ -637,7 +657,10 @@ export function ContentDetail(props: ContentDetailProps) {
                     when={creatorHref()}
                     fallback={
                       <Show when={props.byline}>
-                        <span> by {props.byline}</span>
+                        <span>
+                          {" "}
+                          by {bylineLabel("not-italic")}
+                        </span>
                       </Show>
                     }
                   >
@@ -649,7 +672,7 @@ export function ContentDetail(props: ContentDetailProps) {
                           href={href()}
                           class="text-primary not-italic hover:underline"
                         >
-                          {props.byline}
+                          {bylineLabel("not-italic")}
                         </a>
                       </>
                     )}

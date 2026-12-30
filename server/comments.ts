@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { normalizeInkTier, type InkTierId } from "../src/lib/ink.js";
 import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
 import {
@@ -47,6 +48,7 @@ export interface CommentView {
     name: string;
     username: string;
     avatarUrl: string | null;
+    plan: InkTierId;
   };
   likes: number;
   dislikes: number;
@@ -115,6 +117,7 @@ async function selectCommentViews(
       name: user.name,
       username: user.username,
       image: user.image,
+      plan: user.plan,
     })
     .from(user)
     .where(inArray(user.id, authorIds));
@@ -142,6 +145,7 @@ async function selectCommentViews(
         name: author?.name ?? "Unknown",
         username: handle,
         avatarUrl: author?.image ?? null,
+        plan: normalizeInkTier(author?.plan),
       },
       likes: vote.likes,
       dislikes: vote.dislikes,

@@ -6,6 +6,7 @@ import {
   behaviorSchema,
   buildSystemPrompt,
 } from "../src/lib/behavior.js";
+import { normalizeInkTier, type InkTierId } from "../src/lib/ink.js";
 import { botFormSchema } from "../src/lib/schemas.js";
 import { formatTag } from "../src/lib/tag-format.js";
 import { auth } from "./auth.js";
@@ -29,6 +30,7 @@ type BotSummary = {
   avatarUrl: string | null;
   byline: string;
   ownerUsername: string | null;
+  ownerPlan: InkTierId | null;
   createdAt: number;
   totalTokens: number;
   likes: number;
@@ -154,6 +156,7 @@ async function toSummary(
   row: BotRow,
   ownerName: string | null,
   ownerUsername: string | null,
+  ownerPlan: string | null,
   engagement: EngagementCounts = { likes: 0, dislikes: 0, favorites: 0 },
   stats: BotSessionStats = { sessions: 0, messagesReceived: 0 },
 ): Promise<BotSummary> {
@@ -172,6 +175,7 @@ async function toSummary(
       ? "Anonymous"
       : `@${ownerHandle(ownerName, ownerUsername)}`,
     ownerUsername: row.anonymous ? null : ownerUsername,
+    ownerPlan: row.anonymous ? null : normalizeInkTier(ownerPlan),
     createdAt: row.createdAt.getTime(),
     totalTokens: await botTotalTokens(row),
     likes: engagement.likes,
@@ -198,7 +202,12 @@ export async function listBots(request: Request): Promise<Response> {
   }
 
   const rows = await db
-    .select({ bot: bots, ownerName: user.name, ownerUsername: user.username })
+    .select({
+      bot: bots,
+      ownerName: user.name,
+      ownerUsername: user.username,
+      ownerPlan: user.plan,
+    })
     .from(bots)
     .leftJoin(user, eq(bots.ownerId, user.id))
     .where(
@@ -228,6 +237,7 @@ export async function listBots(request: Request): Promise<Response> {
           row.bot,
           row.ownerName,
           row.ownerUsername,
+          row.ownerPlan,
           engagement.get(row.bot.slug),
           stats.get(row.bot.id),
         ),
@@ -239,7 +249,12 @@ export async function listBots(request: Request): Promise<Response> {
 /** `GET /api/bots/:slug` — full bot record. */
 export async function getBot(request: Request, slug: string): Promise<Response> {
   const [row] = await db
-    .select({ bot: bots, ownerName: user.name, ownerUsername: user.username })
+    .select({
+      bot: bots,
+      ownerName: user.name,
+      ownerUsername: user.username,
+      ownerPlan: user.plan,
+    })
     .from(bots)
     .leftJoin(user, eq(bots.ownerId, user.id))
     .where(eq(bots.slug, slug))
@@ -264,6 +279,9 @@ export async function getBot(request: Request, slug: string): Promise<Response> 
         ? "Anonymous"
         : `@${ownerHandle(row.ownerName, row.ownerUsername)}`,
       ownerUsername: row.bot.anonymous ? null : row.ownerUsername,
+      ownerPlan: row.bot.anonymous
+        ? null
+        : normalizeInkTier(row.ownerPlan),
       sessions: stats?.sessions ?? 0,
       messagesReceived: stats?.messagesReceived ?? 0,
     },
@@ -377,7 +395,12 @@ export async function createBot(request: Request): Promise<Response> {
   }
 
   const [row] = await db
-    .select({ bot: bots, ownerName: user.name, ownerUsername: user.username })
+    .select({
+      bot: bots,
+      ownerName: user.name,
+      ownerUsername: user.username,
+      ownerPlan: user.plan,
+    })
     .from(bots)
     .leftJoin(user, eq(bots.ownerId, user.id))
     .where(and(eq(bots.id, id), eq(bots.ownerId, ownerId)))
@@ -389,6 +412,7 @@ export async function createBot(request: Request): Promise<Response> {
         ...row.bot,
         byline: `@${ownerHandle(row.ownerName, row.ownerUsername)}`,
         ownerUsername: row.ownerUsername,
+        ownerPlan: normalizeInkTier(row.ownerPlan),
       },
     },
     201,

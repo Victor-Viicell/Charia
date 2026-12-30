@@ -9,9 +9,14 @@ import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
 import { bots, lorebooks, type GreetingsByLanguage } from "./db/schema.js";
 import { json, readJson } from "./http.js";
+import { chargeInkFromRawUsage } from "./ink.js";
 import { getUserProviderKey } from "./secrets.js";
-import { requestChatCompletionStream } from "./sessions.js";
+import {
+  requestChatCompletion,
+  requestChatCompletionStream,
+} from "./sessions.js";
 import { sseResponse } from "./sse.js";
+import { countTokens } from "./tokens.js";
 
 async function currentUserId(request: Request): Promise<string | null> {
   const session = await auth.api.getSession({ headers: request.headers });
@@ -258,6 +263,9 @@ export async function translateText(request: Request): Promise<Response> {
     (context ? `This text is a ${context}. ` : "") +
     "Return only the translated text with no preamble, notes, or surrounding quotes.";
 
+  const translationPromptTokens =
+    (await countTokens(system)) + (await countTokens(input.text)) + 8;
+
   if (new URL(request.url).searchParams.get("stream") === "1") {
     return sseResponse(request, async (send, signal) => {
       const streamRestore = createMarkupStreamRestorer(input.tokens);
@@ -272,12 +280,21 @@ export async function translateText(request: Request): Promise<Response> {
           temperature: 0.3,
           maxTokens: 4096,
           signal,
+          userId,
           onDelta: (chunk) => {
             const ready = streamRestore.push(chunk);
             if (ready) send("delta", { text: ready });
           },
         },
       );
+      if (result.usage || result.text.trim() || (result.aborted && !result.error)) {
+        await chargeInkFromRawUsage(userId, result.usage, {
+          promptTokens: translationPromptTokens,
+          completionTokens: result.usage
+            ? 0
+            : await countTokens(result.text.trim()),
+        });
+      }
       if (result.aborted) return;
       const tail = streamRestore.flush();
       if (tail) send("delta", { text: tail });
@@ -289,91 +306,26 @@ export async function translateText(request: Request): Promise<Response> {
     });
   }
 
-  const endpoint =
-    provider === "deepseek"
-      ? "https://api.deepseek.com/chat/completions"
-      : "https://openrouter.ai/api/v1/chat/completions";
-  const model = provider === "deepseek" ? "deepseek-chat" : "openrouter/auto";
-  const headers: Record<string, string> = {
-    "content-type": "application/json",
-    authorization: `Bearer ${apiKey}`,
-  };
-  if (provider === "openrouter") {
-    headers["HTTP-Referer"] = "https://charia.app";
-    headers["X-Title"] = "Charia";
+  const result = await requestChatCompletion(
+    provider,
+    apiKey,
+    [
+      { role: "system", content: system },
+      { role: "user", content: input.text },
+    ],
+    { temperature: 0.3, maxTokens: 4096, userId },
+  );
+  if ("error" in result) {
+    return json({ error: result.error }, 502);
   }
 
-  let response: Response;
-  try {
-    response = await fetch(endpoint, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        model,
-        temperature: 0.3,
-        max_tokens: 4096,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: input.text },
-        ],
-      }),
-    });
-  } catch {
-    return json(
-      {
-        error:
-          "Could not reach the AI provider. Check your connection and try again.",
-      },
-      502,
-    );
-  }
-
-  const data = (await response.json().catch(() => null)) as {
-    choices?: { message?: { content?: unknown } }[];
-    error?: { message?: unknown } | string;
-    message?: unknown;
-  } | null;
-
-  if (!response.ok) {
-    const rawError = data?.error;
-    const providerMessage =
-      typeof rawError === "string"
-        ? rawError
-        : rawError &&
-            typeof rawError === "object" &&
-            typeof (rawError as { message?: unknown }).message === "string"
-          ? (rawError as { message: string }).message
-          : typeof data?.message === "string"
-            ? data.message
-            : "";
-    return json(
-      {
-        error:
-          providerMessage ||
-          `The provider rejected the translation (${response.status}).`,
-      },
-      502,
-    );
-  }
-
-  const content = data?.choices?.[0]?.message?.content;
-  let translated = "";
-  if (typeof content === "string") {
-    translated = content;
-  } else if (Array.isArray(content)) {
-    translated = content
-      .map((part) =>
-        part &&
-        typeof part === "object" &&
-        typeof (part as { text?: unknown }).text === "string"
-          ? (part as { text: string }).text
-          : "",
-      )
-      .join("");
-  }
-  translated = input.restore(translated.trim());
+  const translated = input.restore(result.text.trim());
   if (!translated) {
     return json({ error: "The provider returned an empty translation." }, 502);
   }
+  await chargeInkFromRawUsage(userId, result.usage, {
+    promptTokens: translationPromptTokens,
+    completionTokens: result.usage ? 0 : await countTokens(translated),
+  });
   return json({ text: translated });
 }

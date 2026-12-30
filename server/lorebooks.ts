@@ -1,6 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { normalizeInkTier, type InkTierId } from "../src/lib/ink.js";
 import { lorebookFormSchema } from "../src/lib/schemas.js";
 import { formatTag } from "../src/lib/tag-format.js";
 import { auth } from "./auth.js";
@@ -23,6 +24,7 @@ type LorebookSummary = {
   avatarUrl: string | null;
   byline: string;
   ownerUsername: string | null;
+  ownerPlan: InkTierId | null;
   entryCount: number;
   createdAt: number;
   totalTokens: number;
@@ -73,6 +75,7 @@ async function toSummary(
   row: LorebookRow,
   ownerName: string | null,
   ownerUsername: string | null,
+  ownerPlan: string | null,
   engagement: EngagementCounts = { likes: 0, dislikes: 0, favorites: 0 },
 ): Promise<LorebookSummary> {
   const entries = row.entries ?? [];
@@ -94,6 +97,7 @@ async function toSummary(
       ? "Anonymous"
       : `@${ownerHandle(ownerName, ownerUsername)}`,
     ownerUsername: row.anonymous ? null : ownerUsername,
+    ownerPlan: row.anonymous ? null : normalizeInkTier(ownerPlan),
     entryCount: entries.length,
     createdAt: row.createdAt.getTime(),
     totalTokens,
@@ -123,6 +127,7 @@ export async function listLorebooks(request: Request): Promise<Response> {
       book: lorebooks,
       ownerName: user.name,
       ownerUsername: user.username,
+      ownerPlan: user.plan,
     })
     .from(lorebooks)
     .leftJoin(user, eq(lorebooks.ownerId, user.id))
@@ -149,6 +154,7 @@ export async function listLorebooks(request: Request): Promise<Response> {
           row.book,
           row.ownerName,
           row.ownerUsername,
+          row.ownerPlan,
           engagement.get(row.book.slug),
         ),
       ),
@@ -166,6 +172,7 @@ export async function getLorebook(
       book: lorebooks,
       ownerName: user.name,
       ownerUsername: user.username,
+      ownerPlan: user.plan,
     })
     .from(lorebooks)
     .leftJoin(user, eq(lorebooks.ownerId, user.id))
@@ -192,6 +199,9 @@ export async function getLorebook(
         ? "Anonymous"
         : `@${ownerHandle(row.ownerName, row.ownerUsername)}`,
       ownerUsername: row.book.anonymous ? null : row.ownerUsername,
+      ownerPlan: row.book.anonymous
+        ? null
+        : normalizeInkTier(row.ownerPlan),
     },
   });
 }
@@ -274,6 +284,7 @@ export async function createLorebook(request: Request): Promise<Response> {
       book: lorebooks,
       ownerName: user.name,
       ownerUsername: user.username,
+      ownerPlan: user.plan,
     })
     .from(lorebooks)
     .leftJoin(user, eq(lorebooks.ownerId, user.id))
@@ -291,6 +302,7 @@ export async function createLorebook(request: Request): Promise<Response> {
         },
         byline: `@${ownerHandle(row.ownerName, row.ownerUsername)}`,
         ownerUsername: row.ownerUsername,
+        ownerPlan: normalizeInkTier(row.ownerPlan),
       },
     },
     201,

@@ -5,6 +5,8 @@
  */
 const API_BASE = import.meta.env.VITE_API_URL ?? "";
 
+import type { InkTierId } from "./ink";
+
 export type CommentTargetType = "bot" | "lorebook";
 
 export interface CommentAuthor {
@@ -12,6 +14,7 @@ export interface CommentAuthor {
   name: string;
   username: string;
   avatarUrl: string | null;
+  plan: InkTierId;
 }
 
 export interface CommentItem {

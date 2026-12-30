@@ -21,6 +21,7 @@ export type PromptSectionId =
   | "charDescription"
   | "charPersonality"
   | "scenario"
+  | "pinnedMemories"
   | "summary"
   | "chatHistory"
   | "postHistory";
@@ -70,24 +71,31 @@ export const PROMPT_SECTIONS: PromptSectionMeta[] = [
     placeholder: "Add a scenario to give the chat a starting situation.",
   },
   {
+    id: "pinnedMemories",
+    label: "Pinned memories",
+    hint: "Messages you pinned to keep in long-term memory, included in the cached prefix.",
+    placeholder:
+      "Pinned messages appear here so the character always remembers them.",
+  },
+  {
+    id: "postHistory",
+    label: "Post-history instructions",
+    hint: "Post-history instruction and reply language. Kept in the cached static prefix for append-only caching.",
+    placeholder:
+      "Post-history instructions and the session language appear here when set.",
+  },
+  {
     id: "summary",
     label: "Chat summary",
-    hint: "The session's long-term memory summary.",
+    hint: "The session's rolling long-term memory summary (updated when old turns are pruned).",
     placeholder:
       "The session's memory summary appears here once one is saved.",
   },
   {
     id: "chatHistory",
     label: "Chat history",
-    hint: "Messages along the active branch.",
+    hint: "Messages along the active branch, appended in order for prefix caching.",
     placeholder: "The active conversation branch appears here.",
-  },
-  {
-    id: "postHistory",
-    label: "Post-history instructions",
-    hint: "Post-history instruction and reply language, placed after the chat history.",
-    placeholder:
-      "Post-history instructions and the session language appear here when set.",
   },
 ];
 
@@ -104,6 +112,7 @@ export interface PromptPreviewInput {
   language?: string | null;
   persona?: { name?: string; description?: string } | null;
   memorySummary?: string | null;
+  pinnedMemories?: string;
   /** Already-matched lorebook entries for the session. */
   worldInfo?: string;
 }
@@ -146,6 +155,9 @@ export function buildPromptSections(
       .filter(Boolean)
       .join("\n\n"),
     scenario: richTextForPrompt(input.scenario ?? ""),
+    pinnedMemories: richTextForPrompt(input.pinnedMemories ?? "")
+      ? `Pinned memories from this chat:\n${richTextForPrompt(input.pinnedMemories ?? "")}`
+      : "",
     summary: richTextForPrompt(input.memorySummary ?? "")
       ? `Summary of this chat so far:\n${richTextForPrompt(input.memorySummary ?? "")}`
       : "",

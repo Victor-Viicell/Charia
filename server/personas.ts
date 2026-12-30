@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, ne, or } from "drizzle-orm";
 
+import { getInkTierConfig } from "../src/lib/ink.js";
 import { personaFormSchema } from "../src/lib/schemas.js";
 import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
@@ -11,6 +12,7 @@ import {
   type PersonaRow,
 } from "./db/schema.js";
 import { json, readJson } from "./http.js";
+import { getInkStateForUser } from "./ink.js";
 import { utapi } from "./uploadthing.js";
 
 interface PersonaLinkedLorebook {
@@ -145,6 +147,26 @@ export async function createPersona(request: Request): Promise<Response> {
   const userId = await currentUserId(request);
   if (!userId) {
     return json({ error: "Sign in to create a persona." }, 401);
+  }
+
+  const inkState = await getInkStateForUser(userId);
+  if (!inkState) return json({ error: "Account not found." }, 404);
+  const tier = getInkTierConfig(inkState.tier);
+  if (tier.maxPersonas !== null) {
+    const existing = await db
+      .select({ id: personas.id })
+      .from(personas)
+      .where(eq(personas.userId, userId));
+    if (existing.length >= tier.maxPersonas) {
+      return json(
+        {
+          error: `Your ${tier.name} plan allows up to ${tier.maxPersonas} personas. Upgrade to add more.`,
+          code: "persona_limit_reached",
+          limit: tier.maxPersonas,
+        },
+        403,
+      );
+    }
   }
 
   const parsed = personaFormSchema.safeParse(await readJson(request));

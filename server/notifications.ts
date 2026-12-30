@@ -1,5 +1,6 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
 
+import { normalizeInkTier, type InkTierId } from "../src/lib/ink.js";
 import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
 import { notifications, user } from "./db/schema.js";
@@ -65,6 +66,7 @@ export async function listNotifications(request: Request): Promise<Response> {
       actorUsername: user.username,
       actorName: user.name,
       actorImage: user.image,
+      actorPlan: user.plan,
     })
     .from(notifications)
     .leftJoin(user, eq(notifications.actorId, user.id))
@@ -90,6 +92,7 @@ export async function listNotifications(request: Request): Promise<Response> {
             username: row.actorUsername,
             displayName: row.actorName ?? row.actorUsername,
             avatarUrl: row.actorImage ?? null,
+            plan: normalizeInkTier(row.actorPlan),
           }
         : null,
   }));
