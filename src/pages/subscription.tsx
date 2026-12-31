@@ -187,6 +187,16 @@ export function SubscriptionPage() {
   const [inkNotice, setInkNotice] = createSignal<string | null>(null);
   const [inkError, setInkError] = createSignal<string | null>(null);
   const [inkBusy, setInkBusy] = createSignal<InkRefillPackId | null>(null);
+  const [pendingUpgrade, setPendingUpgrade] = createSignal<{
+    plan: Plan;
+    period: BillingPeriod;
+    amountDue: number | null;
+    currency: string | null;
+  } | null>(null);
+  const paymentIssue = () => {
+    const status = summary()?.status;
+    return status === "past_due" || status === "unpaid";
+  };
 
   const currentPlan = () => auth.user()?.plan ?? "free";
   const currentPeriod = () => auth.user()?.billingPeriod ?? "monthly";
@@ -283,6 +293,12 @@ export function SubscriptionPage() {
     plan?: string;
     period?: string;
     effectiveAt?: string;
+    billing?: {
+      change?: string;
+      amountDue?: number | null;
+      currency?: string | null;
+      effectiveAt?: string | null;
+    };
     error?: string;
   }> => {
     const response = await fetch(path, {
@@ -298,6 +314,12 @@ export function SubscriptionPage() {
       plan?: string;
       period?: string;
       effectiveAt?: string;
+      billing?: {
+        change?: string;
+        amountDue?: number | null;
+        currency?: string | null;
+        effectiveAt?: string | null;
+      };
       error?: string;
     };
     if (!response.ok) {
@@ -397,13 +419,7 @@ export function SubscriptionPage() {
     }
   };
 
-  const choose = async (plan: Plan, periodOverride?: BillingPeriod) => {
-    if (plan === "free") {
-      setCancelDialogOpen(true);
-      return;
-    }
-    const billingPeriod: BillingPeriod = periodOverride ?? period();
-    setError(null);
+  const applyPlanChange = async (plan: Plan, billingPeriod: BillingPeriod) => {
     setBusyPlan(plan);
     try {
       const data = await postBilling("/api/billing/checkout", {
@@ -425,8 +441,51 @@ export function SubscriptionPage() {
       setError(
         cause instanceof Error ? cause.message : "Could not update your plan.",
       );
+      throw cause;
     } finally {
       setBusyPlan(null);
+    }
+  };
+
+  const choose = async (plan: Plan, periodOverride?: BillingPeriod) => {
+    if (plan === "free") {
+      setCancelDialogOpen(true);
+      return;
+    }
+    const billingPeriod: BillingPeriod = periodOverride ?? period();
+    setError(null);
+    if (currentPlan() !== "free") {
+      setBusyPlan(plan);
+      try {
+        const preview = await postBilling("/api/billing/preview-change", {
+          plan,
+          billingPeriod,
+        });
+        if (preview.billing?.change === "upgrade") {
+          setPendingUpgrade({
+            plan,
+            period: billingPeriod,
+            amountDue: preview.billing.amountDue ?? null,
+            currency: preview.billing.currency ?? null,
+          });
+          return;
+        }
+      } catch (cause) {
+        await auth.refresh();
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "Could not preview the plan change.",
+        );
+        return;
+      } finally {
+        setBusyPlan(null);
+      }
+    }
+    try {
+      await applyPlanChange(plan, billingPeriod);
+    } catch {
+      // Error banner is already set by applyPlanChange.
     }
   };
 
@@ -436,6 +495,23 @@ export function SubscriptionPage() {
         title="Subscription"
         description="Pick the plan that matches how much you write."
       />
+
+      <Show when={paymentIssue()}>
+        <div class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-400/50 bg-amber-500/10 px-4 py-2.5 text-sm">
+          <span class="font-medium text-amber-700 dark:text-amber-300">
+            Your last payment failed. Update your payment method to keep your
+            plan active.
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={portalBusy()}
+            onClick={() => void openPortal()}
+          >
+            {portalBusy() ? "Opening…" : "Update payment method"}
+          </Button>
+        </div>
+      </Show>
 
       <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div
@@ -944,6 +1020,48 @@ export function SubscriptionPage() {
         Payments are processed securely by Stripe. Cancel, resume, or switch
         plans here; card details are updated through Stripe's secure portal.
       </p>
+
+      <Show when={pendingUpgrade()}>
+        {(upgrade) => (
+          <ConfirmDialog
+            open={true}
+            onOpenChange={(open) => {
+              if (!open) setPendingUpgrade(null);
+            }}
+            title={`Upgrade to ${INK_TIERS[upgrade().plan].name}?`}
+            description={
+              <Show
+                when={upgrade().amountDue}
+                fallback={
+                  <>
+                    You'll be charged the prorated difference today and unlock{" "}
+                    {INK_TIERS[upgrade().plan].name} immediately.
+                  </>
+                }
+              >
+                {(amount) => (
+                  <>
+                    You'll be charged{" "}
+                    <span class="text-foreground font-semibold">
+                      {formatMoney(amount(), upgrade().currency ?? "usd")}
+                    </span>{" "}
+                    today and unlock {INK_TIERS[upgrade().plan].name}{" "}
+                    immediately.
+                  </>
+                )}
+              </Show>
+            }
+            confirmLabel="Upgrade now"
+            busyLabel="Upgrading…"
+            cancelLabel="Not now"
+            variant="default"
+            icon={<CheckIcon class="size-5" />}
+            onConfirm={async () => {
+              await applyPlanChange(upgrade().plan, upgrade().period);
+            }}
+          />
+        )}
+      </Show>
 
       <ConfirmDialog
         open={cancelDialogOpen()}

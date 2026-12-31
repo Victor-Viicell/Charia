@@ -110,6 +110,12 @@ async function dispatch(request: Request): Promise<Response> {
     return createCheckout(req);
   }
 
+  if (path === "/api/billing/preview-change") {
+    if (req.method !== "POST") return methodNotAllowed();
+    const { previewPlanChange } = await import("./billing.js");
+    return previewPlanChange(req);
+  }
+
   if (path === "/api/billing/ink-refill") {
     if (req.method !== "POST") return methodNotAllowed();
     const { createInkRefillCheckout } = await import("./billing.js");

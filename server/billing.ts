@@ -616,6 +616,91 @@ export async function createCheckout(request: Request): Promise<Response> {
   }
 }
 
+/** `POST /api/billing/preview-change` — proration preview before an upgrade. */
+export async function previewPlanChange(request: Request): Promise<Response> {
+  const session = await auth.api.getSession({ headers: request.headers });
+  const userId = session?.user?.id;
+  if (!userId) return json({ error: "Sign in to change plans." }, 401);
+
+  const stripe = stripeClient();
+  if (!stripe) {
+    return json({ error: "Billing is not configured on this server." }, 503);
+  }
+
+  const body = (await readJson(request)) as
+    | { plan?: unknown; billingPeriod?: unknown }
+    | undefined;
+  const tier = normalizeInkTier(body?.plan);
+  const period =
+    typeof body?.billingPeriod === "string" &&
+    PAID_PERIODS.has(body.billingPeriod)
+      ? (body.billingPeriod as PaidPeriod)
+      : null;
+  if (!PAID_TIERS.has(tier) || !period) {
+    return json({ error: "Choose a paid plan and billing period." }, 400);
+  }
+
+  const row = await billingUserFor(userId);
+  if (!row) return json({ error: "Account not found." }, 404);
+
+  try {
+    const existing = await currentSubscription(stripe, row);
+    const active =
+      existing &&
+      (existing.status === "active" ||
+        existing.status === "trialing" ||
+        existing.status === "past_due");
+    if (!existing || !active) return json({ change: "new" });
+
+    const currentTier = normalizeInkTier(row.plan);
+    const currentPeriod = normalizePeriod(row.billingPeriod);
+    const targetRank = planRank(tier, period);
+    const currentRank = planRank(currentTier, currentPeriod);
+    if (targetRank === currentRank) return json({ change: "same" });
+    if (targetRank < currentRank) {
+      return json({
+        change: "downgrade",
+        effectiveAt: subscriptionEndsAt(existing)?.toISOString() ?? null,
+      });
+    }
+
+    const priceId = await resolveLookupPriceId(stripe, lookupKeyFor(tier, period));
+    const item = existing.items.data[0];
+    let amountDue: number | null = null;
+    let currency: string | null = null;
+    if (item && row.stripeCustomerId) {
+      try {
+        const preview = await stripe.invoices.createPreview({
+          customer: row.stripeCustomerId,
+          subscription: existing.id,
+          subscription_details: {
+            items: [{ id: item.id, price: priceId, quantity: 1 }],
+            proration_behavior: "always_invoice",
+          },
+        });
+        amountDue = preview.amount_due;
+        currency = preview.currency;
+      } catch (error) {
+        // The preview is best-effort; the confirm dialog can still explain
+        // that the prorated difference is charged today.
+        console.error("[billing] proration preview failed", error);
+      }
+    }
+    return json({ change: "upgrade", amountDue, currency });
+  } catch (error) {
+    console.error("[billing] preview-change failed", error);
+    return json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Could not preview the plan change.",
+      },
+      500,
+    );
+  }
+}
+
 /** `POST /api/billing/ink-refill` — one-time Ink Refill pack purchase. */
 export async function createInkRefillCheckout(
   request: Request,
