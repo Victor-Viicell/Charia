@@ -16,6 +16,8 @@ const VARIABLES = [
   "DISCORD_CLIENT_ID",
   "GITHUB_CLIENT_ID",
   "UPLOADTHING_TOKEN",
+  "DEEPSEEK_API_KEY",
+  "OPENROUTER_API_KEY",
 ] as const;
 
 export function missingAuthEnv(): string[] {

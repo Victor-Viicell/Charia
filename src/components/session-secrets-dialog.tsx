@@ -37,6 +37,8 @@ function ProviderKeyCard(props: {
   onReset: () => void;
 }) {
   const configured = () => props.status?.configured ?? false;
+  const managed = () =>
+    (props.status?.managed ?? false) && !(props.status?.last4 ?? "");
 
   return (
     <div class="border-border space-y-2 rounded-lg border p-3">
@@ -54,7 +56,7 @@ function ProviderKeyCard(props: {
           }
         >
           <span class="bg-primary/10 text-primary rounded-full px-2 py-0.5 text-[11px] font-medium">
-            Configured
+            {managed() ? "Included" : "Configured"}
           </span>
         </Show>
       </div>
@@ -91,21 +93,31 @@ function ProviderKeyCard(props: {
           </>
         }
       >
-        <div class="bg-muted/40 flex flex-wrap items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-xs">
-          <span class="flex items-center gap-1.5">
-            <CheckIcon class="text-emerald-500 size-3.5" />
-            API key saved · ••••{props.status?.last4}
-          </span>
-          <button
-            type="button"
-            class="text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1 text-xs transition-colors disabled:pointer-events-none disabled:opacity-50"
-            disabled={props.disabled}
-            onClick={props.onReset}
-          >
-            <ResetIcon class="size-3.5" />
-            Reset key
-          </button>
-        </div>
+        <Show
+          when={!managed()}
+          fallback={
+            <div class="bg-muted/40 flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs">
+              <CheckIcon class="text-emerald-500 size-3.5" />
+              Provided by Charia
+            </div>
+          }
+        >
+          <div class="bg-muted/40 flex flex-wrap items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-xs">
+            <span class="flex items-center gap-1.5">
+              <CheckIcon class="text-emerald-500 size-3.5" />
+              API key saved · ••••{props.status?.last4}
+            </span>
+            <button
+              type="button"
+              class="text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1 text-xs transition-colors disabled:pointer-events-none disabled:opacity-50"
+              disabled={props.disabled}
+              onClick={props.onReset}
+            >
+              <ResetIcon class="size-3.5" />
+              Reset key
+            </button>
+          </div>
+        </Show>
       </Show>
     </div>
   );
@@ -211,8 +223,8 @@ export function SessionSecretsDialog(props: SessionSecretsDialogProps) {
             </span>
             <DialogTitle>Secrets</DialogTitle>
             <DialogDescription>
-              API keys for your own AI providers. They stay on your account and
-              are only used to generate replies in your sessions.
+              Charia manages AI provider access on the server. Your own API
+              keys are optional and stay on your account.
             </DialogDescription>
           </DialogHeader>
 

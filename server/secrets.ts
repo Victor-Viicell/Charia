@@ -12,6 +12,23 @@ export interface ProviderSecretStatus {
   configured: boolean;
   /** Last four characters of the saved key, safe to show back to its owner. */
   last4: string;
+  /** True when no personal key is saved but the server env key is available. */
+  managed: boolean;
+}
+
+/**
+ * Platform provider keys live only in the server environment (Vercel env
+ * vars). They are never bundled into the frontend or Tauri binaries.
+ */
+export function getPlatformProviderKey(
+  provider: SecretProvider,
+): string | null {
+  const raw =
+    provider === "deepseek"
+      ? process.env.DEEPSEEK_API_KEY
+      : process.env.OPENROUTER_API_KEY;
+  const value = raw?.trim();
+  return value ? value : null;
 }
 
 export interface ProviderSecrets {
@@ -25,18 +42,26 @@ async function currentUserId(request: Request): Promise<string | null> {
   return session?.user?.id ?? null;
 }
 
-function statusOf(key: string | null | undefined): ProviderSecretStatus {
+function statusOf(
+  key: string | null | undefined,
+  provider: SecretProvider,
+): ProviderSecretStatus {
   const value = key?.trim() ?? "";
+  if (value.length > 0) {
+    return { configured: true, last4: value.slice(-4), managed: false };
+  }
+  const platform = getPlatformProviderKey(provider);
   return {
-    configured: value.length > 0,
-    last4: value.length > 0 ? value.slice(-4) : "",
+    configured: Boolean(platform),
+    last4: "",
+    managed: Boolean(platform),
   };
 }
 
 function toProviderSecrets(row: UserSecretsRow | undefined): ProviderSecrets {
   return {
-    deepseek: statusOf(row?.deepseekKey),
-    openrouter: statusOf(row?.openrouterKey),
+    deepseek: statusOf(row?.deepseekKey, "deepseek"),
+    openrouter: statusOf(row?.openrouterKey, "openrouter"),
     updatedAt: row?.updatedAt?.getTime() ?? null,
   };
 }
@@ -123,7 +148,10 @@ export async function updateSecrets(request: Request): Promise<Response> {
   return json({ secrets: toProviderSecrets(saved) });
 }
 
-/** Server-side lookup for generation providers; never expose this over HTTP. */
+/**
+ * Server-side lookup for generation providers; never expose this over HTTP.
+ * A user's own key wins (BYOK); otherwise the platform env key is used.
+ */
 export async function getUserProviderKey(
   userId: string,
   provider: SecretProvider,
@@ -131,6 +159,7 @@ export async function getUserProviderKey(
   const row = await rowFor(userId);
   const key =
     provider === "deepseek" ? row?.deepseekKey : row?.openrouterKey;
-  const value = key?.trim();
-  return value ? value : null;
+  const own = key?.trim();
+  if (own) return own;
+  return getPlatformProviderKey(provider);
 }

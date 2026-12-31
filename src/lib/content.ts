@@ -224,6 +224,7 @@ export type SecretProvider = "deepseek" | "openrouter";
 export interface ProviderSecretStatus {
   configured: boolean;
   last4: string;
+  managed?: boolean;
 }
 
 export interface ProviderSecrets {
