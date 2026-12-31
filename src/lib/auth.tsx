@@ -25,6 +25,11 @@ interface SessionUser {
   createdAt: Date | string;
   plan?: string | null;
   billingPeriod?: string | null;
+  stripeCancelAtPeriodEnd?: boolean | null;
+  stripeCurrentPeriodEnd?: Date | string | null;
+  pendingPlan?: string | null;
+  pendingBillingPeriod?: string | null;
+  pendingPlanEffectiveAt?: Date | string | null;
 }
 
 interface SessionData {
@@ -65,6 +70,19 @@ function toAuthUser(user: SessionUser): AuthUser {
     email,
     plan: toPlan(user.plan),
     billingPeriod: normalizeBillingPeriod(user.billingPeriod),
+    cancelAtPeriodEnd: Boolean(user.stripeCancelAtPeriodEnd),
+    planPeriodEnd: user.stripeCurrentPeriodEnd
+      ? new Date(user.stripeCurrentPeriodEnd).toISOString()
+      : null,
+    pendingPlan: user.pendingPlan
+      ? (normalizeInkTier(user.pendingPlan) as "starter" | "pro" | "ultra")
+      : null,
+    pendingBillingPeriod: user.pendingBillingPeriod
+      ? normalizeBillingPeriod(user.pendingBillingPeriod)
+      : null,
+    pendingPlanEffectiveAt: user.pendingPlanEffectiveAt
+      ? new Date(user.pendingPlanEffectiveAt).toISOString()
+      : null,
     joinedAt: new Date(user.createdAt).toISOString(),
     avatarUrl: user.image ?? null,
   };

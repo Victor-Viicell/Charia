@@ -27,6 +27,19 @@ export const user = sqliteTable("user", {
   billingPeriod: text("billing_period").default("monthly"),
   stripeCustomerId: text("stripe_customer_id"),
   stripeSubscriptionId: text("stripe_subscription_id"),
+  stripeCancelAtPeriodEnd: integer("stripe_cancel_at_period_end", {
+    mode: "boolean",
+  })
+    .default(false)
+    .notNull(),
+  stripeCurrentPeriodEnd: integer("stripe_current_period_end", {
+    mode: "timestamp_ms",
+  }),
+  pendingPlan: text("pending_plan"),
+  pendingBillingPeriod: text("pending_billing_period"),
+  pendingPlanEffectiveAt: integer("pending_plan_effective_at", {
+    mode: "timestamp_ms",
+  }),
   /** Ink Well economy state; computed lazily from timestamps. */
   inkBalance: real("ink_balance").notNull().default(0),
   inkMaxCapacity: integer("ink_max_capacity").notNull().default(1500),

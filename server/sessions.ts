@@ -311,6 +311,7 @@ function greetingRows(
     role: "assistant",
     content: text,
     attachments: null,
+    pinned: false,
     createdAt: new Date(at.getTime() + index),
   }));
 
@@ -1059,6 +1060,7 @@ function streamAssistantReply(
               role: "assistant",
               content: replyText,
               attachments: null,
+              pinned: false,
               createdAt: assistantCreatedAt,
             };
             await db.insert(chatMessages).values(assistantRow);
@@ -1154,6 +1156,7 @@ export async function sendMessage(
     role: "user",
     content: parsed.data.content,
     attachments: parsed.data.attachments ?? null,
+    pinned: false,
     createdAt: now,
   };
 
@@ -1822,6 +1825,7 @@ async function applyGreetingLanguage(
     role: "assistant",
     content: text,
     attachments: null,
+    pinned: false,
     createdAt: new Date(latest + index + 1),
   }));
 
@@ -2613,6 +2617,7 @@ async function generateAssistantReplyFromPrepared(
       role: "assistant",
       content: result.text,
       attachments: null,
+      pinned: false,
       createdAt: new Date(),
     },
   };

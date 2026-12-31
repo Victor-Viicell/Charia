@@ -1,5 +1,6 @@
 import { For, Show, createSignal, onSettled } from "solid-js";
 
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { CheckIcon } from "~/components/icons";
 import { PageHeader } from "~/components/page-header";
 import { TierBadge } from "~/components/tier-badge";
@@ -15,11 +16,16 @@ import {
 } from "~/components/ui/card";
 import { useAuth, type Plan } from "~/lib/auth";
 import {
+  INK_REFILL_PACKS,
+  INK_REFILL_PACK_ORDER,
   INK_TIERS,
   INK_TIER_ORDER,
+  formatInkDrops,
   getInkTierPricing,
   type BillingPeriod,
+  type InkRefillPackId,
 } from "~/lib/ink";
+import { inkState, refreshInk } from "~/lib/ink-store";
 import { cn } from "~/lib/utils";
 
 interface PlanDef {
@@ -42,6 +48,43 @@ interface CompareGroup {
   label: string | null;
   rows: CompareRow[];
 }
+
+interface BillingInvoice {
+  id: string;
+  number: string | null;
+  status: string | null;
+  amountPaid: number;
+  currency: string;
+  created: number;
+  hostedInvoiceUrl: string | null;
+  invoicePdf: string | null;
+}
+
+interface BillingSummary {
+  plan: Plan;
+  billingPeriod: BillingPeriod;
+  cancelAtPeriodEnd: boolean;
+  currentPeriodEnd: string | null;
+  status: string | null;
+  paymentMethod: {
+    brand: string;
+    last4: string;
+    expMonth: number;
+    expYear: number;
+  } | null;
+  invoices: BillingInvoice[];
+}
+
+const formatMoney = (amount: number, currency: string) =>
+  new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency: currency.toUpperCase(),
+  }).format(amount / 100);
+
+const formatInvoiceDate = (unix: number) =>
+  new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
+    new Date(unix * 1000),
+  );
 
 const COMPARE_GROUPS: CompareGroup[] = [
   {
@@ -136,16 +179,84 @@ export function SubscriptionPage() {
   const [error, setError] = createSignal<string | null>(null);
   const [busyPlan, setBusyPlan] = createSignal<Plan | null>(null);
   const [portalBusy, setPortalBusy] = createSignal(false);
+  const [resuming, setResuming] = createSignal(false);
+  const [cancelDialogOpen, setCancelDialogOpen] = createSignal(false);
   const [checkoutReturning, setCheckoutReturning] = createSignal(false);
+  const [summary, setSummary] = createSignal<BillingSummary | null>(null);
+  const [summaryError, setSummaryError] = createSignal<string | null>(null);
+  const [inkNotice, setInkNotice] = createSignal<string | null>(null);
+  const [inkError, setInkError] = createSignal<string | null>(null);
+  const [inkBusy, setInkBusy] = createSignal<InkRefillPackId | null>(null);
 
   const currentPlan = () => auth.user()?.plan ?? "free";
   const currentPeriod = () => auth.user()?.billingPeriod ?? "monthly";
+  const cancelScheduled = () =>
+    currentPlan() !== "free" && Boolean(auth.user()?.cancelAtPeriodEnd);
+  const planEndLabel = () => {
+    const iso = auth.user()?.planPeriodEnd;
+    if (!iso) return null;
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return null;
+    return new Intl.DateTimeFormat(undefined, { dateStyle: "long" }).format(
+      date,
+    );
+  };
+  const pendingPlanName = () => {
+    const plan = auth.user()?.pendingPlan;
+    return plan ? INK_TIERS[plan].name : null;
+  };
+  const pendingEffectiveLabel = () => {
+    const iso = auth.user()?.pendingPlanEffectiveAt;
+    if (!iso) return planEndLabel();
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return planEndLabel();
+    return new Intl.DateTimeFormat(undefined, { dateStyle: "long" }).format(
+      date,
+    );
+  };
+
+  const loadSummary = async () => {
+    try {
+      const response = await fetch("/api/billing/summary", {
+        credentials: "include",
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        billing?: BillingSummary;
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(data.error ?? "Could not load billing details.");
+      }
+      setSummary(data.billing ?? null);
+      setSummaryError(null);
+      // The summary endpoint reconciles local state with Stripe; refresh the
+      // session so plan/cancellation/pending info matches.
+      await auth.refresh();
+    } catch (cause) {
+      setSummaryError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not load billing details.",
+      );
+    }
+  };
 
   onSettled(() => {
+    void loadSummary();
+    void refreshInk();
     const params = new URLSearchParams(window.location.search);
     const checkout = params.get("checkout");
-    if (!checkout) return;
-    window.history.replaceState({}, "", window.location.pathname);
+    const ink = params.get("ink");
+    if (checkout || ink) {
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+    if (ink === "success") {
+      setInkNotice(
+        "Ink Refill added to your Ink Well. It may take a moment to appear.",
+      );
+      setTimeout(() => void refreshInk(), 1200);
+      setTimeout(() => void refreshInk(), 3500);
+    }
     if (checkout !== "success") return;
     setCheckoutReturning(true);
     let attempts = 0;
@@ -156,6 +267,7 @@ export function SubscriptionPage() {
         setTimeout(() => void poll(), 1200);
       } else {
         setCheckoutReturning(false);
+        await loadSummary();
       }
     };
     setTimeout(() => void poll(), 1000);
@@ -164,7 +276,15 @@ export function SubscriptionPage() {
   const postBilling = async (
     path: string,
     body?: Record<string, unknown>,
-  ): Promise<{ url?: string; updated?: boolean; error?: string }> => {
+  ): Promise<{
+    url?: string;
+    updated?: boolean;
+    scheduled?: boolean;
+    plan?: string;
+    period?: string;
+    effectiveAt?: string;
+    error?: string;
+  }> => {
     const response = await fetch(path, {
       method: "POST",
       credentials: "include",
@@ -174,6 +294,10 @@ export function SubscriptionPage() {
     const data = (await response.json().catch(() => ({}))) as {
       url?: string;
       updated?: boolean;
+      scheduled?: boolean;
+      plan?: string;
+      period?: string;
+      effectiveAt?: string;
       error?: string;
     };
     if (!response.ok) {
@@ -214,6 +338,7 @@ export function SubscriptionPage() {
       const data = await postBilling("/api/billing/portal");
       if (data.url) window.location.href = data.url;
     } catch (cause) {
+      await auth.refresh();
       setError(
         cause instanceof Error
           ? cause.message
@@ -224,20 +349,63 @@ export function SubscriptionPage() {
     }
   };
 
-  const choose = async (plan: Plan) => {
-    const billingPeriod: BillingPeriod =
-      plan === "free" ? "monthly" : period();
+  const buyInk = async (packId: InkRefillPackId) => {
+    setInkError(null);
+    setInkBusy(packId);
+    try {
+      const data = await postBilling("/api/billing/ink-refill", {
+        pack: packId,
+      });
+      if (data.url) {
+        window.location.href = data.url;
+        return;
+      }
+      throw new Error("Could not start the Ink Refill checkout.");
+    } catch (cause) {
+      setInkError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not start the Ink Refill checkout.",
+      );
+    } finally {
+      setInkBusy(null);
+    }
+  };
+
+  const cancelPlan = async () => {
+    await postBilling("/api/billing/cancel");
+    await auth.refresh();
+    await loadSummary();
+  };
+
+  const resumePlan = async () => {
+    setError(null);
+    setResuming(true);
+    try {
+      await postBilling("/api/billing/resume");
+      await auth.refresh();
+      await loadSummary();
+    } catch (cause) {
+      await auth.refresh();
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not resume your plan.",
+      );
+    } finally {
+      setResuming(false);
+    }
+  };
+
+  const choose = async (plan: Plan, periodOverride?: BillingPeriod) => {
+    if (plan === "free") {
+      setCancelDialogOpen(true);
+      return;
+    }
+    const billingPeriod: BillingPeriod = periodOverride ?? period();
     setError(null);
     setBusyPlan(plan);
     try {
-      if (plan === "free") {
-        const data = await postBilling("/api/billing/portal");
-        if (data.url) {
-          window.location.href = data.url;
-          return;
-        }
-        throw new Error("Could not open the billing portal.");
-      }
       const data = await postBilling("/api/billing/checkout", {
         plan,
         billingPeriod,
@@ -247,9 +415,13 @@ export function SubscriptionPage() {
         return;
       }
       await auth.refresh();
-      setPending({ plan, period: billingPeriod });
-      setTimeout(() => setPending(null), 4000);
+      await loadSummary();
+      if (!data.scheduled) {
+        setPending({ plan, period: billingPeriod });
+        setTimeout(() => setPending(null), 4000);
+      }
     } catch (cause) {
+      await auth.refresh();
       setError(
         cause instanceof Error ? cause.message : "Could not update your plan.",
       );
@@ -323,6 +495,14 @@ export function SubscriptionPage() {
         </div>
       </Show>
 
+      <Show when={inkNotice()}>
+        {(message) => (
+          <div class="border-primary/30 bg-primary/5 mb-5 rounded-lg border px-4 py-2.5 text-sm">
+            {message()}
+          </div>
+        )}
+      </Show>
+
       <Show when={pending()}>
         {(chosen) => (
           <div class="border-primary/30 bg-primary/5 mb-5 rounded-lg border px-4 py-2.5 text-sm">
@@ -334,20 +514,100 @@ export function SubscriptionPage() {
       </Show>
 
       <Show when={currentPlan() !== "free"}>
-        <div class="bg-card/60 mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-2.5 text-sm">
-          <span class="text-muted-foreground">
-            You're subscribed to the{" "}
-            <span class="font-medium capitalize">{currentPlan()}</span> plan
-            ({currentPeriod()}).
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={portalBusy()}
-            onClick={() => void openPortal()}
-          >
-            {portalBusy() ? "Opening…" : "Manage billing"}
-          </Button>
+        <div
+          class={cn(
+            "mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-2.5 text-sm",
+            cancelScheduled() || pendingPlanName()
+              ? "border-amber-400/40 bg-amber-500/5"
+              : "bg-card/60",
+          )}
+        >
+          <div>
+            <div class="text-muted-foreground">
+              You're subscribed to the{" "}
+              <span class="font-medium capitalize">{currentPlan()}</span> plan
+              ({currentPeriod()}).
+            </div>
+            <Show
+              when={cancelScheduled()}
+              fallback={
+                <Show
+                  when={pendingPlanName()}
+                  fallback={
+                    <Show when={planEndLabel()}>
+                      {(label) => (
+                        <div class="text-muted-foreground text-xs">
+                          Renews on {label()}.
+                        </div>
+                      )}
+                    </Show>
+                  }
+                >
+                  <div class="text-xs font-medium text-amber-600 dark:text-amber-400">
+                    Downgrades to {pendingPlanName()} on{" "}
+                    {pendingEffectiveLabel() ?? "your next renewal"}. You keep{" "}
+                    {INK_TIERS[currentPlan()].name} until then.
+                  </div>
+                </Show>
+              }
+            >
+              <div class="text-xs font-medium text-amber-600 dark:text-amber-400">
+                Canceled
+                <Show when={planEndLabel()}>
+                  {(label: () => string) => (
+                    <> — you keep access until {label()}</>
+                  )}
+                </Show>
+                . You won't be charged again.
+              </div>
+            </Show>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <Show
+              when={cancelScheduled()}
+              fallback={
+                <Show
+                  when={pendingPlanName()}
+                  fallback={
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      disabled={busyPlan() !== null || portalBusy()}
+                      onClick={() => setCancelDialogOpen(true)}
+                    >
+                      Cancel plan
+                    </Button>
+                  }
+                >
+                  <Button
+                    variant="default"
+                    size="sm"
+                    disabled={resuming() || portalBusy()}
+                    onClick={() => void resumePlan()}
+                  >
+                    {resuming() ? "Updating…" : "Keep current plan"}
+                  </Button>
+                </Show>
+              }
+            >
+              <Button
+                variant="default"
+                size="sm"
+                disabled={resuming() || portalBusy()}
+                onClick={() => void resumePlan()}
+              >
+                {resuming() ? "Reactivating…" : "Reactivate"}
+              </Button>
+            </Show>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={portalBusy()}
+              onClick={() => void openPortal()}
+            >
+              {portalBusy() ? "Opening…" : "Update payment method"}
+            </Button>
+          </div>
         </div>
       </Show>
 
@@ -370,7 +630,15 @@ export function SubscriptionPage() {
                     <TierBadge tier={plan.id} />
                     <Show
                       when={!current()}
-                      fallback={<Badge variant="secondary">Current plan</Badge>}
+                      fallback={
+                        <Badge variant="secondary">
+                          {cancelScheduled()
+                            ? planEndLabel()
+                              ? `Ends ${planEndLabel()}`
+                              : "Cancels soon"
+                            : "Current plan"}
+                        </Badge>
+                      }
                     >
                       <Show when={plan.accent}>
                         {(accent) => (
@@ -432,7 +700,11 @@ export function SubscriptionPage() {
                           ? "default"
                           : "secondary"
                     }
-                    disabled={current() || busyPlan() !== null}
+                    disabled={
+                      current() ||
+                      busyPlan() !== null ||
+                      (plan.id === "free" && cancelScheduled())
+                    }
                     onClick={() => void choose(plan.id)}
                   >
                     {current()
@@ -440,7 +712,9 @@ export function SubscriptionPage() {
                       : busyPlan() === plan.id
                         ? "Opening…"
                         : plan.id === "free"
-                          ? "Cancel subscription"
+                          ? cancelScheduled()
+                            ? "Cancels at period end"
+                            : "Cancel subscription"
                           : `Choose ${plan.name}`}
                   </Button>
                 </CardFooter>
@@ -449,6 +723,61 @@ export function SubscriptionPage() {
           }}
         </For>
       </div>
+
+      <details id="ink-refill" class="bg-card/40 mt-6 rounded-xl border">
+        <summary class="hover:bg-muted/40 cursor-pointer list-none rounded-xl px-4 py-3 text-sm font-medium select-none">
+          Need more Ink? Refill packs
+        </summary>
+        <div class="space-y-3 border-t px-4 py-4">
+          <p class="text-muted-foreground text-xs">
+            One-time top-ups for long sessions.
+          </p>
+          <Show when={inkState()}>
+            {(ink) => (
+              <p class="text-muted-foreground text-xs">
+                Balance: {formatInkDrops(ink().balance)} /{" "}
+                {formatInkDrops(ink().capacity)} drops
+              </p>
+            )}
+          </Show>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <For each={INK_REFILL_PACK_ORDER}>
+              {(packId) => {
+                const pack = INK_REFILL_PACKS[packId];
+                return (
+                  <div class="bg-background/60 flex flex-col gap-2 rounded-lg border p-3">
+                    <div class="flex items-baseline justify-between gap-2">
+                      <span class="text-sm font-semibold">{pack.name}</span>
+                      <span class="text-sm font-semibold tabular-nums">
+                        ${pack.priceUsd.toFixed(2)}
+                      </span>
+                    </div>
+                    <p class="text-muted-foreground text-xs">
+                      {pack.description}
+                    </p>
+                    <Button
+                      variant={packId === "vial" ? "secondary" : "outline"}
+                      size="sm"
+                      class="mt-auto"
+                      disabled={inkBusy() !== null}
+                      onClick={() => void buyInk(packId)}
+                    >
+                      {inkBusy() === packId
+                        ? "Opening…"
+                        : `Buy ${pack.name}`}
+                    </Button>
+                  </div>
+                );
+              }}
+            </For>
+          </div>
+          <Show when={inkError()}>
+            {(message) => (
+              <p class="text-destructive text-xs">{message()}</p>
+            )}
+          </Show>
+        </div>
+      </details>
 
       <details class="bg-card/40 mt-6 rounded-xl border">
         <summary class="hover:bg-muted/40 cursor-pointer list-none rounded-xl px-4 py-3 text-sm font-medium select-none">
@@ -524,10 +853,116 @@ export function SubscriptionPage() {
         </p>
       </details>
 
+      <Show when={summaryError()}>
+        {(message) => (
+          <p class="text-destructive mt-4 text-xs">{message()}</p>
+        )}
+      </Show>
+
+      <Show
+        when={
+          currentPlan() !== "free" || (summary()?.invoices.length ?? 0) > 0
+        }
+      >
+        <div class="mt-6 grid gap-4 md:grid-cols-2">
+          <div class="bg-card/40 rounded-xl border p-4">
+            <h3 class="text-sm font-semibold">Payment method</h3>
+            <Show
+              when={summary()?.paymentMethod}
+              fallback={
+                <p class="text-muted-foreground mt-2 text-sm">
+                  {summary()
+                    ? "No payment method on file."
+                    : "Loading billing details…"}
+                </p>
+              }
+            >
+              {(method) => (
+                <p class="text-muted-foreground mt-2 text-sm">
+                  <span class="text-foreground font-medium capitalize">
+                    {method().brand}
+                  </span>{" "}
+                  •••• {method().last4} · expires{" "}
+                  {String(method().expMonth).padStart(2, "0")}/
+                  {method().expYear}
+                </p>
+              )}
+            </Show>
+          </div>
+
+          <div class="bg-card/40 rounded-xl border p-4">
+            <h3 class="text-sm font-semibold">Invoices</h3>
+            <Show
+              when={(summary()?.invoices.length ?? 0) > 0}
+              fallback={
+                <p class="text-muted-foreground mt-2 text-sm">
+                  No invoices yet.
+                </p>
+              }
+            >
+              <ul class="mt-2 space-y-2 text-sm">
+                <For each={summary()?.invoices ?? []}>
+                  {(invoice) => (
+                    <li class="flex items-center justify-between gap-3">
+                      <div>
+                        <div>{formatInvoiceDate(invoice.created)}</div>
+                        <div class="text-muted-foreground text-xs capitalize">
+                          {invoice.status ?? "unknown"}
+                          {invoice.number ? ` · ${invoice.number}` : ""}
+                        </div>
+                      </div>
+                      <div class="flex items-center gap-3">
+                        <span>
+                          {formatMoney(invoice.amountPaid, invoice.currency)}
+                        </span>
+                        <Show
+                          when={invoice.hostedInvoiceUrl || invoice.invoicePdf}
+                        >
+                          <a
+                            href={
+                              (invoice.hostedInvoiceUrl ?? invoice.invoicePdf) ??
+                              undefined
+                            }
+                            target="_blank"
+                            rel="noreferrer"
+                            class="text-primary text-xs hover:underline"
+                          >
+                            View
+                          </a>
+                        </Show>
+                      </div>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </Show>
+          </div>
+        </div>
+      </Show>
+
       <p class="text-muted-foreground mt-6 text-center text-xs">
-        Payments are handled securely by Stripe. Use Manage billing to update
-        your payment method or cancel anytime.
+        Payments are processed securely by Stripe. Cancel, resume, or switch
+        plans here; card details are updated through Stripe's secure portal.
       </p>
+
+      <ConfirmDialog
+        open={cancelDialogOpen()}
+        onOpenChange={setCancelDialogOpen}
+        title={`Cancel ${INK_TIERS[currentPlan()]?.name ?? "your"} plan?`}
+        description={
+          <>
+            You'll keep access until{" "}
+            {planEndLabel() ?? "the end of your current billing period"}. You
+            won't be charged again unless you reactivate.
+          </>
+        }
+        confirmLabel="Cancel plan"
+        busyLabel="Canceling…"
+        cancelLabel="Keep plan"
+        onConfirm={async () => {
+          await cancelPlan();
+        }}
+      />
     </div>
   );
 }

@@ -25,6 +25,14 @@ export const authUserSchema = z.object({
   email: z.string().trim().toLowerCase(),
   plan: planSchema,
   billingPeriod: billingPeriodSchema,
+  /** True when the paid plan is scheduled to end at the period boundary. */
+  cancelAtPeriodEnd: z.boolean().default(false),
+  /** ISO timestamp of the current billing period end, when subscribed. */
+  planPeriodEnd: z.iso.datetime().nullable().default(null),
+  /** Scheduled downgrade that takes effect at the end of the period. */
+  pendingPlan: z.enum(["starter", "pro", "ultra"]).nullable().default(null),
+  pendingBillingPeriod: billingPeriodSchema.nullable().default(null),
+  pendingPlanEffectiveAt: z.iso.datetime().nullable().default(null),
   joinedAt: z.iso.datetime(),
   avatarUrl: z.string().nullable(),
 });

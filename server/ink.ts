@@ -58,8 +58,12 @@ function nextBalanceForChange(
   const sameTier = previousTier !== null && previousTier === pricing.tier.id;
   const upgraded =
     !sameTier && storedCapacity > 0 && pricing.maxCapacity > storedCapacity;
-  if (upgraded) return pricing.maxCapacity;
-  return Math.min(pricing.maxCapacity, Math.max(0, current));
+  // Any balance above the old capacity came from paid Ink Refill top-ups, so
+  // preserve it across plan/period changes instead of clamping it away.
+  const overflow =
+    storedCapacity > 0 ? Math.max(0, current - storedCapacity) : 0;
+  if (upgraded) return pricing.maxCapacity + overflow;
+  return Math.min(pricing.maxCapacity, Math.max(0, current)) + overflow;
 }
 
 function stateFrom(
@@ -71,7 +75,7 @@ function stateFrom(
     tier: pricing.tier.id,
     tierName: pricing.tier.name,
     billingPeriod: pricing.billingPeriod,
-    balance: Math.min(pricing.maxCapacity, Math.max(0, balance)),
+    balance: Math.max(0, balance),
     capacity: pricing.maxCapacity,
     regenPerMinute: pricing.regenPerMinute,
     lastUpdatedAt: now.getTime(),
@@ -179,10 +183,7 @@ export async function chargeInk(
       ? nextBalanceForChange(pricing, capacity, current)
       : pricing.maxCapacity;
   const cost = calculateInkCost(usage);
-  const nextBalance = Math.min(
-    pricing.maxCapacity,
-    Math.max(0, available - cost),
-  );
+  const nextBalance = Math.max(0, available - cost);
   await db
     .update(user)
     .set({
@@ -193,6 +194,28 @@ export async function chargeInk(
     })
     .where(eq(user.id, userId));
   return { state: stateFrom(pricing, nextBalance, now), cost };
+}
+
+/** Add one-time Ink Refill drops, allowing the balance to exceed capacity. */
+export async function creditInkDrops(
+  userId: string,
+  drops: number,
+  now: Date = new Date(),
+): Promise<InkState | null> {
+  if (!Number.isFinite(drops) || drops <= 0) return null;
+  const state = await getInkStateForUser(userId, now);
+  if (!state) return null;
+  const nextBalance = Math.max(0, state.balance) + Math.floor(drops);
+  await db
+    .update(user)
+    .set({
+      inkBalance: nextBalance,
+      inkMaxCapacity: state.capacity,
+      inkRegenPerMin: state.regenPerMinute,
+      inkLastUpdatedAt: now,
+    })
+    .where(eq(user.id, userId));
+  return { ...state, balance: nextBalance, lastUpdatedAt: now.getTime() };
 }
 
 /** Charge using raw provider `usage` JSON (DeepSeek or OpenAI-compatible). */

@@ -187,6 +187,46 @@ export const INK_TIER_ORDER: InkTierId[] = [
   "ultra",
 ];
 
+export type InkRefillPackId = "vial" | "master";
+
+export interface InkRefillPack {
+  id: InkRefillPackId;
+  name: string;
+  drops: number;
+  priceUsd: number;
+  lookupKey: string;
+  description: string;
+}
+
+/** Optional one-time Ink top-ups. Never required for normal usage. */
+export const INK_REFILL_PACKS: Record<InkRefillPackId, InkRefillPack> = {
+  vial: {
+    id: "vial",
+    name: "Ink Vial",
+    drops: 10_000,
+    priceUsd: 3.5,
+    lookupKey: "charia_ink_vial",
+    description: "10,000 drops — roughly 1,300–1,900 extra replies.",
+  },
+  master: {
+    id: "master",
+    name: "Master Inkwell",
+    drops: 30_000,
+    priceUsd: 9,
+    lookupKey: "charia_ink_master",
+    description: "30,000 drops — roughly 4,000–5,800 extra replies.",
+  },
+};
+
+export const INK_REFILL_PACK_ORDER: InkRefillPackId[] = ["vial", "master"];
+
+export function getInkRefillPack(value: unknown): InkRefillPack | null {
+  if (typeof value !== "string") return null;
+  const key = value.trim().toLowerCase();
+  if (key === "vial" || key === "master") return INK_REFILL_PACKS[key];
+  return null;
+}
+
 /** Map legacy/unknown plan values to a current tier. */
 export function normalizeInkTier(value: unknown): InkTierId {
   if (typeof value !== "string") return "free";
@@ -326,7 +366,14 @@ export function calculateInkCost(usage: InkUsage): number {
   return Number((hitCost + missCost + outCost).toFixed(4));
 }
 
-/** Lazy Ink balance: balance + elapsed regeneration, capped at capacity. */
+/**
+ * Lazy Ink balance: balance + elapsed regeneration, capped at capacity.
+ *
+ * Balances above capacity come from one-time Ink Refill top-ups. While the
+ * balance is above capacity, passive regeneration pauses so paid drops are
+ * never overwritten; once spending brings it back below capacity, regen
+ * resumes normally.
+ */
 export function currentInkBalance(
   balance: number,
   capacity: number,
@@ -334,9 +381,11 @@ export function currentInkBalance(
   lastUpdatedAtMs: number,
   nowMs: number,
 ): number {
+  const base = Math.max(0, balance);
+  if (base >= capacity) return base;
   const elapsedMinutes = Math.max(0, (nowMs - lastUpdatedAtMs) / 60_000);
   const regenerated = elapsedMinutes * Math.max(0, regenPerMinute);
-  return Math.min(capacity, Math.max(0, balance + regenerated));
+  return Math.min(capacity, base + regenerated);
 }
 
 /** Seconds until the well can cover `required` Drops, or null if unreachable. */

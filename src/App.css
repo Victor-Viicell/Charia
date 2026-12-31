@@ -645,3 +645,40 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+/* Refill wave that sweeps right each time Ink Drops are added or regenerated. */
+.ink-refill-wave {
+  position: absolute;
+  inset-block: 0;
+  left: -40%;
+  width: 40%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.85) 50%,
+    transparent 100%
+  );
+  filter: blur(0.4px);
+  animation: ink-refill-wave 900ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+}
+
+@keyframes ink-refill-wave {
+  0% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateX(360%);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ink-refill-wave {
+    display: none;
+  }
+}

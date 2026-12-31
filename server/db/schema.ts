@@ -83,6 +83,13 @@ export const userSecrets = sqliteTable("user_secrets", {
 
 export type UserSecretsRow = typeof userSecrets.$inferSelect;
 
+/** Stripe webhook event IDs already processed (idempotency guard). */
+export const stripeWebhookEvents = sqliteTable("stripe_webhook_events", {
+  id: text("id").primaryKey(),
+  type: text("type").notNull(),
+  processedAt: timestamp("processed_at"),
+});
+
 /** A user-authored roleplay bot. */
 export const bots = sqliteTable(
   "bots",

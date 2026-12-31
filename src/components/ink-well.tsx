@@ -1,4 +1,4 @@
-import { Show, createMemo } from "solid-js";
+import { Show, createEffect, createMemo, createSignal } from "solid-js";
 
 import {
   currentInkBalance,
@@ -6,7 +6,7 @@ import {
   formatInkRate,
   getInkTierConfig,
 } from "~/lib/ink";
-import { inkNow, inkState } from "~/lib/ink-store";
+import { inkNow, inkState, startInkRefill } from "~/lib/ink-store";
 import { cn } from "~/lib/utils";
 
 function useLiveInk() {
@@ -27,12 +27,48 @@ function useLiveInk() {
     if (!value || value.capacity <= 0) return 0;
     return Math.min(100, Math.max(0, (balance() / value.capacity) * 100));
   });
-  return { state, balance, percent };
+  // Bump a key whenever the balance rises so the refill wave remounts and
+  // replays its sweep. Initial load and spending decreases don't trigger it.
+  const [waveKey, setWaveKey] = createSignal(0);
+  let previous: number | null = null;
+  createEffect(
+    () => ({ hasInk: Boolean(state()), value: balance() }),
+    ({ hasInk, value }) => {
+      if (!hasInk) {
+        previous = null;
+        return;
+      }
+      if (previous !== null && value > previous + 0.01) {
+        setWaveKey((key) => key + 1);
+      }
+      previous = value;
+    },
+  );
+  return { state, balance, percent, waveKey };
 }
 
 /** Compact Ink Well meter shown in the main navigation sidebar. */
 export function InkWellSidebar() {
-  const { state, balance, percent } = useLiveInk();
+  const { state, balance, percent, waveKey } = useLiveInk();
+  const [refillBusy, setRefillBusy] = createSignal(false);
+  const [refillError, setRefillError] = createSignal<string | null>(null);
+  const isLow = createMemo(() => {
+    const ink = state();
+    return ink ? balance() < ink.capacity * 0.2 : false;
+  });
+  const refill = async () => {
+    setRefillError(null);
+    setRefillBusy(true);
+    try {
+      await startInkRefill("vial");
+    } catch (cause) {
+      setRefillError(
+        cause instanceof Error ? cause.message : "Could not start the refill.",
+      );
+    } finally {
+      setRefillBusy(false);
+    }
+  };
   return (
     <div class="bg-muted/40 space-y-1.5 rounded-lg border px-3 py-2">
       <div class="flex items-center justify-between gap-2 text-xs">
@@ -61,12 +97,35 @@ export function InkWellSidebar() {
               </span>
               <span class="text-muted-foreground">{Math.round(percent())}%</span>
             </div>
-            <div class="bg-muted h-1.5 overflow-hidden rounded-full">
+            <div class="bg-muted relative h-1.5 overflow-hidden rounded-full">
               <div
                 class="bg-primary h-full rounded-full transition-[width]"
                 style={{ width: `${percent()}%` }}
               />
+              <Show when={waveKey()} keyed>
+                <span class="ink-refill-wave" aria-hidden="true" />
+              </Show>
             </div>
+            <Show when={isLow()}>
+              <div class="flex items-center justify-between gap-2 pt-0.5">
+                <span class="text-muted-foreground text-[11px]">
+                  Running low
+                </span>
+                <button
+                  type="button"
+                  class="text-primary text-[11px] font-medium hover:underline disabled:opacity-50"
+                  disabled={refillBusy()}
+                  onClick={() => void refill()}
+                >
+                  {refillBusy() ? "Opening…" : "Refill Ink"}
+                </button>
+              </div>
+            </Show>
+            <Show when={refillError()}>
+              {(message) => (
+                <p class="text-destructive text-[11px]">{message()}</p>
+              )}
+            </Show>
           </>
         )}
       </Show>
@@ -76,7 +135,7 @@ export function InkWellSidebar() {
 
 /** Larger Ink Well readout for the chat screen header. */
 export function InkWellPanel(props: { class?: string }) {
-  const { state, balance, percent } = useLiveInk();
+  const { state, balance, percent, waveKey } = useLiveInk();
   return (
     <div
       class={cn(
@@ -99,11 +158,14 @@ export function InkWellPanel(props: { class?: string }) {
               </span>
             </div>
             <div class="flex items-center gap-2">
-              <div class="bg-muted h-1.5 min-w-20 flex-1 overflow-hidden rounded-full">
+              <div class="bg-muted relative h-1.5 min-w-20 flex-1 overflow-hidden rounded-full">
                 <div
                   class="bg-primary h-full rounded-full transition-[width]"
                   style={{ width: `${percent()}%` }}
                 />
+                <Show when={waveKey()} keyed>
+                  <span class="ink-refill-wave" aria-hidden="true" />
+                </Show>
               </div>
               <span class="text-xs font-medium tabular-nums">
                 {formatInkDrops(balance())} /{" "}

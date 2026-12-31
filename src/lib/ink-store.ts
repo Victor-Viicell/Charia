@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js";
 
 import { fetchInk } from "./content";
-import type { InkState } from "./ink";
+import type { InkRefillPackId, InkState } from "./ink";
 
 const [inkState, setInkState] = createSignal<InkState | null>(null);
 const [inkNow, setInkNow] = createSignal(Date.now());
@@ -28,6 +28,27 @@ export function applyInkState(next: unknown): void {
 
 export function clearInkState(): void {
   setInkState(null);
+}
+
+/** Start a one-time Ink Refill checkout and redirect to Stripe. */
+export async function startInkRefill(packId: InkRefillPackId): Promise<void> {
+  const response = await fetch("/api/billing/ink-refill", {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ pack: packId }),
+  });
+  const data = (await response.json().catch(() => ({}))) as {
+    url?: string;
+    error?: string;
+  };
+  if (!response.ok) {
+    throw new Error(data.error ?? "Could not start the Ink Refill checkout.");
+  }
+  if (!data.url) {
+    throw new Error("Stripe did not return a checkout URL.");
+  }
+  window.location.href = data.url;
 }
 
 /** Fetch the lazy current Ink Well balance from the server. */

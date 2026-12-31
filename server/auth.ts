@@ -71,6 +71,32 @@ export const auth = betterAuth({
         required: false,
         input: false,
       },
+      stripeCancelAtPeriodEnd: {
+        type: "boolean",
+        required: false,
+        defaultValue: false,
+        input: false,
+      },
+      stripeCurrentPeriodEnd: {
+        type: "date",
+        required: false,
+        input: false,
+      },
+      pendingPlan: {
+        type: "string",
+        required: false,
+        input: false,
+      },
+      pendingBillingPeriod: {
+        type: "string",
+        required: false,
+        input: false,
+      },
+      pendingPlanEffectiveAt: {
+        type: "date",
+        required: false,
+        input: false,
+      },
     },
   },
 });

@@ -110,10 +110,34 @@ async function dispatch(request: Request): Promise<Response> {
     return createCheckout(req);
   }
 
+  if (path === "/api/billing/ink-refill") {
+    if (req.method !== "POST") return methodNotAllowed();
+    const { createInkRefillCheckout } = await import("./billing.js");
+    return createInkRefillCheckout(req);
+  }
+
   if (path === "/api/billing/portal") {
     if (req.method !== "POST") return methodNotAllowed();
     const { createPortalSession } = await import("./billing.js");
     return createPortalSession(req);
+  }
+
+  if (path === "/api/billing/cancel") {
+    if (req.method !== "POST") return methodNotAllowed();
+    const { cancelSubscription } = await import("./billing.js");
+    return cancelSubscription(req);
+  }
+
+  if (path === "/api/billing/resume") {
+    if (req.method !== "POST") return methodNotAllowed();
+    const { resumeSubscription } = await import("./billing.js");
+    return resumeSubscription(req);
+  }
+
+  if (path === "/api/billing/summary") {
+    if (req.method !== "GET") return methodNotAllowed();
+    const { getBillingSummary } = await import("./billing.js");
+    return getBillingSummary(req);
   }
 
   if (path === "/api/billing/webhook") {
