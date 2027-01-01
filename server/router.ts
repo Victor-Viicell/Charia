@@ -158,6 +158,17 @@ async function dispatch(request: Request): Promise<Response> {
     return getInk(req);
   }
 
+  if (path === "/api/profile/preferences") {
+    const { getProfilePreferences, updateProfilePreferences } = await import(
+      "./profile-preferences.js"
+    );
+    if (req.method === "GET") return getProfilePreferences(req);
+    if (req.method === "PUT" || req.method === "PATCH") {
+      return updateProfilePreferences(req);
+    }
+    return methodNotAllowed();
+  }
+
   if (path === "/api/uploadthing") return uploadthing(req);
   if (path === "/api/uploads/delete") return deleteUpload(req);
 

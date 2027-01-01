@@ -7,6 +7,10 @@ import {
 } from "solid-js";
 
 import { authClient } from "./auth-client";
+import {
+  clearAccountPreferences,
+  hydrateAccountPreferences,
+} from "./profile-preferences";
 import { normalizeBillingPeriod, normalizeInkTier } from "./ink";
 import type { AuthUser, Plan } from "./schemas";
 
@@ -100,9 +104,15 @@ export const AuthProvider: ParentComponent = (props) => {
   const refresh = async () => {
     try {
       const result = await authClient.getSession();
-      setSession((result.data as SessionData | null) ?? null);
+      const data = (result.data as SessionData | null) ?? null;
+      setSession(data);
+      // Load account preferences before pages render so profile fields and
+      // content filters start with the server values.
+      if (data?.user) await hydrateAccountPreferences();
+      else clearAccountPreferences();
     } catch {
       setSession(null);
+      clearAccountPreferences();
     } finally {
       setIsPending(false);
     }

@@ -51,7 +51,11 @@ import { SORT_OPTIONS, type SortId } from "~/lib/catalog-filters";
 import { deleteUpload } from "~/lib/content";
 import { createFormErrors } from "~/lib/forms";
 import { loadPersonas, personas } from "~/lib/personas";
-import { profilePreferences, setProfilePreferences } from "~/lib/profile-preferences";
+import {
+  profilePreferences,
+  saveAccountPreferences,
+  setProfilePreferences,
+} from "~/lib/profile-preferences";
 import { useUnsavedChangesGuard } from "~/lib/unsaved-changes";
 import {
   fieldErrors,
@@ -287,13 +291,16 @@ export function ProfilePage() {
         ...(avatarPatch !== undefined ? { avatarUrl: avatarPatch } : {}),
       });
 
-      setProfilePreferences({
+      const account = await saveAccountPreferences({
         bio: parsed.data.bio,
         followedTags: followedTags(),
         blockedTags: blockedTags(),
         defaultSort: defaultSort(),
         preferredLanguage: preferredLanguage(),
         showNsfw: showNsfw(),
+      });
+      setProfilePreferences({
+        ...account,
         blurNsfw: blurNsfw(),
       });
 

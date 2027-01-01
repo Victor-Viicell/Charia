@@ -655,3 +655,25 @@ export const chatMessages = sqliteTable(
 );
 
 export type ChatMessageRow = typeof chatMessages.$inferSelect;
+
+/** Account-level profile fields and browsing preferences. */
+export const profilePreferences = sqliteTable("profile_preferences", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  bio: text("bio").notNull().default(""),
+  followedTags: text("followed_tags", { mode: "json" })
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  blockedTags: text("blocked_tags", { mode: "json" })
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  defaultSort: text("default_sort").notNull().default("latest"),
+  preferredLanguage: text("preferred_language").notNull().default(""),
+  showNsfw: integer("show_nsfw", { mode: "boolean" }).notNull().default(true),
+  updatedAt: timestamp("updated_at"),
+});
+
+export type ProfilePreferencesRow = typeof profilePreferences.$inferSelect;
