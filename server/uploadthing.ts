@@ -55,6 +55,23 @@ export const uploadRouter = {
     .onUploadComplete(async ({ metadata, file }) => {
       return { uploadedBy: metadata.userId, url: file.ufsUrl };
     }),
+  /** Screenshots attached to moderation reports. */
+  reportImage: f({
+    image: { maxFileSize: "4MB", maxFileCount: 4 },
+  })
+    .middleware(async ({ req }) => {
+      const user = await authenticate(req);
+      if (!user) {
+        throw new UploadThingError({
+          code: "FORBIDDEN",
+          message: "Unauthorized",
+        });
+      }
+      return { userId: user.userId };
+    })
+    .onUploadComplete(async ({ metadata, file }) => {
+      return { uploadedBy: metadata.userId, url: file.ufsUrl };
+    }),
 } satisfies FileRouter;
 
 export type UploadRouter = typeof uploadRouter;

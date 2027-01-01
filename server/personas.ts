@@ -1,5 +1,9 @@
 import { and, asc, eq, inArray, ne, or } from "drizzle-orm";
 
+import {
+  DEFAULT_PERSONA_BEHAVIOR,
+  normalizeBehavior,
+} from "../src/lib/behavior.js";
 import { getInkTierConfig } from "../src/lib/ink.js";
 import { personaFormSchema } from "../src/lib/schemas.js";
 import { auth } from "./auth.js";
@@ -13,6 +17,7 @@ import {
 } from "./db/schema.js";
 import { json, readJson } from "./http.js";
 import { getInkStateForUser } from "./ink.js";
+import { loadPersonaDefaults } from "./persona-defaults.js";
 import { utapi } from "./uploadthing.js";
 
 interface PersonaLinkedLorebook {
@@ -21,6 +26,7 @@ interface PersonaLinkedLorebook {
   name: string;
   avatarUrl: string | null;
   entryCount: number;
+  nsfw: boolean;
 }
 
 function summarizeLorebook(book: LorebookRow): PersonaLinkedLorebook {
@@ -30,6 +36,7 @@ function summarizeLorebook(book: LorebookRow): PersonaLinkedLorebook {
     name: book.name,
     avatarUrl: book.avatarUrl ?? null,
     entryCount: book.entries?.length ?? 0,
+    nsfw: book.nsfw,
   };
 }
 
@@ -37,11 +44,14 @@ function toPersona(row: PersonaRow, linked: PersonaLinkedLorebook[]) {
   return {
     id: row.id,
     name: row.name,
+    inChatName: row.inChatName ?? "",
     description: row.description,
     avatarUrl: row.avatarUrl ?? null,
     isDefault: Boolean(row.isDefault),
     lorebookIds: row.lorebookIds ?? [],
     lorebooks: linked,
+    behavior: normalizeBehavior(row.behavior, DEFAULT_PERSONA_BEHAVIOR),
+    customInstruction: row.customInstruction ?? "",
   };
 }
 
@@ -188,16 +198,27 @@ export async function createPersona(request: Request): Promise<Response> {
     return json({ error: resolved.error }, 400);
   }
 
+  // New personas start from the account's no-persona behavior settings.
+  const defaults = await loadPersonaDefaults(userId);
   const now = new Date();
   const row: PersonaRow = {
     id: crypto.randomUUID(),
     userId,
     name: parsed.data.name,
+    inChatName: parsed.data.inChatName ?? "",
     description: parsed.data.description,
     avatarUrl: parsed.data.avatarUrl ?? null,
     avatarKey: parsed.data.avatarKey ?? null,
     isDefault: Boolean(parsed.data.isDefault),
     lorebookIds: resolved.ids,
+    behavior:
+      parsed.data.behavior !== undefined
+        ? normalizeBehavior(parsed.data.behavior, DEFAULT_PERSONA_BEHAVIOR)
+        : defaults.behavior,
+    customInstruction:
+      parsed.data.customInstruction !== undefined
+        ? parsed.data.customInstruction
+        : defaults.customInstruction,
     createdAt: now,
     updatedAt: now,
   };
@@ -249,10 +270,15 @@ export async function updatePersona(
     parsed.data.avatarUrl !== undefined
       ? parsed.data.avatarUrl
       : existing.avatarUrl;
+  // A changed URL without an explicit key drops the persona's old upload, while
+  // an unchanged URL keeps owning its key. The account avatar is never stored
+  // as a persona key, so it can never be deleted here.
   const avatarKey =
     parsed.data.avatarKey !== undefined
       ? parsed.data.avatarKey
-      : existing.avatarKey;
+      : avatarUrl !== existing.avatarUrl
+        ? null
+        : existing.avatarKey;
   const isDefault = parsed.data.isDefault ?? Boolean(existing.isDefault);
 
   let lorebookIds = existing.lorebookIds ?? [];
@@ -275,11 +301,23 @@ export async function updatePersona(
     .update(personas)
     .set({
       name: parsed.data.name,
+      inChatName:
+        parsed.data.inChatName !== undefined
+          ? parsed.data.inChatName
+          : (existing.inChatName ?? ""),
       description: parsed.data.description,
       avatarUrl,
       avatarKey,
       isDefault,
       lorebookIds,
+      behavior:
+        parsed.data.behavior !== undefined
+          ? normalizeBehavior(parsed.data.behavior, DEFAULT_PERSONA_BEHAVIOR)
+          : normalizeBehavior(existing.behavior, DEFAULT_PERSONA_BEHAVIOR),
+      customInstruction:
+        parsed.data.customInstruction !== undefined
+          ? parsed.data.customInstruction
+          : existing.customInstruction,
       updatedAt: new Date(),
     })
     .where(and(eq(personas.id, id), eq(personas.userId, userId)))

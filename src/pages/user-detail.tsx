@@ -6,6 +6,7 @@ import {
   FlagIcon,
   PencilIcon,
   SearchIcon,
+  SlidersIcon,
   TagIcon,
   UserIcon,
   UserPlusIcon,
@@ -22,6 +23,7 @@ import { SearchField } from "~/components/search-field";
 import { SectionLabel } from "~/components/section-label";
 import { SortSelect, type SortDirection } from "~/components/sort-select";
 import { TagField } from "~/components/tag-field";
+import { isAdminEmail } from "~/lib/admin";
 import { useAuth } from "~/lib/auth";
 import {
   findCatalogItem,
@@ -89,6 +91,7 @@ export function UserDetailPage() {
     const username = auth.user()?.username?.toLowerCase();
     return Boolean(username && username === handleKey());
   };
+  const isAdmin = () => isAdminEmail(auth.user()?.email);
 
   const fixture = createMemo(() => findCatalogItem("users", handle()));
   const [profile, setProfile] = createSignal<PublicUser | null>(null);
@@ -463,6 +466,16 @@ export function UserDetailPage() {
                   <UserPlusIcon class="size-4" />
                   {following() ? "Following" : "Follow"}
                 </Button>
+              </Show>
+
+              <Show when={isAdmin()}>
+                <a
+                  href={`/admin/users/${encodeURIComponent(username())}`}
+                  class={cn(buttonVariants({ variant: "outline" }), "w-full")}
+                >
+                  <SlidersIcon class="size-4" />
+                  Admin
+                </a>
               </Show>
 
               <Show when={!isSelf()}>

@@ -1,15 +1,22 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import {
   botLocalizationSchema,
   lorebookLocalizationSchema,
 } from "../src/lib/localization.js";
+import { bannedGate } from "./account-status.js";
 import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
-import { bots, lorebooks, type GreetingsByLanguage } from "./db/schema.js";
+import {
+  bots,
+  lorebooks,
+  translators,
+  type GreetingsByLanguage,
+} from "./db/schema.js";
 import { json, readJson } from "./http.js";
-import { chargeInkFromRawUsage } from "./ink.js";
+import { readByokRequest } from "./byok.js";
+import { chargeInkFromRawUsage, getInkStateForUser } from "./ink.js";
 import { getUserProviderKey } from "./secrets.js";
 import {
   requestChatCompletion,
@@ -141,7 +148,9 @@ export async function updateLorebookLocalization(
 const translateSchema = z.object({
   text: z.string().min(1, "Nothing to translate.").max(20_000),
   from: z.string().trim().max(64).optional(),
-  to: z.string().trim().min(1, "Choose a target language.").max(64),
+  to: z.string().trim().max(64).optional(),
+  /** Saved translator whose style/instructions rewrite the text instead. */
+  translatorId: z.string().trim().max(120).optional(),
   /** Optional context, e.g. "lorebook entry" or "greeting". */
   context: z.string().trim().max(200).optional(),
   /** Whether the field is rendered as rich text, so markup must be preserved. */
@@ -217,6 +226,8 @@ function createMarkupStreamRestorer(tokens: string[]): {
 export async function translateText(request: Request): Promise<Response> {
   const userId = await currentUserId(request);
   if (!userId) return json({ error: "Sign in to translate fields." }, 401);
+  const banned = await bannedGate(userId);
+  if (banned) return banned;
 
   const parsed = translateSchema.safeParse(await readJson(request));
   if (!parsed.success) {
@@ -226,42 +237,84 @@ export async function translateText(request: Request): Promise<Response> {
     );
   }
 
-  const deepseekKey = await getUserProviderKey(userId, "deepseek");
-  const openrouterKey = deepseekKey
-    ? null
-    : await getUserProviderKey(userId, "openrouter");
-  const provider = deepseekKey
-    ? ("deepseek" as const)
-    : openrouterKey
-      ? ("openrouter" as const)
-      : null;
-  const apiKey = deepseekKey ?? openrouterKey;
+  const byok = readByokRequest(request);
+  let provider: "deepseek" | "openrouter" | null = null;
+  let apiKey: string | null = null;
+  let byokActive = false;
+  if (byok) {
+    provider = byok.provider;
+    apiKey = byok.key;
+    byokActive = true;
+  } else {
+    const deepseekKey = await getUserProviderKey(userId, "deepseek");
+    const openrouterKey = deepseekKey
+      ? null
+      : await getUserProviderKey(userId, "openrouter");
+    provider = deepseekKey
+      ? "deepseek"
+      : openrouterKey
+        ? "openrouter"
+        : null;
+    apiKey = deepseekKey ?? openrouterKey;
+  }
   if (!provider || !apiKey) {
     return json(
       {
         error:
-          "Add a DeepSeek or OpenRouter API key in Secrets to use AI translation.",
+          "AI providers are not configured. Add a BYOK key in Settings or try again later.",
       },
       400,
     );
   }
 
-  const { text, from, to, context } = parsed.data;
+  const { text, from, to, context, translatorId } = parsed.data;
+  let translator: { name: string; instructions: string } | null = null;
+  if (translatorId) {
+    const [row] = await db
+      .select({ name: translators.name, instructions: translators.instructions })
+      .from(translators)
+      .where(
+        and(eq(translators.id, translatorId), eq(translators.userId, userId)),
+      )
+      .limit(1);
+    if (!row) return json({ error: "Translator not found." }, 404);
+    translator = row;
+  }
+  if (!translator && !to) {
+    return json({ error: "Choose a target language." }, 400);
+  }
+
   const rich = parsed.data.rich ?? true;
   const input = protectMarkup(text, rich);
-  const system =
-    "You are a precise game/roleplay content translator. " +
-    `Translate the user's text ${from ? `from ${from} ` : ""}to ${to}. ` +
-    (rich
-      ? "Tokens like ⟦0⟧ stand for protected markup — HTML tags, style blocks and CSS, code, links, images, and macros such as {{user}}. " +
-        "Keep every ⟦n⟧ token exactly as written and in the same place; never translate, reorder, or remove it. " +
-        "Translate only the human-readable text around them, preserving Markdown formatting, line breaks, headings, lists, blockquotes, emphasis, and punctuation style. "
-      : "Tokens like ⟦0⟧ stand for protected macros or links. " +
-        "Keep every ⟦n⟧ token exactly as written; never translate, reorder, or remove it. " +
-        "Translate only the human-readable text, preserving line breaks and punctuation style. ") +
-    "Keep names and placeholders faithful to the source. " +
-    (context ? `This text is a ${context}. ` : "") +
-    "Return only the translated text with no preamble, notes, or surrounding quotes.";
+  const protectedTextRules = rich
+    ? "Tokens like ⟦0⟧ stand for protected markup — HTML tags, style blocks and CSS, code, links, images, and macros such as {{user}}. " +
+      "Keep every ⟦n⟧ token exactly as written and in the same place; never translate, reorder, or remove it. "
+    : "Tokens like ⟦0⟧ stand for protected macros or links. " +
+      "Keep every ⟦n⟧ token exactly as written; never translate, reorder, or remove it. ";
+  const system = translator
+    ? "You are the user's message translator for a roleplay chat. " +
+      "The user gives you a short feel; you expand it into a rewrite and output the rewritten message. " +
+      `Style name: ${translator.name}. ` +
+      (translator.instructions.trim()
+        ? `Requested feel: ${translator.instructions.trim()}. `
+        : "") +
+      "Guide: interpret the style name and requested feel yourself — adopt its vocabulary, accent, speech rhythm, tone, and gimmicks consistently. " +
+      "Keep the message's meaning, intent, and details intact unless the style itself calls for a twist. " +
+      "The result should read as a natural chat message in that style, not as an explanation. " +
+      protectedTextRules +
+      (rich
+        ? "Rewrite only the human-readable text around them, preserving Markdown formatting, line breaks, headings, lists, blockquotes, emphasis, and punctuation style. "
+        : "Rewrite only the human-readable text, preserving line breaks and punctuation style. ") +
+      "Return only the rewritten message with no preamble, notes, or surrounding quotes."
+    : "You are a precise game/roleplay content translator. " +
+      `Translate the user's text ${from ? `from ${from} ` : ""}to ${to}. ` +
+      protectedTextRules +
+      (rich
+        ? "Translate only the human-readable text around them, preserving Markdown formatting, line breaks, headings, lists, blockquotes, emphasis, and punctuation style. "
+        : "Translate only the human-readable text, preserving line breaks and punctuation style. ") +
+      "Keep names and placeholders faithful to the source. " +
+      (context ? `This text is a ${context}. ` : "") +
+      "Return only the translated text with no preamble, notes, or surrounding quotes.";
 
   const translationPromptTokens =
     (await countTokens(system)) + (await countTokens(input.text)) + 8;
@@ -287,7 +340,10 @@ export async function translateText(request: Request): Promise<Response> {
           },
         },
       );
-      if (result.usage || result.text.trim() || (result.aborted && !result.error)) {
+      if (
+        !byokActive &&
+        (result.usage || result.text.trim() || (result.aborted && !result.error))
+      ) {
         await chargeInkFromRawUsage(userId, result.usage, {
           promptTokens: translationPromptTokens,
           completionTokens: result.usage
@@ -302,7 +358,11 @@ export async function translateText(request: Request): Promise<Response> {
         send("error", { error: result.error });
         return;
       }
-      send("done", { text: input.restore(result.text.trim()) });
+      const ink = await getInkStateForUser(userId).catch(() => null);
+      send("done", {
+        text: input.restore(result.text.trim()),
+        ...(ink ? { ink } : {}),
+      });
     });
   }
 
@@ -323,9 +383,12 @@ export async function translateText(request: Request): Promise<Response> {
   if (!translated) {
     return json({ error: "The provider returned an empty translation." }, 502);
   }
-  await chargeInkFromRawUsage(userId, result.usage, {
-    promptTokens: translationPromptTokens,
-    completionTokens: result.usage ? 0 : await countTokens(translated),
-  });
-  return json({ text: translated });
+  if (!byokActive) {
+    await chargeInkFromRawUsage(userId, result.usage, {
+      promptTokens: translationPromptTokens,
+      completionTokens: result.usage ? 0 : await countTokens(translated),
+    });
+  }
+  const ink = await getInkStateForUser(userId).catch(() => null);
+  return json({ text: translated, ...(ink ? { ink } : {}) });
 }

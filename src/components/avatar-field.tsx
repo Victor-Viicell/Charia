@@ -21,6 +21,8 @@ export interface AvatarFieldProps {
   currentUrl?: string | null;
   /** Called when the existing avatar is cleared. */
   onRemove?: () => void;
+  /** Set false when the image is only an inherited default, not removable. */
+  removable?: boolean;
   /** Disables the upload button, e.g. while the form is submitting. */
   disabled?: boolean;
   error?: string | null;
@@ -168,7 +170,7 @@ export function AvatarField(props: AvatarFieldProps) {
             ? (props.changeLabel ?? "Change image")
             : (props.uploadLabel ?? "Upload image")}
         </Button>
-        <Show when={image()}>
+        <Show when={image() && (props.removable ?? true)}>
           <Button
             type="button"
             variant="ghost"

@@ -1,25 +1,23 @@
-import { eq } from "drizzle-orm";
-import { z } from "zod";
-
 import { auth } from "./auth.js";
-import { db } from "./db/drizzle.js";
-import { userSecrets, type UserSecretsRow } from "./db/schema.js";
-import { json, readJson } from "./http.js";
+import { json } from "./http.js";
 
 export type SecretProvider = "deepseek" | "openrouter";
 
 export interface ProviderSecretStatus {
   configured: boolean;
-  /** Last four characters of the saved key, safe to show back to its owner. */
+  /** Last four characters of a user's own key, if any (legacy). */
   last4: string;
-  /** True when no personal key is saved but the server env key is available. */
+  /** True when the server env key covers this provider. */
   managed: boolean;
 }
 
-/**
- * Platform provider keys live only in the server environment (Vercel env
- * vars). They are never bundled into the frontend or Tauri binaries.
- */
+export interface ProviderSecrets {
+  deepseek: ProviderSecretStatus;
+  openrouter: ProviderSecretStatus;
+  updatedAt: number | null;
+}
+
+/** Server-only platform keys (Vercel env vars); never exposed to clients. */
 export function getPlatformProviderKey(
   provider: SecretProvider,
 ): string | null {
@@ -31,25 +29,7 @@ export function getPlatformProviderKey(
   return value ? value : null;
 }
 
-export interface ProviderSecrets {
-  deepseek: ProviderSecretStatus;
-  openrouter: ProviderSecretStatus;
-  updatedAt: number | null;
-}
-
-async function currentUserId(request: Request): Promise<string | null> {
-  const session = await auth.api.getSession({ headers: request.headers });
-  return session?.user?.id ?? null;
-}
-
-function statusOf(
-  key: string | null | undefined,
-  provider: SecretProvider,
-): ProviderSecretStatus {
-  const value = key?.trim() ?? "";
-  if (value.length > 0) {
-    return { configured: true, last4: value.slice(-4), managed: false };
-  }
+function statusFor(provider: SecretProvider): ProviderSecretStatus {
   const platform = getPlatformProviderKey(provider);
   return {
     configured: Boolean(platform),
@@ -58,108 +38,47 @@ function statusOf(
   };
 }
 
-function toProviderSecrets(row: UserSecretsRow | undefined): ProviderSecrets {
-  return {
-    deepseek: statusOf(row?.deepseekKey, "deepseek"),
-    openrouter: statusOf(row?.openrouterKey, "openrouter"),
-    updatedAt: row?.updatedAt?.getTime() ?? null,
-  };
+async function currentUserId(request: Request): Promise<string | null> {
+  const session = await auth.api.getSession({ headers: request.headers });
+  return session?.user?.id ?? null;
 }
 
-async function rowFor(userId: string): Promise<UserSecretsRow | undefined> {
-  const [row] = await db
-    .select()
-    .from(userSecrets)
-    .where(eq(userSecrets.userId, userId))
-    .limit(1);
-  return row;
-}
-
-/** `GET /api/secrets` — which provider keys are configured for this account. */
+/** `GET /api/secrets` — which platform providers are available. */
 export async function getSecrets(request: Request): Promise<Response> {
   const userId = await currentUserId(request);
-  if (!userId) return json({ error: "Sign in to manage your secrets." }, 401);
-
-  const row = await rowFor(userId);
-  return json({ secrets: toProviderSecrets(row) });
+  if (!userId) return json({ error: "Sign in to view AI providers." }, 401);
+  return json({
+    secrets: {
+      deepseek: statusFor("deepseek"),
+      openrouter: statusFor("openrouter"),
+      updatedAt: null,
+    } satisfies ProviderSecrets,
+  });
 }
 
-const keyValueSchema = z
-  .union([z.string().trim().min(1).max(400), z.null()])
-  .optional();
-
-const secretsPatchSchema = z.object({
-  deepseek: keyValueSchema,
-  openrouter: keyValueSchema,
-});
-
 /**
- * `PATCH /api/secrets` — set or clear the reader's own provider API keys.
- * Omitted providers stay untouched; `null` removes the saved key.
+ * `PATCH /api/secrets` — retired. Personal keys are now stored on the device
+ * and forwarded per-request (BYOK), never persisted in Turso.
  */
 export async function updateSecrets(request: Request): Promise<Response> {
   const userId = await currentUserId(request);
-  if (!userId) return json({ error: "Sign in to manage your secrets." }, 401);
-
-  const parsed = secretsPatchSchema.safeParse(await readJson(request));
-  if (!parsed.success) {
-    return json(
-      { error: parsed.error.issues[0]?.message ?? "Invalid secrets." },
-      400,
-    );
-  }
-
-  const existing = await rowFor(userId);
-  const updateDeepseek = parsed.data.deepseek !== undefined;
-  const updateOpenrouter = parsed.data.openrouter !== undefined;
-  if (!updateDeepseek && !updateOpenrouter) {
-    return json({ secrets: toProviderSecrets(existing) });
-  }
-
-  const deepseekKey = updateDeepseek
-    ? parsed.data.deepseek
-    : (existing?.deepseekKey ?? null);
-  const openrouterKey = updateOpenrouter
-    ? parsed.data.openrouter
-    : (existing?.openrouterKey ?? null);
-
-  let saved: UserSecretsRow | undefined;
-  if (existing) {
-    [saved] = await db
-      .update(userSecrets)
-      .set({ deepseekKey, openrouterKey, updatedAt: new Date() })
-      .where(eq(userSecrets.userId, userId))
-      .returning();
-  } else {
-    [saved] = await db
-      .insert(userSecrets)
-      .values({
-        userId,
-        deepseekKey,
-        openrouterKey,
-        updatedAt: new Date(),
-      })
-      .returning();
-  }
-
-  if (!saved) {
-    return json({ error: "Could not save the secrets. Try again." }, 500);
-  }
-  return json({ secrets: toProviderSecrets(saved) });
+  if (!userId) return json({ error: "Sign in to manage AI providers." }, 401);
+  return json(
+    {
+      error:
+        "Personal API keys are now stored on your device. Use BYOK settings to save one locally.",
+    },
+    400,
+  );
 }
 
 /**
- * Server-side lookup for generation providers; never expose this over HTTP.
- * A user's own key wins (BYOK); otherwise the platform env key is used.
+ * Server-side provider lookup for hosted generation. Uses the platform env
+ * key only; personal BYOK keys arrive via request headers instead.
  */
 export async function getUserProviderKey(
-  userId: string,
+  _userId: string,
   provider: SecretProvider,
 ): Promise<string | null> {
-  const row = await rowFor(userId);
-  const key =
-    provider === "deepseek" ? row?.deepseekKey : row?.openrouterKey;
-  const own = key?.trim();
-  if (own) return own;
   return getPlatformProviderKey(provider);
 }

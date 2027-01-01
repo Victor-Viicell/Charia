@@ -12,21 +12,31 @@ import {
   type ReportRow,
 } from "./db/schema.js";
 import { json, readJson } from "./http.js";
+import { utapi } from "./uploadthing.js";
+
+const reportImageSchema = z.object({
+  url: z.url(),
+  key: z.string().trim().min(1).max(512),
+});
 
 const reportSchema = z.object({
   targetType: z.enum(["bot", "lorebook", "user", "tag", "comment"]),
   targetId: z.string().trim().min(1).max(200),
   reason: z.enum([
-    "harassment",
-    "hate",
-    "sexual",
-    "spam",
-    "violence",
+    "copyright",
+    "stolen_media",
+    "real_person_privacy",
     "impersonation",
     "other",
   ]),
   details: z.string().trim().max(1000).optional().default(""),
+  images: z.array(reportImageSchema).max(4).optional().default([]),
 });
+
+async function deleteImageKeys(keys: string[]): Promise<void> {
+  if (keys.length === 0) return;
+  await utapi.deleteFiles(keys).catch(() => undefined);
+}
 
 async function currentUserId(request: Request): Promise<string | null> {
   const session = await auth.api.getSession({ headers: request.headers });
@@ -95,11 +105,12 @@ export async function createReport(request: Request): Promise<Response> {
     );
   }
 
-  const { targetType, targetId, reason, details } = parsed.data;
+  const { targetType, targetId, reason, details, images } = parsed.data;
   const ownerId = await resolveTargetOwner(targetType, targetId);
   const targetUserId = ownerId ?? reporterId;
 
   if (ownerId === reporterId) {
+    await deleteImageKeys(images.map((image) => image.key));
     return json(
       {
         error:
@@ -124,6 +135,7 @@ export async function createReport(request: Request): Promise<Response> {
     )
     .limit(1);
   if (existing) {
+    await deleteImageKeys(images.map((image) => image.key));
     return json({ ok: true, duplicate: true, id: existing.id });
   }
 
@@ -135,6 +147,7 @@ export async function createReport(request: Request): Promise<Response> {
     targetId,
     reason,
     details,
+    images,
     status: "open",
     createdAt: new Date(),
   };
@@ -142,6 +155,7 @@ export async function createReport(request: Request): Promise<Response> {
   try {
     await db.insert(reports).values(row);
   } catch {
+    await deleteImageKeys(images.map((image) => image.key));
     return json({ error: "Could not send the report. Please try again." }, 500);
   }
 

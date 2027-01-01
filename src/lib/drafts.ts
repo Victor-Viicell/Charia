@@ -21,6 +21,7 @@ export interface BotDraftLorebook {
   name: string;
   avatarUrl: string | null;
   entryCount?: number;
+  nsfw?: boolean;
 }
 
 export interface BotDraftFields {

@@ -103,9 +103,13 @@ export function BotSettingsDialog(props: BotSettingsDialogProps) {
   };
 
   createEffect(
-    () => props.open,
-    (open) => {
-      if (open) seedFrom(props.snapshot, props.overrides);
+    () => ({
+      open: props.open,
+      snapshot: props.snapshot,
+      overrides: props.overrides,
+    }),
+    ({ open, snapshot, overrides }) => {
+      if (open) seedFrom(snapshot, overrides);
     },
   );
 

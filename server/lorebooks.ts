@@ -4,6 +4,7 @@ import { z } from "zod";
 import { normalizeInkTier, type InkTierId } from "../src/lib/ink.js";
 import { lorebookFormSchema } from "../src/lib/schemas.js";
 import { formatTag } from "../src/lib/tag-format.js";
+import { isAdminEmail, sessionUser } from "./admin.js";
 import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
 import { lorebooks, user, type LorebookRow } from "./db/schema.js";
@@ -181,8 +182,14 @@ export async function getLorebook(
 
   if (!row) return json({ error: "Lorebook not found." }, 404);
 
-  const ownerId = await currentUserId(request);
-  if (row.book.visibility === "private" && ownerId !== row.book.ownerId) {
+  const viewer = await sessionUser(request);
+  const ownerId = viewer?.id ?? null;
+  const admin = Boolean(viewer && isAdminEmail(viewer.email));
+  if (
+    row.book.visibility === "private" &&
+    ownerId !== row.book.ownerId &&
+    !admin
+  ) {
     return json({ error: "Lorebook not found." }, 404);
   }
 
@@ -307,4 +314,128 @@ export async function createLorebook(request: Request): Promise<Response> {
     },
     201,
   );
+}
+
+/** `PATCH /api/lorebooks/:slug` — update a lorebook the signed-in user owns. */
+export async function updateLorebook(
+  request: Request,
+  slug: string,
+): Promise<Response> {
+  const viewer = await sessionUser(request);
+  if (!viewer) {
+    return json({ error: "Sign in to edit a lorebook." }, 401);
+  }
+  const ownerId = viewer.id;
+  const admin = isAdminEmail(viewer.email);
+
+  const [existing] = await db
+    .select()
+    .from(lorebooks)
+    .where(
+      admin
+        ? eq(lorebooks.slug, slug)
+        : and(eq(lorebooks.slug, slug), eq(lorebooks.ownerId, ownerId)),
+    )
+    .limit(1);
+  if (!existing) return json({ error: "Lorebook not found." }, 404);
+
+  const raw = await readJson(request);
+  const parsed = lorebookFormSchema.safeParse(raw);
+  if (!parsed.success) {
+    return json(
+      { error: "Invalid lorebook.", issues: parsed.error.issues },
+      400,
+    );
+  }
+  const data = parsed.data;
+
+  const hasAvatarUrl =
+    Boolean(raw) &&
+    typeof raw === "object" &&
+    "avatarUrl" in (raw as Record<string, unknown>);
+  const hasAvatarKey =
+    Boolean(raw) &&
+    typeof raw === "object" &&
+    "avatarKey" in (raw as Record<string, unknown>);
+  const avatarUrlResult = z.url().nullish().safeParse(
+    (raw as { avatarUrl?: unknown } | undefined)?.avatarUrl,
+  );
+  const avatarUrl = hasAvatarUrl && avatarUrlResult.success
+    ? (avatarUrlResult.data ?? null)
+    : existing.avatarUrl;
+  const avatarKeyResult = z
+    .string()
+    .min(1)
+    .max(512)
+    .nullish()
+    .safeParse((raw as { avatarKey?: unknown } | undefined)?.avatarKey);
+  const avatarKey = hasAvatarKey && avatarKeyResult.success
+    ? (avatarKeyResult.data ?? null)
+    : avatarUrl !== existing.avatarUrl
+      ? null
+      : existing.avatarKey;
+
+  const tags = [...new Set(data.tags.map(formatTag).filter(Boolean))];
+
+  let updated: LorebookRow | undefined;
+  try {
+    [updated] = await db
+      .update(lorebooks)
+      .set({
+        name: data.name,
+        summary: data.summary,
+        creatorNote: data.creatorNote,
+        avatarUrl,
+        avatarKey,
+        body: data.entries[0]?.content ?? "",
+        tags,
+        languages: data.languages,
+        visibility: data.visibility,
+        anonymous: data.anonymous,
+        nsfw: data.nsfw,
+        scanDepth: data.settings.scanDepth,
+        tokenBudget: data.settings.tokenBudget,
+        recursive: data.settings.recursive,
+        entries: data.entries,
+        updatedAt: new Date(),
+      })
+      .where(eq(lorebooks.id, existing.id))
+      .returning();
+  } catch {
+    return json(
+      { error: "Could not save the lorebook. Please try again." },
+      500,
+    );
+  }
+  if (!updated) return json({ error: "Lorebook not found." }, 404);
+
+  if (existing.avatarKey && existing.avatarKey !== avatarKey) {
+    await utapi.deleteFiles(existing.avatarKey).catch(() => undefined);
+  }
+
+  const [row] = await db
+    .select({
+      book: lorebooks,
+      ownerName: user.name,
+      ownerUsername: user.username,
+      ownerPlan: user.plan,
+    })
+    .from(lorebooks)
+    .leftJoin(user, eq(lorebooks.ownerId, user.id))
+    .where(eq(lorebooks.id, existing.id))
+    .limit(1);
+
+  return json({
+    lorebook: {
+      ...row.book,
+      settings: {
+        scanDepth: row.book.scanDepth,
+        tokenBudget: row.book.tokenBudget,
+        recursive: row.book.recursive,
+      },
+      byline: `@${ownerHandle(row.ownerName, row.ownerUsername)}`,
+      ownerUsername: row.ownerUsername,
+      ownerPlan: normalizeInkTier(row.ownerPlan),
+    },
+  });
 }

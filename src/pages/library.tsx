@@ -122,6 +122,7 @@ function sessionToCard(session: SessionSummary): CatalogItem {
     languages: [...LANGUAGES],
     meta: "",
     avatarUrl: session.bot.avatarUrl,
+    nsfw: session.bot.nsfw,
     createdAt: session.createdAt,
   };
 }
@@ -296,7 +297,13 @@ function OwnedLibrary(props: OwnedLibraryProps) {
           items={items()}
           filters={filters}
           getItem={(item) => item}
-          render={(item) => <CatalogCard item={item} kind={props.kind} />}
+          render={(item) => (
+            <CatalogCard
+              item={item}
+              kind={props.kind}
+              editHref={`${props.kind === "bots" ? "/bots" : "/lorebooks"}/${encodeURIComponent(item.id)}/edit`}
+            />
+          )}
           empty={
             <LibraryEmpty
               icon={

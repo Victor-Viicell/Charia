@@ -12,6 +12,7 @@ import { PageHeader } from "~/components/page-header";
 import { UserHandle } from "~/components/user-handle";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
+import { useAuth } from "~/lib/auth";
 import { fetchLeaderboard, type LeaderboardEntry } from "~/lib/content";
 import { cn } from "~/lib/utils";
 
@@ -135,12 +136,52 @@ function firstParam(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
+function LeaderboardRow(props: {
+  entry: LeaderboardEntry;
+  value: number;
+  rank: () => number;
+  format: (value: number) => string;
+}) {
+  return (
+    <a
+      href={`/users/${encodeURIComponent(props.entry.username)}`}
+      class="hover:bg-muted/50 group grid grid-cols-[minmax(2.5rem,auto)_minmax(0,1fr)_auto] items-center gap-4 px-4 py-3 transition-colors"
+    >
+      <span
+        class={cn(
+          "inline-flex h-8 min-w-8 shrink-0 items-center justify-center rounded-full px-2 text-sm font-semibold tabular-nums",
+          props.rank() === 1
+            ? "bg-yellow-500/15 text-yellow-600 dark:text-yellow-400"
+            : props.rank() <= 3
+              ? "bg-primary/10 text-primary"
+              : "bg-muted text-muted-foreground",
+        )}
+      >
+        {props.rank() === 1 ? <TrophyIcon class="size-4" /> : props.rank()}
+      </span>
+      <div class="min-w-0">
+        <p class="truncate font-medium">{props.entry.displayName}</p>
+        <UserHandle
+          username={props.entry.username}
+          plan={props.entry.plan}
+          class="text-muted-foreground text-xs"
+        />
+      </div>
+      <span class="text-right font-medium tabular-nums">
+        {props.format(props.value)}
+      </span>
+    </a>
+  );
+}
+
 function LeaderboardTable(props: {
   entries: LeaderboardEntry[];
   segment: SegmentOption;
   limit: LeaderboardLimit;
 }) {
-  const rows = createMemo(() => {
+  const auth = useAuth();
+
+  const ranked = createMemo(() => {
     const getValue = props.segment.value;
     return props.entries
       .filter(
@@ -158,14 +199,26 @@ function LeaderboardTable(props: {
         (a, b) =>
           b.value - a.value ||
           a.entry.username.localeCompare(b.entry.username),
-      )
-      .slice(0, props.limit);
+      );
+  });
+
+  const rows = createMemo(() => ranked().slice(0, props.limit));
+
+  const currentUserRow = createMemo(() => {
+    const username = auth.user()?.username?.trim().toLowerCase();
+    if (!username) return null;
+    const index = ranked().findIndex(
+      (row) => row.entry.username.toLowerCase() === username,
+    );
+    // Already shown in the top slice, or not ranked at all.
+    if (index < 0 || index < props.limit) return null;
+    return { row: ranked()[index]!, rank: index + 1 };
   });
 
   return (
     <Card>
       <CardContent class="p-0">
-        <div class="text-muted-foreground border-border grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-4 border-b px-4 py-2.5 text-xs font-medium">
+        <div class="text-muted-foreground border-border grid grid-cols-[minmax(2.5rem,auto)_minmax(0,1fr)_auto] items-center gap-4 border-b px-4 py-2.5 text-xs font-medium">
           <span>Rank</span>
           <span>Username</span>
           <span class="text-right">{props.segment.column}</span>
@@ -180,42 +233,25 @@ function LeaderboardTable(props: {
         >
           <div class="divide-y">
             <For each={rows()}>
-              {(row, index) => {
-                const rank = index() + 1;
-                return (
-                  <a
-                    href={`/users/${encodeURIComponent(row.entry.username)}`}
-                    class="hover:bg-muted/50 group grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-4 px-4 py-3 transition-colors"
-                  >
-                    <span
-                      class={cn(
-                        "grid size-8 shrink-0 place-items-center rounded-full text-sm font-semibold tabular-nums",
-                        rank === 1
-                          ? "bg-yellow-500/15 text-yellow-600 dark:text-yellow-400"
-                          : rank <= 3
-                            ? "bg-primary/10 text-primary"
-                            : "bg-muted text-muted-foreground",
-                      )}
-                    >
-                      {rank === 1 ? <TrophyIcon class="size-4" /> : rank}
-                    </span>
-                    <div class="min-w-0">
-                      <p class="truncate font-medium">
-                        {row.entry.displayName}
-                      </p>
-                      <UserHandle
-                        username={row.entry.username}
-                        plan={row.entry.plan}
-                        class="text-muted-foreground text-xs"
-                      />
-                    </div>
-                    <span class="text-right font-medium tabular-nums">
-                      {props.segment.format(row.value)}
-                    </span>
-                  </a>
-                );
-              }}
+              {(row, index) => (
+                <LeaderboardRow
+                  entry={row.entry}
+                  value={row.value}
+                  rank={() => index() + 1}
+                  format={props.segment.format}
+                />
+              )}
             </For>
+            <Show when={currentUserRow()}>
+              {(currentRow) => (
+                <LeaderboardRow
+                  entry={currentRow().row.entry}
+                  value={currentRow().row.value}
+                  rank={() => currentRow().rank}
+                  format={props.segment.format}
+                />
+              )}
+            </Show>
           </div>
         </Show>
       </CardContent>

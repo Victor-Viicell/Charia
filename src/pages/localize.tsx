@@ -267,19 +267,6 @@ function TranslateField(props: TranslateFieldProps) {
         </Show>
       </LabeledField>
 
-      <Show when={busy() && props.rich}>
-        <div class="space-y-1">
-          <span class="text-muted-foreground text-xs">Streaming preview</span>
-          <div class="border-border bg-muted/30 max-h-48 overflow-y-auto rounded-lg border p-3">
-            <RichText
-              text={props.value}
-              cursor={true}
-              class="text-sm leading-relaxed"
-            />
-          </div>
-        </div>
-      </Show>
-
       <Dialog open={referenceOpen()} onOpenChange={setReferenceOpen}>
         <DialogContent class="sm:max-w-lg">
           <DialogHeader>

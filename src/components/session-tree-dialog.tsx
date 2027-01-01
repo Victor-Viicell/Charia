@@ -112,6 +112,7 @@ export interface SessionTreeDialogProps {
   activeLeafId: string | null;
   botName: string;
   botAvatarUrl: string | null;
+  botAvatarBlurred?: boolean;
   botInitials: string;
   onJump: (messageId: string) => void;
 }
@@ -256,6 +257,7 @@ export function SessionTreeDialog(props: SessionTreeDialogProps) {
                             ? "border-primary opacity-100"
                             : "border-border opacity-60 hover:opacity-100",
                         !selected() && isActiveLeaf() && "ring-2 ring-primary/40",
+                        props.botAvatarBlurred && "overflow-hidden",
                       )}
                       style={`left:${node.x - NODE / 2}px;top:${node.y - NODE / 2}px;width:${NODE}px;height:${NODE}px`}
                       title={`${node.message.role === "user" ? "You" : props.botName}: ${node.message.content.slice(0, 140)}`}
@@ -284,7 +286,10 @@ export function SessionTreeDialog(props: SessionTreeDialogProps) {
                           <img
                             src={src() ?? ""}
                             alt=""
-                            class="size-full rounded-full object-cover"
+                            class={cn(
+                              "size-full rounded-full object-cover",
+                              props.botAvatarBlurred && "blur-lg",
+                            )}
                           />
                         )}
                       </Show>

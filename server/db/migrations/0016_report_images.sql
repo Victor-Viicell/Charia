@@ -1,0 +1,1 @@
+ALTER TABLE `reports` ADD `images` text DEFAULT '[]' NOT NULL;

@@ -1,34 +1,14 @@
-import { createSignal } from "solid-js";
-
 import { fetchInk } from "./content";
 import type { InkRefillPackId, InkState } from "./ink";
+import {
+  clearInkState,
+  inkNow,
+  inkState,
+  inkWave,
+  setInkState,
+} from "./ink-state";
 
-const [inkState, setInkState] = createSignal<InkState | null>(null);
-const [inkNow, setInkNow] = createSignal(Date.now());
-
-if (typeof window !== "undefined") {
-  window.setInterval(() => setInkNow(Date.now()), 15_000);
-}
-
-export { inkNow, inkState };
-
-/** Replace the cached Ink state (e.g. from an SSE `done` payload). */
-export function applyInkState(next: unknown): void {
-  if (!next || typeof next !== "object") return;
-  const record = next as Partial<InkState>;
-  if (
-    typeof record.tier === "string" &&
-    typeof record.balance === "number" &&
-    typeof record.capacity === "number" &&
-    typeof record.regenPerMinute === "number"
-  ) {
-    setInkState(record as InkState);
-  }
-}
-
-export function clearInkState(): void {
-  setInkState(null);
-}
+export { clearInkState, inkNow, inkState, inkWave };
 
 /** Start a one-time Ink Refill checkout and redirect to Stripe. */
 export async function startInkRefill(packId: InkRefillPackId): Promise<void> {
@@ -60,4 +40,27 @@ export async function refreshInk(): Promise<InkState | null> {
   } catch {
     return null;
   }
+}
+
+const POLL_INTERVAL_MS = 60_000;
+let pollConsumers = 0;
+let pollTimer: number | undefined;
+
+/**
+ * Poll the Ink Well while at least one meter is on screen. Returns a release
+ * callback intended for `onCleanup`.
+ */
+export function retainInkPolling(): () => void {
+  pollConsumers += 1;
+  if (typeof window !== "undefined" && pollTimer === undefined) {
+    pollTimer = window.setInterval(() => void refreshInk(), POLL_INTERVAL_MS);
+  }
+  return () => {
+    pollConsumers -= 1;
+    if (pollConsumers <= 0 && pollTimer !== undefined) {
+      pollConsumers = 0;
+      window.clearInterval(pollTimer);
+      pollTimer = undefined;
+    }
+  };
 }

@@ -1,6 +1,6 @@
 import {
-  WRITING_STYLE,
   behaviorSnippets,
+  writingStylePrompt,
   type BehaviorSettings,
 } from "./behavior";
 import { richTextForPrompt } from "./plain-text";
@@ -8,11 +8,12 @@ import { richTextForPrompt } from "./plain-text";
 export type PromptRole = "system" | "user" | "assistant";
 
 /**
- * Prompt sections in the same order SillyTavern's Chat Completion prompt
- * manager uses:
- * main -> world info (before) -> persona -> character description ->
- * character personality -> scenario -> summary -> chat history ->
- * post-history instructions (their "jailbreak" slot).
+ * Prompt sections ordered for prefix-cache stability: every session-stable
+ * block comes first (main -> persona -> character description -> character
+ * personality -> scenario -> pinned memories -> post-history instructions ->
+ * summary -> chat history). Dynamic keyword-matched World Info is injected at
+ * the tail, right before the latest user message, so activating or dropping a
+ * lorebook entry never invalidates the cached history prefix.
  */
 export type PromptSectionId =
   | "main"
@@ -20,6 +21,7 @@ export type PromptSectionId =
   | "personaDescription"
   | "charDescription"
   | "charPersonality"
+  | "writingStyle"
   | "scenario"
   | "pinnedMemories"
   | "summary"
@@ -41,13 +43,6 @@ export const PROMPT_SECTIONS: PromptSectionMeta[] = [
     hint: "Opens every request and names the character and the user.",
   },
   {
-    id: "worldInfoBefore",
-    label: "World Info",
-    hint: "Lorebook entries matched by keywords or marked constant, in insertion order.",
-    placeholder:
-      "Matched lorebook entries appear here. Entries marked constant are always included; others activate when a keyword appears in the recent messages within the book's scan depth.",
-  },
-  {
     id: "personaDescription",
     label: "Persona",
     hint: "The description of the persona you speak as in this session.",
@@ -63,6 +58,13 @@ export const PROMPT_SECTIONS: PromptSectionMeta[] = [
     id: "charPersonality",
     label: "System prompt",
     hint: "Behavior settings plus the custom instruction.",
+  },
+  {
+    id: "writingStyle",
+    label: "Writing style",
+    hint: "Formatting convention for dialogue and narration, when Dialogue formatting is enabled in behavior settings.",
+    placeholder:
+      "Enabled by the Dialogue formatting behavior setting (Quotes & asterisks).",
   },
   {
     id: "scenario",
@@ -97,6 +99,13 @@ export const PROMPT_SECTIONS: PromptSectionMeta[] = [
     hint: "Messages along the active branch, appended in order for prefix caching.",
     placeholder: "The active conversation branch appears here.",
   },
+  {
+    id: "worldInfoBefore",
+    label: "World Info",
+    hint: "Lorebook entries matched by keywords or marked constant, injected at the tail right before the latest user message so lorebook changes never bust the cached history prefix.",
+    placeholder:
+      "Matched lorebook entries appear here. Entries marked constant are always included; others activate when a keyword appears in the recent messages within the book's scan depth.",
+  },
 ];
 
 export interface PromptPreviewInput {
@@ -129,9 +138,9 @@ export function mainPromptText(speaker: string, userName: string): string {
   return `Write ${char}'s next reply in a fictional chat between ${char} and ${user}.`;
 }
 
-/** Behavior snippets followed by the house writing convention. */
+/** Behavior snippets only; the fixed writing convention is its own section. */
 export function behaviorPromptText(behavior: BehaviorSettings): string {
-  return [...behaviorSnippets(behavior), WRITING_STYLE]
+  return behaviorSnippets(behavior)
     .map((part) => part.trim())
     .filter(Boolean)
     .join("\n\n");
@@ -154,6 +163,7 @@ export function buildPromptSections(
     ]
       .filter(Boolean)
       .join("\n\n"),
+    writingStyle: writingStylePrompt(input.behavior),
     scenario: richTextForPrompt(input.scenario ?? ""),
     pinnedMemories: richTextForPrompt(input.pinnedMemories ?? "")
       ? `Pinned memories from this chat:\n${richTextForPrompt(input.pinnedMemories ?? "")}`

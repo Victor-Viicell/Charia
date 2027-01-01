@@ -1,7 +1,12 @@
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 
-import { behaviorSchema } from "../src/lib/behavior.js";
+import {
+  DEFAULT_PERSONA_BEHAVIOR,
+  behaviorSchema,
+  normalizeBehavior,
+  personaBehaviorSnippets,
+} from "../src/lib/behavior.js";
 import {
   SAWTOOTH_PRUNE_TARGET_TOKENS,
   calculateInkCost,
@@ -9,7 +14,8 @@ import {
   type InkTierConfig,
   type InkTierId,
 } from "../src/lib/ink.js";
-import { richTextForPrompt } from "../src/lib/plain-text.js";
+
+import { bannedGate } from "./account-status.js";
 import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
 import {
@@ -41,6 +47,7 @@ import {
   requireInk,
 } from "./ink.js";
 import {
+  assembleSessionPromptMessages,
   buildSessionPromptParts,
   type PromptMessage,
 } from "./session-prompt.js";
@@ -49,6 +56,8 @@ import {
   acquireDeepSeekSlot,
   deepseekUserId,
 } from "./deepseek-gate.js";
+import { readByokRequest } from "./byok.js";
+import { loadPersonaDefaults } from "./persona-defaults.js";
 import { getUserProviderKey } from "./secrets.js";
 import { countTokens } from "./tokens.js";
 
@@ -58,6 +67,7 @@ export interface SessionBotSummary {
   name: string;
   avatarUrl: string | null;
   inChatName: string;
+  nsfw: boolean;
 }
 
 export interface SessionLorebookSummary {
@@ -116,6 +126,7 @@ function botSummaryFromRow(row: BotRow): SessionBotSummary {
     name: row.name,
     avatarUrl: row.avatarUrl,
     inChatName: row.inChatName,
+    nsfw: row.nsfw,
   };
 }
 
@@ -131,6 +142,7 @@ function botSummary(
       name: snapshot.name,
       avatarUrl: snapshot.avatarUrl,
       inChatName: snapshot.inChatName,
+      nsfw: Boolean(snapshot.nsfw),
     };
   }
   if (fallback) return botSummaryFromRow(fallback);
@@ -140,6 +152,7 @@ function botSummary(
     name: "Deleted bot",
     avatarUrl: null,
     inChatName: "",
+    nsfw: false,
   };
 }
 
@@ -320,6 +333,27 @@ function greetingRows(
     activeLeafId: rows[defaultIndex]?.id ?? rows[0]?.id ?? null,
     language: picked.language,
   };
+}
+
+/**
+ * Every configured greeting text across languages. Session-root rows with one
+ * of these texts are alternative openings, not swipe variants.
+ */
+function greetingTextSet(
+  session: Pick<ChatSessionRow, "botSnapshot">,
+  bot: Pick<BotRow, "greetings"> | null,
+): Set<string> {
+  const texts = new Set<string>();
+  for (const byLanguage of [session.botSnapshot?.greetings, bot?.greetings]) {
+    if (!byLanguage) continue;
+    for (const entry of Object.values(byLanguage)) {
+      for (const greeting of entry?.greetings ?? []) {
+        const text = greeting?.text?.trim();
+        if (text) texts.add(text);
+      }
+    }
+  }
+  return texts;
 }
 
 function snapshotBot(bot: BotRow, capturedAt: Date): BotSnapshot {
@@ -711,31 +745,6 @@ const newSchema = z.object({
   language: z.string().trim().max(64).optional(),
 });
 
-/** Reject a new fork/branch when the tier's per-chat branch allowance is full. */
-async function branchLimitResponse(
-  userId: string,
-  sessionId: string,
-): Promise<Response | null> {
-  const inkState = await getInkStateForUser(userId);
-  if (!inkState) return json({ error: "Account not found." }, 404);
-  const tier = getInkTierConfig(inkState.tier);
-  if (tier.maxBranchesPerChat === null) return null;
-  const children = await db
-    .select({ id: chatSessions.id })
-    .from(chatSessions)
-    .where(eq(chatSessions.parentSessionId, sessionId));
-  if (children.length >= tier.maxBranchesPerChat) {
-    return json(
-      {
-        error: `Your ${tier.name} plan allows up to ${tier.maxBranchesPerChat} chat branches per chat. Upgrade for more.`,
-        code: "branch_limit_reached",
-        limit: tier.maxBranchesPerChat,
-      },
-      403,
-    );
-  }
-  return null;
-}
 
 /**
  * `POST /api/sessions/:id/new` — start a fresh session with the same bot,
@@ -758,9 +767,6 @@ export async function newSession(
   if (!current || current.userId !== userId) {
     return json({ error: "Session not found." }, 404);
   }
-
-  const branchBlocked = await branchLimitResponse(userId, current.id);
-  if (branchBlocked) return branchBlocked;
 
   const [bot] = await db
     .select()
@@ -867,9 +873,6 @@ export async function forkSession(
   const target = rows.find((message) => message.id === leafId);
   if (!target) return json({ error: "Message not found." }, 404);
 
-  const branchBlocked = await branchLimitResponse(userId, owned.session.id);
-  if (branchBlocked) return branchBlocked;
-
   const path = activePath(rows, target.id);
   if (path.length === 0) {
     return json({ error: "There is no message to fork from yet." }, 400);
@@ -973,15 +976,10 @@ const attachmentSchema = z.object({
   key: z.string().trim().max(512).optional(),
 });
 
-const messageSchema = z
-  .object({
-    content: z.string().trim().max(8000).default(""),
-    attachments: z.array(attachmentSchema).max(4).optional(),
-  })
-  .refine(
-    (data) => data.content.length > 0 || (data.attachments?.length ?? 0) > 0,
-    { message: "Write a message or attach a file." },
-  );
+const messageSchema = z.object({
+  content: z.string().trim().max(8000).default(""),
+  attachments: z.array(attachmentSchema).max(4).optional(),
+});
 
 /**
  * Stream an assistant reply as Server-Sent Events: `meta` (saved user +
@@ -994,7 +992,8 @@ function streamAssistantReply(
   session: ChatSessionRow,
   updatedSession: ChatSessionRow,
   bot: BotRow | null,
-  userRow: ChatMessageRow,
+  userRow: ChatMessageRow | null,
+  replyParentId: string | null,
   prepared: PreparedAssistantRequest | { error: string },
 ): Response {
   const encoder = new TextEncoder();
@@ -1020,9 +1019,11 @@ function streamAssistantReply(
       let generationError: string | undefined;
       try {
         send("meta", {
-          user: toMessage(userRow),
+          ...(userRow ? { user: toMessage(userRow) } : {}),
           assistantId,
           assistantCreatedAt: assistantCreatedAt.getTime(),
+          replyParentId,
+          continued: !userRow,
         });
 
         if ("error" in prepared) {
@@ -1056,7 +1057,7 @@ function streamAssistantReply(
             const assistantRow: ChatMessageRow = {
               id: assistantId,
               sessionId: session.id,
-              parentId: userRow.id,
+              parentId: replyParentId,
               role: "assistant",
               content: replyText,
               attachments: null,
@@ -1143,44 +1144,60 @@ export async function sendMessage(
     );
   }
 
+  const content = parsed.data.content;
+  const attachments = parsed.data.attachments ?? null;
+  // Empty submissions (no text, no attachments) act as "continue": ask the
+  // bot to reply from the existing history without adding a user message.
+  const isContinue = !content && (attachments?.length ?? 0) === 0;
   const now = new Date();
   const existingMessages = await messagesFor(session.id);
   const parentId = resolveActiveLeafId(
     existingMessages,
     session.activeLeafId ?? null,
   );
+  if (isContinue && !parentId) {
+    return json({ error: "There is nothing to continue from." }, 400);
+  }
   const row: ChatMessageRow = {
     id: crypto.randomUUID(),
     sessionId: session.id,
     parentId,
     role: "user",
-    content: parsed.data.content,
-    attachments: parsed.data.attachments ?? null,
+    content,
+    attachments,
     pinned: false,
     createdAt: now,
   };
+  const replyParentId = isContinue ? parentId : row.id;
 
   const prepared = await prepareAssistantRequest(
+    request,
     userId,
     session,
-    [...existingMessages, row],
-    row.id,
+    isContinue ? existingMessages : [...existingMessages, row],
+    replyParentId,
   );
   if (!("error" in prepared)) {
     const blocked = await reserveGeneration(userId, prepared);
     if (blocked) return blocked;
   }
 
-  let updatedSession: ChatSessionRow | undefined;
-  try {
-    await db.insert(chatMessages).values(row);
-    [updatedSession] = await db
-      .update(chatSessions)
-      .set({ archivedAt: null, updatedAt: now, activeLeafId: row.id })
-      .where(eq(chatSessions.id, session.id))
-      .returning();
-  } catch {
-    return json({ error: "Could not save the message. Try again." }, 500);
+  let updatedSession: ChatSessionRow = session;
+  if (!isContinue) {
+    try {
+      await db.insert(chatMessages).values(row);
+      const [withUser] = await db
+        .update(chatSessions)
+        .set({ archivedAt: null, updatedAt: now, activeLeafId: row.id })
+        .where(eq(chatSessions.id, session.id))
+        .returning();
+      if (!withUser) {
+        return json({ error: "Could not update the session. Try again." }, 500);
+      }
+      updatedSession = withUser;
+    } catch {
+      return json({ error: "Could not save the message. Try again." }, 500);
+    }
   }
 
   const [bot] = await db
@@ -1188,9 +1205,6 @@ export async function sendMessage(
     .from(bots)
     .where(eq(bots.id, session.botId))
     .limit(1);
-  if (!updatedSession) {
-    return json({ error: "Could not update the session. Try again." }, 500);
-  }
 
   if (new URL(request.url).searchParams.get("stream") === "1") {
     return streamAssistantReply(
@@ -1199,7 +1213,8 @@ export async function sendMessage(
       session,
       updatedSession,
       bot ?? null,
-      row,
+      isContinue ? null : row,
+      replyParentId,
       prepared,
     );
   }
@@ -1211,7 +1226,7 @@ export async function sendMessage(
       : await generateAssistantReplyFromPrepared(
           userId,
           session,
-          row.id,
+          replyParentId,
           prepared,
         );
   if ("row" in generated) {
@@ -1237,7 +1252,7 @@ export async function sendMessage(
   const ink = await getInkStateForUser(userId).catch(() => null);
   return json(
     {
-      message: toMessage(row),
+      ...(isContinue ? {} : { message: toMessage(row) }),
       session: await sessionDetail(updatedSession, bot ?? null),
       ...(generationError ? { generationError } : {}),
       ...(ink ? { ink } : {}),
@@ -1443,9 +1458,21 @@ export async function regenerateMessage(
   if (!inkState) return json({ error: "Account not found." }, 404);
   const tier = getInkTierConfig(inkState.tier);
   if (tier.maxSwipesPerReply !== null) {
+    // Greeting rows share a null parent with swipe variants of a root reply;
+    // exclude the other configured greetings so they don't eat the allowance.
+    const greetingTexts =
+      target.parentId === null
+        ? greetingTextSet(owned.session, owned.bot)
+        : null;
     const siblings = rows.filter(
       (message) =>
-        message.parentId === target.parentId && message.role === "assistant",
+        message.parentId === target.parentId &&
+        message.role === "assistant" &&
+        !(
+          greetingTexts &&
+          message.id !== target.id &&
+          greetingTexts.has(message.content.trim())
+        ),
     );
     if (siblings.length >= tier.maxSwipesPerReply) {
       return json(
@@ -1460,6 +1487,7 @@ export async function regenerateMessage(
   }
 
   const prepared = await prepareAssistantRequest(
+    request,
     userId,
     owned.session,
     rows,
@@ -1741,11 +1769,15 @@ const sessionSettingsSchema = z.object({
     .enum(["latte", "frappe", "macchiato", "mocha"])
     .nullable()
     .optional(),
+  autoSummary: z.boolean().optional(),
+  translatorId: z.string().trim().max(120).nullable().optional(),
 });
 
 const sessionMemorySchema = z.object({
   summary: z.string().trim().min(1).max(20_000),
   messageCount: z.number().int().nonnegative(),
+  /** Optional explicit pruning boundary; omitted keeps the existing one. */
+  prunedThroughId: z.string().trim().max(120).nullable().optional(),
 });
 
 const sessionPatchSchema = z.object({
@@ -1778,6 +1810,16 @@ function mergeSettings(
     // Null clears the override and falls back to the account theme.
     if (value.theme) result.theme = value.theme;
     else delete result.theme;
+  }
+  if (value.autoSummary !== undefined) {
+    // Absence means enabled, so only the opt-out is stored.
+    if (value.autoSummary) delete result.autoSummary;
+    else result.autoSummary = false;
+  }
+  if (value.translatorId !== undefined) {
+    // Null clears the translator; a string selects one.
+    if (value.translatorId) result.translatorId = value.translatorId;
+    else delete result.translatorId;
   }
   return result;
 }
@@ -1879,8 +1921,17 @@ export async function updateSession(
 
   const patch: Partial<typeof chatSessions.$inferInsert> = {};
   if (parsed.data.memory !== undefined) {
+    const existing = normalizeMemory(row.session.memory);
+    const prunedThroughId =
+      parsed.data.memory?.prunedThroughId !== undefined
+        ? parsed.data.memory.prunedThroughId
+        : (existing?.prunedThroughId ?? null);
     patch.memory = parsed.data.memory
-      ? { ...parsed.data.memory, updatedAt: Date.now() }
+      ? {
+          ...parsed.data.memory,
+          ...(prunedThroughId ? { prunedThroughId } : {}),
+          updatedAt: Date.now(),
+        }
       : null;
   }
   if (parsed.data.settings !== undefined) {
@@ -1928,10 +1979,19 @@ export async function updateSession(
   return json({ session: await sessionDetail(updated, row.bot) });
 }
 
-const SUMMARY_SYSTEM_PROMPT =
-  "You write concise long-term memory summaries for an ongoing roleplay chat. " +
+/**
+ * Trailing summarization instruction (automatic pruning and manual generation).
+ * It rides at the END of the replayed conversation request (never as a separate
+ * system prompt) so the summarization call is a prefix-extension of the warm
+ * conversation request and reuses DeepSeek's prefix cache instead of paying
+ * full price for the replay.
+ */
+const SUMMARY_INSTRUCTION =
+  "You are now acting as a compaction engine. Condense the conversation ABOVE into a concise long-term memory summary for this ongoing roleplay chat. " +
+  "If a previous chat summary appears above, merge its still-relevant details into the new summary. " +
   "Capture important events, relationships, character details, promises, and the current situation. " +
-  "Write in the same language as the conversation, in plain prose with no preamble, no Markdown, and no bullet list. Return only the summary, under 180 words.";
+  "Write in the same language as the conversation, in plain prose with no preamble, no Markdown, and no bullet list. " +
+  "Do not mention this summarization request. Return only the summary, under 180 words.";
 
 export const DEEPSEEK_MODEL = "deepseek-flash";
 
@@ -2269,35 +2329,44 @@ export async function requestChatCompletionStream(
   }
 }
 
-async function requestSummaryCompletion(
-  provider: "deepseek" | "openrouter",
-  apiKey: string,
-  systemPrompt: string,
-  userPrompt: string,
-  options: { userId?: string; tier?: InkTierId } = {},
-): Promise<{ text: string; usage?: unknown } | { error: string }> {
-  return requestChatCompletion(
-    provider,
-    apiKey,
-    [
-      { role: "system", content: systemPrompt },
-      { role: "user", content: userPrompt },
-    ],
-    { temperature: 0.4, maxTokens: 1024, ...options },
-  );
-}
 
-/** Pick the provider + key the reader has configured, DeepSeek first. */
-async function providerForUser(
+type Provider = {
+  provider: "deepseek" | "openrouter";
+  key: string;
+  /** True when the key came from the device via BYOK headers. */
+  byok: boolean;
+  /** BYOK-only overrides (unlocked context/reply limits). */
+  maxContext?: number;
+  maxTokens?: number;
+};
+
+/**
+ * BYOK request headers win when present (paid by the user's own key, no Ink).
+ * Otherwise fall back to the platform server env keys, DeepSeek first.
+ */
+async function providerForRequest(
+  request: Request,
   userId: string,
-): Promise<{ provider: "deepseek" | "openrouter"; key: string } | null> {
+): Promise<Provider | null> {
+  const byok = readByokRequest(request);
+  if (byok) {
+    return {
+      provider: byok.provider,
+      key: byok.key,
+      byok: true,
+      maxContext: byok.maxContext,
+      maxTokens: byok.maxTokens,
+    };
+  }
   const deepseekKey = await getUserProviderKey(userId, "deepseek");
-  if (deepseekKey) return { provider: "deepseek", key: deepseekKey };
+  if (deepseekKey) {
+    return { provider: "deepseek", key: deepseekKey, byok: false };
+  }
   const openrouterKey = await getUserProviderKey(userId, "openrouter");
-  return openrouterKey ? { provider: "openrouter", key: openrouterKey } : null;
+  return openrouterKey
+    ? { provider: "openrouter", key: openrouterKey, byok: false }
+    : null;
 }
-
-type Provider = { provider: "deepseek" | "openrouter"; key: string };
 
 interface PreparedAssistantRequest {
   provider: Provider;
@@ -2314,6 +2383,23 @@ interface SawtoothPromptResult {
   tier: InkTierConfig;
 }
 
+interface PromptPersonaData {
+  name: string;
+  /** Name used in chat; `{{user}}` reads this before `name`. */
+  inChatName: string;
+  description: string;
+  behavior: ReturnType<typeof normalizeBehavior>;
+  customInstruction: string;
+}
+
+/** Persona fields bot replies use; behavior/custom instructions are for impersonation only. */
+interface BotPromptPersona {
+  name: string;
+  /** Name used in chat; `{{user}}` reads this before `name`. */
+  inChatName: string;
+  description: string;
+}
+
 const PROMPT_MESSAGE_OVERHEAD_TOKENS = 4;
 
 async function countPromptMessagesTokens(
@@ -2326,48 +2412,37 @@ async function countPromptMessagesTokens(
   return total;
 }
 
+/**
+ * Summarize the pruned head of a conversation by replaying the exact cached
+ * prefix: static sections, existing rolling summary, `[Start a new Chat]`, and
+ * the dropped turns as real user/assistant messages. The compaction directive
+ * is appended as a trailing user message. A summarizer system prompt at token 0
+ * would differ from the warm request and cause a 100% cache miss.
+ */
 async function summarizePrunedMessages(
   userId: string,
   provider: Provider,
-  session: ChatSessionRow,
-  previousSummary: string,
-  dropped: ChatMessageRow[],
+  prefixMessages: ChatCompletionMessage[],
 ): Promise<string | null> {
-  const speaker =
-    (session.botSnapshot?.inChatName ||
-      session.botSnapshot?.name ||
-      "The bot"
-    ).trim() || "The bot";
-  const transcript = dropped
-    .map(
-      (message) =>
-        `${message.role === "user" ? "User" : speaker}: ${richTextForPrompt(message.content)}`,
-    )
-    .join("\n\n");
-  const clipped =
-    transcript.length > 16_000
-      ? `...\n${transcript.slice(-16_000)}`
-      : transcript;
-  const userPrompt = `${
-    previousSummary ? `Existing summary:\n${previousSummary}\n\n` : ""
-  }Conversation:\n\n${clipped}\n\nWrite the updated long-term memory summary for this chat.`;
-  const result = await requestSummaryCompletion(
+  const messages: ChatCompletionMessage[] = [
+    ...prefixMessages,
+    { role: "user", content: SUMMARY_INSTRUCTION },
+  ];
+  const result = await requestChatCompletion(
     provider.provider,
     provider.key,
-    SUMMARY_SYSTEM_PROMPT,
-    userPrompt,
-    { userId },
+    messages,
+    { temperature: 0.4, maxTokens: 1024, userId },
   );
   if ("error" in result) return null;
-  const promptTokens =
-    (await countTokens(SUMMARY_SYSTEM_PROMPT)) +
-    (await countTokens(userPrompt)) +
-    8;
-  const completionTokens = await countTokens(result.text);
-  await chargeInkFromRawUsage(userId, result.usage, {
-    promptTokens,
-    completionTokens,
-  });
+  if (!provider.byok) {
+    const promptTokens = await countPromptMessagesTokens(messages);
+    const completionTokens = await countTokens(result.text);
+    await chargeInkFromRawUsage(userId, result.usage, {
+      promptTokens,
+      completionTokens,
+    });
+  }
   return result.text.trim();
 }
 
@@ -2382,14 +2457,29 @@ async function buildSawtoothPrompt(
   provider: Provider,
   session: ChatSessionRow,
   path: ChatMessageRow[],
-  persona: { name: string; description: string } | null,
+  persona: BotPromptPersona | null,
   accountName: string,
   personaLorebooks: LorebookSnapshot[],
   pinnedMessages: ChatMessageRow[] = [],
 ): Promise<SawtoothPromptResult | { error: string }> {
   const inkState = await getInkStateForUser(userId);
   if (!inkState) return { error: "Account not found." };
-  const tier = getInkTierConfig(inkState.tier);
+  const planTier = getInkTierConfig(inkState.tier);
+  const autoSummaryEnabled = session.settings?.autoSummary !== false;
+  // BYOK unlocks context/reply size and automatic summaries; the session's
+  // memory toggle can opt out for any plan. Subscription perks (swipes,
+  // branches, personas, pins) remain enforced from the plan tier elsewhere.
+  const tier: InkTierConfig = provider.byok
+    ? {
+        ...planTier,
+        maxContext: provider.maxContext ?? planTier.maxContext,
+        maxTokens: provider.maxTokens ?? planTier.maxTokens,
+        skipSummary: !autoSummaryEnabled,
+      }
+    : {
+        ...planTier,
+        skipSummary: planTier.skipSummary || !autoSummaryEnabled,
+      };
   let memory = normalizeMemory(session.memory);
 
   let basePath = path;
@@ -2416,12 +2506,18 @@ async function buildSawtoothPrompt(
     ? (await countTokens(parts.summaryMessage.content)) +
       PROMPT_MESSAGE_OVERHEAD_TOKENS
     : 0;
+  const worldInfoTokens = parts.worldInfoMessage
+    ? (await countTokens(parts.worldInfoMessage.content)) +
+      PROMPT_MESSAGE_OVERHEAD_TOKENS
+    : 0;
   let historyMessages = parts.historyMessages;
   let markerTokens = 0;
+  let markerMessage: PromptMessage | null = null;
   if (
     historyMessages[0]?.role === "system" &&
     historyMessages[0].content === "[Start a new Chat]"
   ) {
+    markerMessage = historyMessages[0] ?? null;
     markerTokens =
       (await countTokens(historyMessages[0].content)) +
       PROMPT_MESSAGE_OVERHEAD_TOKENS;
@@ -2437,6 +2533,7 @@ async function buildSawtoothPrompt(
     staticTokens +
     markerTokens +
     summaryTokens +
+    worldInfoTokens +
     historyTokens.reduce((sum, value) => sum + value, 0);
 
   if (totalTokens > tier.maxContext && historyMessages.length > 1) {
@@ -2457,14 +2554,22 @@ async function buildSawtoothPrompt(
       const dropped = basePath.slice(0, dropCount);
       const keptPath = basePath.slice(dropCount);
       const previous = memory?.summary ?? "";
+      // Replay the exact cached prefix up to the prune boundary: the static
+      // prefix, the existing summary, the chat-start marker, and the dropped
+      // turns as real messages. World info is tail-injected, so it never sits
+      // inside this leading slice.
+      const summaryPrefix: ChatCompletionMessage[] = [
+        ...parts.staticMessages,
+        ...(parts.summaryMessage ? [parts.summaryMessage] : []),
+        ...(markerMessage ? [markerMessage] : []),
+        ...historyMessages.slice(0, dropCount),
+      ];
       const summaryText = tier.skipSummary
         ? previous.trim()
         : (await summarizePrunedMessages(
             userId,
             provider,
-            session,
-            previous,
-            dropped,
+            summaryPrefix,
           ) ?? previous
           ).trim();
       const lastDropped = dropped.at(-1);
@@ -2495,31 +2600,28 @@ async function buildSawtoothPrompt(
     }
   }
 
-  const messages: ChatCompletionMessage[] = [
-    ...parts.staticMessages,
-    ...(parts.summaryMessage ? [parts.summaryMessage] : []),
-    ...parts.historyMessages,
-  ];
+  const messages: ChatCompletionMessage[] = assembleSessionPromptMessages(parts);
   const promptTokens = await countPromptMessagesTokens(messages);
   return { messages, promptTokens, maxTokens: tier.maxTokens, tier };
 }
 
 /** Build the provider request shared by non-streaming and streaming replies. */
 async function prepareAssistantRequest(
+  request: Request,
   userId: string,
   session: ChatSessionRow,
   rows: ChatMessageRow[],
   parentId: string | null,
 ): Promise<PreparedAssistantRequest | { error: string }> {
-  const provider = await providerForUser(userId);
+  const provider = await providerForRequest(request, userId);
   if (!provider) {
     return {
-      error: "Add a DeepSeek or OpenRouter API key in Secrets to get replies.",
+      error: "AI providers are not configured. Add a BYOK key in Settings or try again later.",
     };
   }
   const path = parentId ? activePath(rows, parentId) : [];
 
-  let persona: { name: string; description: string } | null = null;
+  let persona: BotPromptPersona | null = null;
   let personaLorebooks: LorebookSnapshot[] = [];
   const personaId = session.settings?.personaId;
   if (personaId) {
@@ -2529,7 +2631,12 @@ async function prepareAssistantRequest(
       .where(eq(personas.id, personaId))
       .limit(1);
     if (row && row.userId === userId) {
-      persona = { name: row.name, description: row.description ?? "" };
+      // Behavior/custom instructions only shape impersonation, not bot replies.
+      persona = {
+        name: row.name,
+        inChatName: row.inChatName ?? "",
+        description: row.description ?? "",
+      };
       personaLorebooks = await personaLinkedLorebooks(row.lorebookIds);
     }
   }
@@ -2560,13 +2667,18 @@ async function reserveGeneration(
   userId: string,
   prepared: PreparedAssistantRequest,
 ): Promise<Response | null> {
-  const required = calculateInkCost({
-    prompt_cache_hit_tokens: 0,
-    prompt_cache_miss_tokens: Math.max(0, Math.round(prepared.promptTokens)),
-    completion_tokens: Math.max(0, Math.round(prepared.maxTokens)),
-  });
-  const gate = await requireInk(userId, required);
-  if (!gate.ok) return gate.response;
+  const banned = await bannedGate(userId);
+  if (banned) return banned;
+  // BYOK requests are billed to the user's own provider key: no Ink gate.
+  if (!prepared.provider.byok) {
+    const required = calculateInkCost({
+      prompt_cache_hit_tokens: 0,
+      prompt_cache_miss_tokens: Math.max(0, Math.round(prepared.promptTokens)),
+      completion_tokens: Math.max(0, Math.round(prepared.maxTokens)),
+    });
+    const gate = await requireInk(userId, required);
+    if (!gate.ok) return gate.response;
+  }
   const rate = consumeGenerationRateLimit(userId);
   if (!rate.ok) return rateLimitResponse(rate.retryAfterSeconds);
   return null;
@@ -2578,6 +2690,7 @@ async function chargeCompletion(
   result: { text: string; usage?: unknown; aborted?: boolean; error?: string },
   prepared: PreparedAssistantRequest,
 ): Promise<void> {
+  if (prepared.provider.byok) return;
   const abortedMidStream = Boolean(result.aborted && !result.error);
   if (!result.usage && !result.text.trim() && !abortedMidStream) return;
   const completionTokens = result.usage
@@ -2651,12 +2764,12 @@ export async function impersonateSession(
   const owned = await ownedSession(id, userId);
   if (!owned) return json({ error: "Session not found." }, 404);
 
-  const provider = await providerForUser(userId);
+  const provider = await providerForRequest(request, userId);
   if (!provider) {
     return json(
       {
         error:
-          "Add a DeepSeek or OpenRouter API key in Secrets to get replies.",
+          "AI providers are not configured. Add a BYOK key in Settings or try again later.",
       },
       400,
     );
@@ -2666,7 +2779,7 @@ export async function impersonateSession(
   const leafId = resolveActiveLeafId(rows, owned.session.activeLeafId ?? null);
   const path = activePath(rows, leafId);
 
-  let persona: { name: string; description: string } | null = null;
+  let persona: PromptPersonaData | null = null;
   let personaLorebooks: LorebookSnapshot[] = [];
   const personaId = owned.session.settings?.personaId;
   if (personaId) {
@@ -2676,7 +2789,13 @@ export async function impersonateSession(
       .where(eq(personas.id, personaId))
       .limit(1);
     if (row && row.userId === userId) {
-      persona = { name: row.name, description: row.description ?? "" };
+      persona = {
+        name: row.name,
+        inChatName: row.inChatName ?? "",
+        description: row.description ?? "",
+        behavior: normalizeBehavior(row.behavior, DEFAULT_PERSONA_BEHAVIOR),
+        customInstruction: row.customInstruction ?? "",
+      };
       personaLorebooks = await personaLinkedLorebooks(row.lorebookIds);
     }
   }
@@ -2687,7 +2806,8 @@ export async function impersonateSession(
     .where(eq(user.id, userId))
     .limit(1);
   const accountName = (account?.name || account?.username || "User").trim();
-  const userName = persona?.name?.trim() || accountName;
+  const userName =
+    persona?.inChatName?.trim() || persona?.name?.trim() || accountName;
   const snapshot = owned.session.botSnapshot;
   const overrides = owned.session.botOverrides ?? {};
   const speaker =
@@ -2710,7 +2830,20 @@ export async function impersonateSession(
   const direction = guide
     ? `\n\n[The writer left this draft in the message field as a guide for what the message should lean toward. Use it for direction, intent, and tone, but write the complete message yourself instead of repeating it unless it already fits naturally: ${guide}]`
     : "";
-  const directionMessage = `[Write your next reply from the point of view of ${userName}, using the chat history so far as a guideline for the writing style of ${userName}. Don't write as ${speaker} or system. Don't describe actions of ${speaker}.]${direction}`;
+  // Persona behavior only shapes the impersonated message, not the bot's
+  // replies. With no persona selected, fall back to the account's defaults.
+  const defaults = await loadPersonaDefaults(userId);
+  const personaDirectives = [
+    ...personaBehaviorSnippets(persona?.behavior ?? defaults.behavior),
+    persona?.customInstruction ?? defaults.customInstruction,
+  ]
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const personaBlock =
+    personaDirectives.length > 0
+      ? `\n\n[When writing ${userName}'s message, follow these persona instructions:\n${personaDirectives.join("\n")}]`
+      : "";
+  const directionMessage = `[Write your next reply from the point of view of ${userName}, using the chat history so far as a guideline for the writing style of ${userName}. Don't write as ${speaker} or system. Don't describe actions of ${speaker}.]${personaBlock}${direction}`;
   messages.push({ role: "system", content: directionMessage });
   const prepared: PreparedAssistantRequest = {
     provider,
@@ -2781,6 +2914,8 @@ export async function generateSessionSummary(
 ): Promise<Response> {
   const userId = await currentUserId(request);
   if (!userId) return json({ error: "Sign in to generate a summary." }, 401);
+  const banned = await bannedGate(userId);
+  if (banned) return banned;
 
   const [row] = await db
     .select({ session: chatSessions, bot: bots })
@@ -2799,56 +2934,73 @@ export async function generateSessionSummary(
     return json({ error: "There is nothing to summarize yet." }, 400);
   }
 
-  const deepseekKey = await getUserProviderKey(userId, "deepseek");
-  const openrouterKey = deepseekKey
-    ? null
-    : await getUserProviderKey(userId, "openrouter");
-  if (!deepseekKey && !openrouterKey) {
+  const provider = await providerForRequest(request, userId);
+  if (!provider) {
     return json(
       {
         error:
-          "Add a DeepSeek or OpenRouter API key in Secrets to generate a summary.",
+          "AI providers are not configured. Add a BYOK key in Settings or try again later.",
       },
       400,
     );
   }
 
-  const speaker =
-    (row.session.botSnapshot?.inChatName ??
-      row.session.botSnapshot?.name ??
-      row.bot?.name ??
-      "The bot"
-    ).trim() || "The bot";
-  const transcript = path
-    .map(
-      (message) =>
-        `${message.role === "user" ? "User" : speaker}: ${richTextForPrompt(message.content)}`,
-    )
-    .join("\n\n");
-  const clipped =
-    transcript.length > 16_000
-      ? `...\n${transcript.slice(-16_000)}`
-      : transcript;
-  const previous = normalizeMemory(row.session.memory)?.summary.trim();
-  const userPrompt = `${
-    previous ? `Existing summary:\n${previous}\n\n` : ""
-  }Conversation:\n\n${clipped}\n\nWrite the updated long-term memory summary for this chat.`;
-  const summaryPromptTokens =
-    (await countTokens(SUMMARY_SYSTEM_PROMPT)) +
-    (await countTokens(userPrompt)) +
-    8;
+  const personaId = row.session.settings?.personaId;
+  let persona: BotPromptPersona | null = null;
+  let personaLorebooks: LorebookSnapshot[] = [];
+  if (personaId) {
+    const [personaRow] = await db
+      .select()
+      .from(personas)
+      .where(eq(personas.id, personaId))
+      .limit(1);
+    if (personaRow && personaRow.userId === userId) {
+      persona = {
+        name: personaRow.name,
+        inChatName: personaRow.inChatName ?? "",
+        description: personaRow.description ?? "",
+      };
+      personaLorebooks = await personaLinkedLorebooks(personaRow.lorebookIds);
+    }
+  }
+  const [account] = await db
+    .select({ name: user.name, username: user.username })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  const accountName = (account?.name || account?.username || "User").trim();
+
+  const memory = normalizeMemory(row.session.memory);
+  let basePath = path;
+  const boundaryId = memory?.prunedThroughId;
+  if (boundaryId) {
+    const boundaryIndex = path.findIndex((message) => message.id === boundaryId);
+    if (boundaryIndex >= 0) basePath = path.slice(boundaryIndex + 1);
+  }
+  // Replay the exact request prefix the chat itself sends (static sections,
+  // existing summary, chat-start marker, and active history) and append the
+  // summarization directive as a trailing user message for prefix-cache reuse.
+  const parts = await buildSessionPromptParts({
+    session: row.session,
+    path: basePath,
+    persona,
+    accountName,
+    memorySummary: memory?.summary ?? null,
+    personaLorebooks,
+    pinnedMessages: rows.filter((message) => message.pinned),
+  });
+  const messages: ChatCompletionMessage[] = [
+    ...assembleSessionPromptMessages(parts),
+    { role: "user", content: SUMMARY_INSTRUCTION },
+  ];
+  const summaryPromptTokens = await countPromptMessagesTokens(messages);
 
   if (new URL(request.url).searchParams.get("stream") === "1") {
-    const provider = deepseekKey ? ("deepseek" as const) : ("openrouter" as const);
-    const apiKey = (deepseekKey ?? openrouterKey)!;
     return sseResponse(request, async (send, signal) => {
       const result = await requestChatCompletionStream(
-        provider,
-        apiKey,
-        [
-          { role: "system", content: SUMMARY_SYSTEM_PROMPT },
-          { role: "user", content: userPrompt },
-        ],
+        provider.provider,
+        provider.key,
+        messages,
         {
           temperature: 0.4,
           maxTokens: 1024,
@@ -2857,7 +3009,10 @@ export async function generateSessionSummary(
           userId,
         },
       );
-      if (result.usage || result.text.trim() || (result.aborted && !result.error)) {
+      if (
+        !provider.byok &&
+        (result.usage || result.text.trim() || (result.aborted && !result.error))
+      ) {
         await chargeInkFromRawUsage(userId, result.usage, {
           promptTokens: summaryPromptTokens,
           completionTokens: result.usage
@@ -2878,31 +3033,24 @@ export async function generateSessionSummary(
     });
   }
 
-  const result = deepseekKey
-    ? await requestSummaryCompletion(
-        "deepseek",
-        deepseekKey,
-        SUMMARY_SYSTEM_PROMPT,
-        userPrompt,
-        { userId },
-      )
-    : await requestSummaryCompletion(
-        "openrouter",
-        openrouterKey!,
-        SUMMARY_SYSTEM_PROMPT,
-        userPrompt,
-        { userId },
-      );
+  const result = await requestChatCompletion(
+    provider.provider,
+    provider.key,
+    messages,
+    { temperature: 0.4, maxTokens: 1024, userId },
+  );
 
   if ("error" in result) {
     return json({ error: result.error }, 502);
   }
-  await chargeInkFromRawUsage(userId, result.usage, {
-    promptTokens: summaryPromptTokens,
-    completionTokens: result.usage
-      ? 0
-      : await countTokens(result.text.trim()),
-  });
+  if (!provider.byok) {
+    await chargeInkFromRawUsage(userId, result.usage, {
+      promptTokens: summaryPromptTokens,
+      completionTokens: result.usage
+        ? 0
+        : await countTokens(result.text.trim()),
+    });
+  }
   const ink = await getInkStateForUser(userId).catch(() => null);
   return json({ summary: result.text, ...(ink ? { ink } : {}) });
 }

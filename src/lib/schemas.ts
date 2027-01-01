@@ -257,16 +257,21 @@ export const personaLinkedLorebookSchema = z.object({
   name: z.string(),
   avatarUrl: z.string().nullable().optional(),
   entryCount: z.number().optional(),
+  nsfw: z.boolean().optional(),
 });
 
 export const personaSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(1),
+  /** Name bots and the chat call this persona; falls back to `name`. */
+  inChatName: z.string().trim().max(60).optional().default(""),
   description: z.string(),
   avatarUrl: z.string().nullable().optional(),
   isDefault: z.boolean().optional(),
   lorebookIds: z.array(z.string()).optional(),
   lorebooks: z.array(personaLinkedLorebookSchema).optional(),
+  behavior: behaviorSchema.optional(),
+  customInstruction: z.string().optional(),
 });
 export type Persona = z.infer<typeof personaSchema>;
 
@@ -277,6 +282,11 @@ export const personaFormSchema = z.object({
     .trim()
     .min(1, "Give your persona a name.")
     .max(60, "Keep the name under 60 characters."),
+  inChatName: z
+    .string()
+    .trim()
+    .max(60, "Keep the in-session name under 60 characters.")
+    .optional(),
   description: z.string().trim(),
   avatarUrl: z.string().nullable().optional(),
   avatarKey: z.string().nullable().optional(),
@@ -286,8 +296,35 @@ export const personaFormSchema = z.object({
     .array(z.string().trim().min(1).max(200))
     .max(20, "Link up to 20 lorebooks.")
     .optional(),
+  behavior: behaviorSchema.optional(),
+  customInstruction: z
+    .string()
+    .trim()
+    .max(4000, "Keep the custom instruction under 4,000 characters.")
+    .optional(),
 });
 export type PersonaFormValues = z.infer<typeof personaFormSchema>;
+
+/** A named rewrite style that translates the reader's messages. */
+export const translatorSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1),
+  instructions: z.string(),
+});
+export type Translator = z.infer<typeof translatorSchema>;
+
+export const translatorFormSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Give the translator a name.")
+    .max(60, "Keep the name under 60 characters."),
+  instructions: z
+    .string()
+    .trim()
+    .max(4000, "Keep the instructions under 4,000 characters."),
+});
+export type TranslatorFormValues = z.infer<typeof translatorFormSchema>;
 
 /** Fields edited on the profile page. */
 export const profileFormSchema = z.object({

@@ -16,6 +16,7 @@ import {
   BotIcon,
   ChevronRightIcon,
   CrownIcon,
+  FlagIcon,
   HeartIcon,
   HomeIcon,
   LogoutIcon,
@@ -99,7 +100,10 @@ const NAV_GROUPS: NavGroupDef[] = [
 
 const ADMIN_NAV_GROUP: NavGroupDef = {
   label: "Admin",
-  items: [{ href: "/admin/ink", label: "Ink Well test", icon: SlidersIcon }],
+  items: [
+    { href: "/admin/reports", label: "Reports", icon: FlagIcon },
+    { href: "/admin/ink", label: "Ink Well test", icon: SlidersIcon },
+  ],
 };
 
 const SIDEBAR_LINK_CLASS = cn(
@@ -592,10 +596,10 @@ export const AppShell: ParentComponent<AppShellProps> = (props) => {
   );
 
   if (typeof window !== "undefined") {
-    const inkTimer = window.setInterval(() => {
-      if (auth.isAuthenticated()) void refreshInk();
+    const badgeTimer = window.setInterval(() => {
+      if (auth.isAuthenticated()) void refreshUnreadCount();
     }, 60_000);
-    onCleanup(() => window.clearInterval(inkTimer));
+    onCleanup(() => window.clearInterval(badgeTimer));
   }
 
   // ⌘K / Ctrl+K focuses the global search field.

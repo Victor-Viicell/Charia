@@ -1,6 +1,6 @@
-import { Show, createEffect, createSignal } from "solid-js";
+import { For, Show, createEffect, createSignal } from "solid-js";
 
-import { CheckIcon, KeyIcon, ResetIcon } from "~/components/icons";
+import { KeyIcon, ResetIcon } from "~/components/icons";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -11,124 +11,49 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
-import { Spinner } from "~/components/ui/spinner";
+import { Switch } from "~/components/ui/switch";
 import {
-  fetchSecrets,
-  updateSecrets,
-  type ProviderSecretStatus,
-  type ProviderSecrets,
-  type SecretProvider,
-} from "~/lib/content";
+  BYOK_DEFAULT_CONTEXT,
+  BYOK_DEFAULT_TOKENS,
+  BYOK_DEFAULT_USE_OWN_KEY,
+  BYOK_MAX_CONTEXT,
+  BYOK_MAX_TOKENS,
+  byokSettings,
+  clearByok,
+  loadByok,
+  saveByok,
+  type ByokProvider,
+  type ByokSettings,
+} from "~/lib/byok";
+import { fetchSecrets, type ProviderSecrets } from "~/lib/content";
 
 export interface SessionSecretsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-function ProviderKeyCard(props: {
-  id: string;
-  label: string;
-  href: string;
-  hint: string;
-  status: ProviderSecretStatus | undefined;
-  value: string;
-  onValueChange: (value: string) => void;
-  disabled: boolean;
-  onReset: () => void;
-}) {
-  const configured = () => props.status?.configured ?? false;
-  const managed = () =>
-    (props.status?.managed ?? false) && !(props.status?.last4 ?? "");
+const PROVIDERS: Array<{ id: ByokProvider; label: string; hint: string }> = [
+  { id: "deepseek", label: "DeepSeek", hint: "platform.deepseek.com" },
+  { id: "openrouter", label: "OpenRouter", hint: "openrouter.ai" },
+];
 
-  return (
-    <div class="border-border space-y-2 rounded-lg border p-3">
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <span class="bg-muted text-muted-foreground grid size-7 place-items-center rounded-md">
-            <KeyIcon class="size-3.5" />
-          </span>
-          <span class="text-sm font-medium">{props.label}</span>
-        </div>
-        <Show
-          when={configured()}
-          fallback={
-            <span class="text-muted-foreground text-xs">Not set</span>
-          }
-        >
-          <span class="bg-primary/10 text-primary rounded-full px-2 py-0.5 text-[11px] font-medium">
-            {managed() ? "Included" : "Configured"}
-          </span>
-        </Show>
-      </div>
-
-      <Show
-        when={configured()}
-        fallback={
-          <>
-            <label class="sr-only" for={props.id}>
-              {props.label} API key
-            </label>
-            <Input
-              id={props.id}
-              value={props.value}
-              type="password"
-              maxlength={400}
-              autocomplete="off"
-              spellcheck={false}
-              disabled={props.disabled}
-              placeholder="Paste your API key…"
-              onValueChange={(value) => props.onValueChange(value)}
-            />
-            <p class="text-muted-foreground text-xs">
-              {props.hint}{" "}
-              <a
-                href={props.href}
-                target="_blank"
-                rel="noreferrer"
-                class="hover:text-foreground underline underline-offset-2"
-              >
-                Open {props.label} dashboard
-              </a>
-            </p>
-          </>
-        }
-      >
-        <Show
-          when={!managed()}
-          fallback={
-            <div class="bg-muted/40 flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs">
-              <CheckIcon class="text-emerald-500 size-3.5" />
-              Provided by Charia
-            </div>
-          }
-        >
-          <div class="bg-muted/40 flex flex-wrap items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-xs">
-            <span class="flex items-center gap-1.5">
-              <CheckIcon class="text-emerald-500 size-3.5" />
-              API key saved · ••••{props.status?.last4}
-            </span>
-            <button
-              type="button"
-              class="text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1 text-xs transition-colors disabled:pointer-events-none disabled:opacity-50"
-              disabled={props.disabled}
-              onClick={props.onReset}
-            >
-              <ResetIcon class="size-3.5" />
-              Reset key
-            </button>
-          </div>
-        </Show>
-      </Show>
-    </div>
-  );
+function last4(key: string): string {
+  return key.trim().slice(-4);
 }
 
-/** Stores the reader's own DeepSeek and OpenRouter API keys on their account. */
+function formatTokens(value: number): string {
+  return value.toLocaleString("en-US");
+}
+
+/** Manage device-local BYOK keys (Stronghold on Tauri) and show provider status. */
 export function SessionSecretsDialog(props: SessionSecretsDialogProps) {
   const [status, setStatus] = createSignal<ProviderSecrets | null>(null);
-  const [deepseek, setDeepseek] = createSignal("");
-  const [openrouter, setOpenrouter] = createSignal("");
-  const [loading, setLoading] = createSignal(false);
+  const [existing, setExisting] = createSignal<ByokSettings | null>(null);
+  const [provider, setProvider] = createSignal<ByokProvider>("deepseek");
+  const [keyInput, setKeyInput] = createSignal("");
+  const [maxContext, setMaxContext] = createSignal(BYOK_DEFAULT_CONTEXT);
+  const [maxTokens, setMaxTokens] = createSignal(BYOK_DEFAULT_TOKENS);
+  const [useOwnKey, setUseOwnKey] = createSignal(BYOK_DEFAULT_USE_OWN_KEY);
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   let seq = 0;
@@ -138,80 +63,86 @@ export function SessionSecretsDialog(props: SessionSecretsDialogProps) {
     (open) => {
       if (!open) return;
       const run = ++seq;
-      setDeepseek("");
-      setOpenrouter("");
+      setKeyInput("");
       setError(null);
-      setLoading(true);
       void fetchSecrets()
         .then((loaded) => {
-          if (run !== seq) return;
-          setStatus(loaded);
+          if (run === seq) setStatus(loaded);
         })
-        .catch((caught) => {
-          if (run !== seq) return;
-          setError(
-            caught instanceof Error
-              ? caught.message
-              : "Could not load your keys.",
-          );
-        })
-        .finally(() => {
-          if (run === seq) setLoading(false);
+        .catch(() => {
+          if (run === seq) setStatus(null);
         });
+      void loadByok().then((loaded) => {
+        if (run !== seq) return;
+        setExisting(loaded);
+        if (loaded) {
+          setProvider(loaded.provider);
+          setMaxContext(loaded.maxContext);
+          setMaxTokens(loaded.maxTokens);
+          setUseOwnKey(loaded.useOwnKey);
+        } else {
+          setProvider("deepseek");
+          setMaxContext(BYOK_DEFAULT_CONTEXT);
+          setMaxTokens(BYOK_DEFAULT_TOKENS);
+          setUseOwnKey(BYOK_DEFAULT_USE_OWN_KEY);
+        }
+      });
     },
   );
 
-  const resetKey = async (provider: SecretProvider) => {
+  const platformIncluded = () =>
+    Boolean(status()?.deepseek.configured || status()?.openrouter.configured);
+
+  const submit = async (event: SubmitEvent) => {
+    event.preventDefault();
     if (saving()) return;
+    const saved = existing() ?? byokSettings();
+    const key = keyInput().trim() || saved?.key || "";
+    if (!key) {
+      setError("Paste an API key to enable BYOK.");
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      const updated = await updateSecrets({ [provider]: null });
-      setStatus(updated);
-      if (provider === "deepseek") setDeepseek("");
-      else setOpenrouter("");
+      await saveByok({
+        provider: provider(),
+        key,
+        maxContext: maxContext(),
+        maxTokens: maxTokens(),
+        useOwnKey: useOwnKey(),
+      });
+      props.onOpenChange(false);
     } catch (caught) {
       setError(
         caught instanceof Error
           ? caught.message
-          : "Could not reset the key.",
+          : "Could not save the key on this device.",
       );
     } finally {
       setSaving(false);
     }
   };
 
-  const submit = async (event: SubmitEvent) => {
-    event.preventDefault();
-    if (saving() || loading()) return;
-
-    const patch: { deepseek?: string; openrouter?: string } = {};
-    const nextDeepseek = deepseek().trim();
-    const nextOpenrouter = openrouter().trim();
-    if (nextDeepseek) patch.deepseek = nextDeepseek;
-    if (nextOpenrouter) patch.openrouter = nextOpenrouter;
-
-    if (!patch.deepseek && !patch.openrouter) {
-      props.onOpenChange(false);
-      return;
-    }
-
+  const clear = async () => {
+    if (saving()) return;
     setSaving(true);
     setError(null);
     try {
-      const updated = await updateSecrets(patch);
-      setStatus(updated);
+      await clearByok();
+      setExisting(null);
+      setKeyInput("");
       props.onOpenChange(false);
     } catch (caught) {
       setError(
-        caught instanceof Error ? caught.message : "Could not save the keys.",
+        caught instanceof Error
+          ? caught.message
+          : "Could not remove the key.",
       );
     } finally {
       setSaving(false);
     }
   };
-
-  const busy = () => loading() || saving();
 
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
@@ -221,46 +152,144 @@ export function SessionSecretsDialog(props: SessionSecretsDialogProps) {
             <span class="bg-primary/10 text-primary mb-1 grid size-10 place-items-center rounded-full">
               <KeyIcon class="size-5" />
             </span>
-            <DialogTitle>Secrets</DialogTitle>
+            <DialogTitle>AI Keys</DialogTitle>
             <DialogDescription>
-              Charia manages AI provider access on the server. Your own API
-              keys are optional and stay on your account.
+              Charia's providers are included. Add your own key to use your own
+              quota with higher context and reply limits, and switch between
+              your key and your plan whenever you like. Keys stay on this
+              device and are never saved on our servers.
             </DialogDescription>
           </DialogHeader>
 
-          <Show
-            when={!loading()}
-            fallback={
-              <div class="grid place-items-center py-8">
-                <Spinner class="text-muted-foreground size-5" />
+          <div class="space-y-2 rounded-lg border p-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-sm font-medium">Bring your own key</span>
+              <Show
+                when={existing()}
+                fallback={
+                  <span class="text-muted-foreground text-xs">Off</span>
+                }
+              >
+                {(saved) => (
+                  <span class="bg-primary/10 text-primary rounded-full px-2 py-0.5 text-[11px] font-medium">
+                    {saved().useOwnKey ? "Active" : "Saved"} · ••••
+                    {last4(saved().key)}
+                  </span>
+                )}
+              </Show>
+            </div>
+
+            <div class="bg-muted flex gap-1 rounded-lg p-1">
+              <For each={PROVIDERS}>
+                {(item) => {
+                  const active = () => provider() === item.id;
+                  return (
+                    <button
+                      type="button"
+                      aria-pressed={active() ? "true" : "false"}
+                      class={
+                        active()
+                          ? "bg-background text-foreground flex-1 rounded-md px-3 py-1.5 text-sm font-medium shadow-sm"
+                          : "text-muted-foreground hover:text-foreground flex-1 rounded-md px-3 py-1.5 text-sm font-medium"
+                      }
+                      onClick={() => setProvider(item.id)}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                }}
+              </For>
+            </div>
+
+            <label class="sr-only" for="byok-api-key">
+              BYOK API key
+            </label>
+            <Input
+              id="byok-api-key"
+              value={keyInput()}
+              type="password"
+              maxlength={400}
+              autocomplete="off"
+              spellcheck={false}
+              placeholder={
+                existing()
+                  ? "Paste a new key to replace the saved one…"
+                  : "Paste your API key…"
+              }
+              onValueChange={(value) => setKeyInput(value)}
+            />
+
+            <div class="flex items-center justify-between gap-4 rounded-md border p-3">
+              <div class="space-y-0.5">
+                <p class="text-sm font-medium">Use my own key</p>
+                <p class="text-muted-foreground text-xs">
+                  On: replies use your key and spend no Ink. Off: replies use
+                  Charia's provider and your plan's Ink drops; your key stays
+                  saved for later.
+                </p>
               </div>
-            }
-          >
-            <div class="space-y-3">
-              <ProviderKeyCard
-                id="secret-deepseek"
-                label="DeepSeek"
-                href="https://platform.deepseek.com/api_keys"
-                hint="Generate a key in the DeepSeek console."
-                status={status()?.deepseek}
-                value={deepseek()}
-                onValueChange={setDeepseek}
-                disabled={busy()}
-                onReset={() => void resetKey("deepseek")}
-              />
-              <ProviderKeyCard
-                id="secret-openrouter"
-                label="OpenRouter"
-                href="https://openrouter.ai/keys"
-                hint="Generate a key in the OpenRouter console."
-                status={status()?.openrouter}
-                value={openrouter()}
-                onValueChange={setOpenrouter}
-                disabled={busy()}
-                onReset={() => void resetKey("openrouter")}
+              <Switch
+                aria-label="Use my own key"
+                checked={useOwnKey()}
+                onCheckedChange={(checked) => setUseOwnKey(checked)}
               />
             </div>
-          </Show>
+
+            <Show when={!useOwnKey() && status() !== null && !platformIncluded()}>
+              <p class="text-destructive text-xs" role="alert">
+                Charia's hosted provider isn't configured on this server, so
+                replies need your own key.
+              </p>
+            </Show>
+
+            <div class="space-y-1">
+              <div class="flex items-center justify-between text-xs">
+                <label for="byok-context">Context window</label>
+                <span class="text-muted-foreground tabular-nums">
+                  {formatTokens(maxContext())} tokens
+                </span>
+              </div>
+              <input
+                id="byok-context"
+                type="range"
+                min={4096}
+                max={BYOK_MAX_CONTEXT}
+                step={4096}
+                value={maxContext()}
+                class="accent-primary w-full"
+                onInput={(event) =>
+                  setMaxContext(Number(event.currentTarget.value))
+                }
+              />
+            </div>
+
+            <div class="space-y-1">
+              <div class="flex items-center justify-between text-xs">
+                <label for="byok-reply">Reply length</label>
+                <span class="text-muted-foreground tabular-nums">
+                  {formatTokens(maxTokens())} tokens
+                </span>
+              </div>
+              <input
+                id="byok-reply"
+                type="range"
+                min={256}
+                max={BYOK_MAX_TOKENS}
+                step={128}
+                value={maxTokens()}
+                class="accent-primary w-full"
+                onInput={(event) =>
+                  setMaxTokens(Number(event.currentTarget.value))
+                }
+              />
+            </div>
+
+            <p class="text-muted-foreground text-xs">
+              With your key enabled, replies use it and spend no Ink. With it
+              off, your plan's Ink drops are used. Personas, swipes, and pins
+              still follow your plan.
+            </p>
+          </div>
 
           <Show when={error()}>
             {(message) => (
@@ -271,6 +300,17 @@ export function SessionSecretsDialog(props: SessionSecretsDialogProps) {
           </Show>
 
           <DialogFooter>
+            <Show when={existing()}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving()}
+                onClick={() => void clear()}
+              >
+                <ResetIcon class="size-4" />
+                Remove key
+              </Button>
+            </Show>
             <Button
               type="button"
               variant="outline"
@@ -279,11 +319,8 @@ export function SessionSecretsDialog(props: SessionSecretsDialogProps) {
             >
               Cancel
             </Button>
-            <Button
-              type="submit"
-              disabled={busy() || (!deepseek().trim() && !openrouter().trim())}
-            >
-              {saving() ? "Saving…" : "Save keys"}
+            <Button type="submit" disabled={saving()}>
+              {saving() ? "Saving…" : "Save on this device"}
             </Button>
           </DialogFooter>
         </form>

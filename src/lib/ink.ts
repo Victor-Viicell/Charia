@@ -41,8 +41,7 @@ export interface InkTierConfig {
   maxPinnedMessages: number | null;
   /** Maximum saved user personas; null means unlimited. */
   maxPersonas: number | null;
-  /** Maximum chat forks/branches per chat; null means unlimited. */
-  maxBranchesPerChat: number | null;
+
   /** Maximum assistant variations per reply; null means unlimited. */
   maxSwipesPerReply: number | null;
   /** On prune, drop old turns instead of paying for an AI summary. */
@@ -66,21 +65,20 @@ export const INK_TIERS: Record<InkTierId, InkTierConfig> = {
     maxTokens: 250,
     maxPinnedMessages: 10,
     maxPersonas: 2,
-    maxBranchesPerChat: 2,
     maxSwipesPerReply: 5,
     skipSummary: true,
     description: "Start any story and get a feel for Charia.",
     features: [
       "Full lorebooks & creator tools",
       "Standard story memory with concise replies",
-      "2 personas · 2 branches · 5 swipes per reply",
+      "2 personas · 5 swipes per reply",
       "10 pinned memories",
       "Daily Ink Well that refills automatically",
     ],
     weeklyFeatures: [
       "Full lorebooks & creator tools",
       "Standard story memory with concise replies",
-      "2 personas · 2 branches · 5 swipes per reply",
+      "2 personas · 5 swipes per reply",
       "10 pinned memories",
       "Daily Ink Well that refills automatically",
     ],
@@ -97,7 +95,6 @@ export const INK_TIERS: Record<InkTierId, InkTierConfig> = {
     maxTokens: 350,
     maxPinnedMessages: 25,
     maxPersonas: 5,
-    maxBranchesPerChat: 10,
     maxSwipesPerReply: 15,
     skipSummary: false,
     description: "For regulars who want longer, more coherent chats.",
@@ -105,14 +102,14 @@ export const INK_TIERS: Record<InkTierId, InkTierConfig> = {
       "2x deeper story memory",
       "Expressive, multi-paragraph replies",
       "Smart AI summaries & 25 pinned memories",
-      "5 personas · 10 branches · 15 swipes per reply",
+      "5 personas · 15 swipes per reply",
       "Expanded Ink Well with faster refill & priority access",
     ],
     weeklyFeatures: [
       "2x deeper story memory",
       "Expressive, multi-paragraph replies",
       "Smart AI summaries & 25 pinned memories",
-      "5 personas · 10 branches · 15 swipes per reply",
+      "5 personas · 15 swipes per reply",
       "Weekly Ink Well with fast refill & priority access",
     ],
   },
@@ -128,7 +125,6 @@ export const INK_TIERS: Record<InkTierId, InkTierConfig> = {
     maxTokens: 450,
     maxPinnedMessages: 50,
     maxPersonas: 15,
-    maxBranchesPerChat: null,
     maxSwipesPerReply: 30,
     skipSummary: false,
     description: "For daily writers and long-running stories.",
@@ -136,14 +132,14 @@ export const INK_TIERS: Record<InkTierId, InkTierConfig> = {
       "4x story memory for multi-chapter arcs",
       "Rich replies with continuous AI memory",
       "50 pinned memories for key story beats",
-      "15 personas · unlimited branches · 30 swipes per reply",
+      "15 personas · 30 swipes per reply",
       "Generous Ink Well with faster refill & priority access",
     ],
     weeklyFeatures: [
       "4x story memory for multi-chapter arcs",
       "Rich replies with continuous AI memory",
       "50 pinned memories for key story beats",
-      "15 personas · unlimited branches · 30 swipes per reply",
+      "15 personas · 30 swipes per reply",
       "Weekly Ink Well with faster refill & priority access",
     ],
   },
@@ -159,21 +155,20 @@ export const INK_TIERS: Record<InkTierId, InkTierConfig> = {
     maxTokens: 500,
     maxPinnedMessages: null,
     maxPersonas: null,
-    maxBranchesPerChat: null,
     maxSwipesPerReply: null,
     skipSummary: false,
     description: "For marathon sessions, huge worlds, and demanding stories.",
     features: [
       "Maximum story memory for massive worlds",
       "Unrestrained, novel-style replies",
-      "Unlimited pinned memories, personas, branches & swipes",
+      "Unlimited pinned memories, personas & swipes",
       "Deep continuous AI recall across epic histories",
       "Largest Ink Well with rapid regen & top-priority access",
     ],
     weeklyFeatures: [
       "Maximum story memory for massive worlds",
       "Unrestrained, novel-style replies",
-      "Unlimited pinned memories, personas, branches & swipes",
+      "Unlimited pinned memories, personas & swipes",
       "Deep continuous AI recall across epic histories",
       "Weekly marathon Ink Well with top-priority access",
     ],

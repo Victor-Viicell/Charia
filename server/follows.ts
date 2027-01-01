@@ -137,6 +137,7 @@ export async function setFollow(request: Request): Promise<Response> {
     return json({ error: "You cannot follow yourself." }, 400);
   }
 
+  let createdFollow = false;
   try {
     if (parsed.data.follow) {
       const [existing] = await db
@@ -155,6 +156,7 @@ export async function setFollow(request: Request): Promise<Response> {
           followingId: target.id,
           createdAt: new Date(),
         });
+        createdFollow = true;
       }
     } else {
       await db
@@ -170,7 +172,7 @@ export async function setFollow(request: Request): Promise<Response> {
     return json({ error: "Could not update follow. Try again." }, 500);
   }
 
-  if (parsed.data.follow) {
+  if (createdFollow) {
     try {
       const [viewer] = await db
         .select({ username: user.username, name: user.name })

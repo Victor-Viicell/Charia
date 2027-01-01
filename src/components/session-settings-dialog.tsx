@@ -44,17 +44,19 @@ export function SessionSettingsDialog(props: SessionSettingsDialogProps) {
   const [error, setError] = createSignal<string | null>(null);
 
   createEffect(
-    () => props.open,
-    (open) => {
+    () => ({
+      open: props.open,
+      settings: props.settings,
+      languages: props.languages,
+    }),
+    ({ open, settings, languages }) => {
       if (!open) return;
       setLanguage(
-        props.settings.language && props.languages.includes(props.settings.language)
-          ? props.settings.language
-          : (props.languages[0] ?? ""),
+        settings.language && languages.includes(settings.language)
+          ? settings.language
+          : (languages[0] ?? ""),
       );
-      setThemeChoice(
-        isThemeName(props.settings.theme) ? props.settings.theme : "",
-      );
+      setThemeChoice(isThemeName(settings.theme) ? settings.theme : "");
       setError(null);
     },
   );

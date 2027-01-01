@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createSignal } from "solid-js";
 
 import { AvatarField } from "~/components/avatar-field";
+import { BehaviorSettingsFields } from "~/components/behavior-settings";
 import { ConfirmDialog } from "~/components/confirm-dialog";
 import { LabeledField } from "~/components/form-field";
 import {
@@ -9,6 +10,7 @@ import {
 } from "~/components/lorebook-link-field";
 import { SuggestionChips } from "~/components/suggestion-chips";
 import { TokenHint } from "~/components/token-count";
+import { UpgradeDialog } from "~/components/upgrade-dialog";
 import {
   ArrowLeftIcon,
   CheckIcon,
@@ -38,17 +40,28 @@ import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
 import { useAuth } from "~/lib/auth";
+import {
+  DEFAULT_PERSONA_BEHAVIOR,
+  PERSONA_BEHAVIOR_GROUPS,
+  normalizeBehavior,
+  type BehaviorSettings,
+} from "~/lib/behavior";
 import { DESCRIPTION_SUGGESTIONS } from "~/lib/character-templates";
 import { deleteUpload } from "~/lib/content";
 import {
   addPersona,
   editPersona,
+  loadPersonaDefaults,
   loadPersonas,
+  personaDefaults,
   personas,
   removePersona,
+  savePersonaDefaults,
 } from "~/lib/personas";
+import { getInkTierConfig } from "~/lib/ink";
 import { personaFormSchema, type Persona } from "~/lib/schemas";
 import { uploadFiles } from "~/lib/uploadthing";
+import { upgradePromptFor, type UpgradePrompt } from "~/lib/upgrade";
 
 /** The character sections from the bot description suggestions. */
 const CHARACTER_SNIPPETS = DESCRIPTION_SUGGESTIONS.filter(
@@ -78,22 +91,33 @@ export interface PersonasDialogProps {
 export function PersonasDialog(props: PersonasDialogProps) {
   const auth = useAuth();
 
-  const [view, setView] = createSignal<"list" | "form">("list");
+  const [view, setView] = createSignal<"list" | "form" | "defaults">(
+    "list",
+  );
   const [loading, setLoading] = createSignal(false);
   const [loadError, setLoadError] = createSignal<string | null>(null);
   const [saving, setSaving] = createSignal(false);
   const [saveError, setSaveError] = createSignal<string | null>(null);
+  const [upgradePrompt, setUpgradePrompt] = createSignal<UpgradePrompt | null>(
+    null,
+  );
   const [pendingDelete, setPendingDelete] = createSignal<Persona | null>(null);
 
   const [editingId, setEditingId] = createSignal<string | null>(null);
   const [name, setName] = createSignal("");
+  const [inChatName, setInChatName] = createSignal("");
   const [description, setDescription] = createSignal("");
+  const [behavior, setBehavior] = createSignal<BehaviorSettings>({
+    ...DEFAULT_PERSONA_BEHAVIOR,
+  });
+  const [customInstruction, setCustomInstruction] = createSignal("");
   const [isDefault, setIsDefault] = createSignal(false);
   const [linkedLorebooks, setLinkedLorebooks] = createSignal<LinkedLorebook[]>(
     [],
   );
   const [errors, setErrors] = createSignal<{
     name?: string;
+    inChatName?: string;
     description?: string;
     lorebookIds?: string;
   }>({});
@@ -105,6 +129,9 @@ export function PersonasDialog(props: PersonasDialogProps) {
 
   const editingPersona = () =>
     personas().find((persona) => persona.id === editingId()) ?? null;
+  /** Personas without their own upload inherit the account avatar. */
+  const accountAvatarUrl = () => auth.user()?.avatarUrl ?? null;
+  const personaLimit = () => getInkTierConfig(auth.user()?.plan).maxPersonas;
 
   const resetAvatar = () => {
     setAvatarFile(null);
@@ -115,24 +142,43 @@ export function PersonasDialog(props: PersonasDialogProps) {
   const resetForm = () => {
     setEditingId(null);
     setName("");
+    setInChatName("");
     setDescription("");
+    setBehavior({ ...DEFAULT_PERSONA_BEHAVIOR });
+    setCustomInstruction("");
     setIsDefault(false);
     setLinkedLorebooks([]);
     setErrors({});
     setSaveError(null);
+    setUpgradePrompt(null);
     resetAvatar();
   };
 
   const startCreate = () => {
     resetForm();
+    // New personas inherit the account's no-persona behavior until edited.
+    const defaults = personaDefaults();
+    setBehavior(normalizeBehavior(defaults.behavior, DEFAULT_PERSONA_BEHAVIOR));
+    setCustomInstruction(defaults.customInstruction);
     setView("form");
+  };
+
+  const startDefaults = () => {
+    resetForm();
+    const defaults = personaDefaults();
+    setBehavior(normalizeBehavior(defaults.behavior, DEFAULT_PERSONA_BEHAVIOR));
+    setCustomInstruction(defaults.customInstruction);
+    setView("defaults");
   };
 
   const startEdit = (persona: Persona) => {
     resetForm();
     setEditingId(persona.id);
     setName(persona.name);
+    setInChatName(persona.inChatName ?? "");
     setDescription(persona.description);
+    setBehavior(normalizeBehavior(persona.behavior, DEFAULT_PERSONA_BEHAVIOR));
+    setCustomInstruction(persona.customInstruction ?? "");
     setIsDefault(Boolean(persona.isDefault));
     setLinkedLorebooks(
       (persona.lorebooks ?? []).map((book) => ({
@@ -141,13 +187,14 @@ export function PersonasDialog(props: PersonasDialogProps) {
         name: book.name,
         avatarUrl: book.avatarUrl ?? null,
         entryCount: book.entryCount,
+        nsfw: book.nsfw,
       })),
     );
     setView("form");
   };
 
   const goBack = () => {
-    if (view() === "form") {
+    if (view() !== "list") {
       resetForm();
       setView("list");
     } else {
@@ -156,15 +203,15 @@ export function PersonasDialog(props: PersonasDialogProps) {
   };
 
   createEffect(
-    () => props.open,
-    (open) => {
+    () => ({ open: props.open, userKey: auth.user()?.email ?? "me" }),
+    ({ open, userKey }) => {
       resetForm();
       setView("list");
       setLoadError(null);
       if (!open) return;
-      const key = auth.user()?.email ?? "me";
       setLoading(true);
-      void loadPersonas(key)
+      void loadPersonaDefaults(userKey).catch(() => undefined);
+      void loadPersonas(userKey)
         .catch((error) =>
           setLoadError(
             error instanceof Error
@@ -197,12 +244,14 @@ export function PersonasDialog(props: PersonasDialogProps) {
     event.preventDefault();
     const parsed = personaFormSchema.safeParse({
       name: name(),
+      inChatName: inChatName(),
       description: description(),
       lorebookIds: linkedLorebooks().map((book) => book.id),
     });
     if (!parsed.success) {
       const nextErrors: {
         name?: string;
+        inChatName?: string;
         description?: string;
         lorebookIds?: string;
       } = {};
@@ -210,6 +259,9 @@ export function PersonasDialog(props: PersonasDialogProps) {
         const key = issue.path[0];
         if (key === "name" && !nextErrors.name) {
           nextErrors.name = issue.message;
+        }
+        if (key === "inChatName" && !nextErrors.inChatName) {
+          nextErrors.inChatName = issue.message;
         }
         if (key === "description" && !nextErrors.description) {
           nextErrors.description = issue.message;
@@ -245,6 +297,8 @@ export function PersonasDialog(props: PersonasDialogProps) {
         avatarUrl,
         ...(avatarKey !== undefined ? { avatarKey } : {}),
         isDefault: isDefault(),
+        behavior: behavior(),
+        customInstruction: customInstruction().trim(),
       };
       const editing = editingId();
       const saved = editing
@@ -255,9 +309,17 @@ export function PersonasDialog(props: PersonasDialogProps) {
       setView("list");
     } catch (error) {
       if (uploadedKey) void deleteUpload(uploadedKey);
-      setSaveError(
-        error instanceof Error ? error.message : "Could not save the persona.",
-      );
+      const prompt = upgradePromptFor(error);
+      if (prompt) {
+        setUpgradePrompt(prompt);
+        setSaveError(null);
+      } else {
+        setSaveError(
+          error instanceof Error
+            ? error.message
+            : "Could not save the persona.",
+        );
+      }
     } finally {
       setSaving(false);
     }
@@ -278,12 +340,37 @@ export function PersonasDialog(props: PersonasDialogProps) {
     }
   };
 
+  const submitDefaults = async (event: SubmitEvent) => {
+    event.preventDefault();
+    if (saving()) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await savePersonaDefaults({
+        behavior: behavior(),
+        customInstruction: customInstruction().trim(),
+      });
+      resetForm();
+      setView("list");
+    } catch (error) {
+      setSaveError(
+        error instanceof Error
+          ? error.message
+          : "Could not save the no persona settings.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const title = () =>
-    view() === "form"
-      ? editingId()
-        ? "Edit Persona"
-        : "New Persona"
-      : "Personas";
+    view() === "defaults"
+      ? "No persona"
+      : view() === "form"
+        ? editingId()
+          ? "Edit Persona"
+          : "New Persona"
+        : "Personas";
 
   return (
     <>
@@ -305,7 +392,7 @@ export function PersonasDialog(props: PersonasDialogProps) {
               variant="ghost"
               size="icon-sm"
               aria-label={
-                view() === "form" ? "Back to personas" : "Close personas"
+                view() !== "list" ? "Back to personas" : "Close personas"
               }
               onClick={goBack}
             >
@@ -336,31 +423,77 @@ export function PersonasDialog(props: PersonasDialogProps) {
                   <PlusIcon class="size-5" />
                 </span>
                 <span class="text-sm font-medium">Add Persona</span>
+                <span class="text-muted-foreground ml-auto text-xs tabular-nums">
+                  {personas().length}/{personaLimit() ?? "∞"}
+                </span>
               </button>
 
-              <Show when={props.onSelect && props.allowNone}>
-                <button
-                  type="button"
-                  class="hover:bg-muted flex w-full cursor-pointer items-center gap-3 rounded-lg px-2 py-2.5 text-left transition-colors"
-                  onClick={() => {
-                    props.onSelect?.(null);
-                    props.onOpenChange(false);
-                  }}
+              <div class="flex items-center gap-2 px-2 py-2">
+                <Show
+                  when={props.onSelect && props.allowNone}
+                  fallback={
+                    <div class="flex min-w-0 flex-1 items-center gap-3">
+                      <Avatar class="size-10 shrink-0">
+                        <Show when={accountAvatarUrl()}>
+                          {(src) => <AvatarImage src={src() ?? ""} alt="" />}
+                        </Show>
+                        <AvatarFallback>
+                          <UserIcon class="size-5" />
+                        </AvatarFallback>
+                      </Avatar>
+                      <span class="min-w-0 flex-1">
+                        <span class="block text-sm font-medium">No persona</span>
+                        <span class="text-muted-foreground block text-[11px]">
+                          Use your account name · New personas copy these
+                          settings
+                        </span>
+                      </span>
+                    </div>
+                  }
                 >
-                  <span class="bg-muted text-muted-foreground grid size-10 shrink-0 place-items-center rounded-full">
-                    <UserIcon class="size-5" />
-                  </span>
-                  <span class="min-w-0 flex-1">
-                    <span class="block text-sm font-medium">No persona</span>
-                    <span class="text-muted-foreground block text-[11px]">
-                      Use your account name
+                  <button
+                    type="button"
+                    class="hover:bg-muted flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors"
+                    onClick={() => {
+                      props.onSelect?.(null);
+                      props.onOpenChange(false);
+                    }}
+                  >
+                    <Avatar class="size-10 shrink-0">
+                      <Show when={accountAvatarUrl()}>
+                        {(src) => <AvatarImage src={src() ?? ""} alt="" />}
+                      </Show>
+                      <AvatarFallback>
+                        <UserIcon class="size-5" />
+                      </AvatarFallback>
+                    </Avatar>
+                    <span class="min-w-0 flex-1">
+                      <span class="block text-sm font-medium">No persona</span>
+                      <span class="text-muted-foreground block text-[11px]">
+                        Use your account name · New personas copy these
+                        settings
+                      </span>
                     </span>
-                  </span>
-                  <Show when={props.selectedId === null || props.selectedId === undefined}>
-                    <CheckIcon class="text-primary size-4 shrink-0" />
-                  </Show>
-                </button>
-              </Show>
+                    <Show
+                      when={
+                        props.selectedId === null ||
+                        props.selectedId === undefined
+                      }
+                    >
+                      <CheckIcon class="text-primary size-4 shrink-0" />
+                    </Show>
+                  </button>
+                </Show>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Edit no persona behavior"
+                  onClick={startDefaults}
+                >
+                  <PencilIcon class="size-4" />
+                </Button>
+              </div>
 
               <Show
                 when={!loading() || personas().length > 0}
@@ -385,7 +518,7 @@ export function PersonasDialog(props: PersonasDialogProps) {
                         const rowContent = (
                           <>
                             <Avatar class="size-10 shrink-0">
-                              <Show when={persona.avatarUrl}>
+                              <Show when={persona.avatarUrl || accountAvatarUrl()}>
                                 {(src) => (
                                   <AvatarImage src={src() ?? ""} alt="" />
                                 )}
@@ -401,11 +534,19 @@ export function PersonasDialog(props: PersonasDialogProps) {
                               <Show
                                 when={
                                   persona.isDefault ||
-                                  (persona.lorebooks?.length ?? 0) > 0
+                                  (persona.lorebooks?.length ?? 0) > 0 ||
+                                  Boolean(
+                                    persona.inChatName &&
+                                      persona.inChatName !== persona.name,
+                                  )
                                 }
                               >
                                 <p class="text-muted-foreground text-[11px]">
                                   {[
+                                    persona.inChatName &&
+                                    persona.inChatName !== persona.name
+                                      ? `In chat: ${persona.inChatName}`
+                                      : null,
                                     persona.isDefault ? "Default persona" : null,
                                     (persona.lorebooks?.length ?? 0) > 0
                                       ? `${persona.lorebooks?.length} ${
@@ -465,6 +606,81 @@ export function PersonasDialog(props: PersonasDialogProps) {
             </div>
           </Show>
 
+          <Show when={view() === "defaults"}>
+            <form
+              onSubmit={submitDefaults}
+              class="w-full min-w-0 min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-5"
+            >
+              <Card>
+                <CardHeader>
+                  <CardTitle class="flex items-center gap-2 text-base">
+                    <span class="bg-primary/10 text-primary grid size-8 place-items-center rounded-lg">
+                      <SlidersIcon class="size-4" />
+                    </span>
+                    No persona behavior
+                  </CardTitle>
+                  <CardDescription>
+                    Used when no persona is selected, and copied into new
+                    personas until you edit them. Shapes how the impersonation
+                    feature writes your messages.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-4">
+                  <BehaviorSettingsFields
+                    value={behavior()}
+                    groups={PERSONA_BEHAVIOR_GROUPS}
+                    onChange={(id, value) =>
+                      setBehavior((current) => ({ ...current, [id]: value }))
+                    }
+                  />
+
+                  <LabeledField
+                    id="persona-defaults-custom-instruction"
+                    label="Custom instruction"
+                    hint="Extra directives appended when generating messages without a persona."
+                  >
+                    <Textarea
+                      id="persona-defaults-custom-instruction"
+                      rows={3}
+                      value={customInstruction()}
+                      placeholder="For example: Write my messages in the first person as “I”, with short, dry humor…"
+                      onInput={(event) =>
+                        setCustomInstruction(event.currentTarget.value)
+                      }
+                    />
+                  </LabeledField>
+                </CardContent>
+              </Card>
+
+              <Show when={saveError()}>
+                {(message) => (
+                  <p class="text-destructive text-sm" role="alert">
+                    {message()}
+                  </p>
+                )}
+              </Show>
+
+              <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  class="w-full sm:w-auto"
+                  onClick={goBack}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  class="w-full sm:w-auto"
+                  disabled={saving()}
+                >
+                  <CheckIcon class="size-4" />
+                  {saving() ? "Saving…" : "Save"}
+                </Button>
+              </div>
+            </form>
+          </Show>
+
           <Show when={view() === "form"}>
             <form onSubmit={submit} class="w-full min-w-0 min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-5">
               <Card>
@@ -490,14 +706,18 @@ export function PersonasDialog(props: PersonasDialogProps) {
                     currentUrl={
                       avatarCleared()
                         ? null
-                        : (editingPersona()?.avatarUrl ?? null)
+                        : (editingPersona()?.avatarUrl ?? accountAvatarUrl())
                     }
                     onRemove={() => setAvatarCleared(true)}
+                    removable={
+                      avatarFile() !== null ||
+                      Boolean(editingPersona()?.avatarUrl)
+                    }
                     disabled={saving()}
                     error={avatarError()}
                     onError={setAvatarError}
                     icon={UserIcon}
-                    hint="PNG, JPG, or WebP up to 10 MB. Cropped to a 512×512 square."
+                    hint="Uses your profile avatar by default unless you upload a custom one. PNG, JPG, or WebP up to 10 MB. Cropped to a 512×512 square."
                     uploadLabel="Upload avatar"
                     changeLabel="Change avatar"
                   />
@@ -517,6 +737,27 @@ export function PersonasDialog(props: PersonasDialogProps) {
                         setErrors((current) => ({
                           ...current,
                           name: undefined,
+                        }));
+                      }}
+                    />
+                  </LabeledField>
+
+                  <LabeledField
+                    id="personas-dialog-in-chat-name"
+                    label="In-session name"
+                    hint="What bots and the chat call you. Leave empty to use this persona's name."
+                    error={errors().inChatName}
+                  >
+                    <Input
+                      id="personas-dialog-in-chat-name"
+                      value={inChatName()}
+                      placeholder={name().trim() || "Name used in chat"}
+                      aria-invalid={errors().inChatName ? "true" : undefined}
+                      onValueChange={(value) => {
+                        setInChatName(value);
+                        setErrors((current) => ({
+                          ...current,
+                          inChatName: undefined,
                         }));
                       }}
                     />
@@ -602,6 +843,48 @@ export function PersonasDialog(props: PersonasDialogProps) {
                 </CardContent>
               </Card>
 
+              <Card>
+                <CardHeader>
+                  <CardTitle class="flex items-center gap-2 text-base">
+                    <span class="bg-primary/10 text-primary grid size-8 place-items-center rounded-lg">
+                      <SlidersIcon class="size-4" />
+                    </span>
+                    Behavior
+                  </CardTitle>
+                  <CardDescription>
+                    Shape how the impersonation feature writes your messages
+                    as this persona — for example, pick First person under
+                    Point of view to write as “I” instead of “you”. Every
+                    slider starts at None (no instruction).
+                  </CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-4">
+                  <BehaviorSettingsFields
+                    value={behavior()}
+                    groups={PERSONA_BEHAVIOR_GROUPS}
+                    onChange={(id, value) =>
+                      setBehavior((current) => ({ ...current, [id]: value }))
+                    }
+                  />
+
+                  <LabeledField
+                    id="personas-dialog-custom-instruction"
+                    label="Custom instruction"
+                    hint="Extra directives appended when generating messages as your persona."
+                  >
+                    <Textarea
+                      id="personas-dialog-custom-instruction"
+                      rows={3}
+                      value={customInstruction()}
+                      placeholder="For example: Write my messages in the first person as “I”, with short, dry humor…"
+                      onInput={(event) =>
+                        setCustomInstruction(event.currentTarget.value)
+                      }
+                    />
+                  </LabeledField>
+                </CardContent>
+              </Card>
+
               <Show when={saveError()}>
                 {(message) => (
                   <p class="text-destructive text-sm" role="alert">
@@ -665,6 +948,15 @@ export function PersonasDialog(props: PersonasDialogProps) {
           await confirmDelete(persona.id);
           setPendingDelete(null);
         }}
+      />
+
+      <UpgradeDialog
+        open={upgradePrompt() !== null}
+        onOpenChange={(open) => {
+          if (!open) setUpgradePrompt(null);
+        }}
+        title={upgradePrompt()?.title ?? ""}
+        description={upgradePrompt()?.description ?? ""}
       />
     </>
   );

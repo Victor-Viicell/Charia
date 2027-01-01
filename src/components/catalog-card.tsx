@@ -14,6 +14,7 @@ import {
   LockIcon,
   MessageIcon,
   MoreHorizontalIcon,
+  PencilIcon,
   StarIcon,
   TagIcon,
   UnlinkIcon,
@@ -48,6 +49,7 @@ import {
   setFavorite,
 } from "~/lib/favorites";
 import { profilePreferences } from "~/lib/profile-preferences";
+import { shouldBlurNsfw } from "~/lib/profile-preferences";
 import { cn } from "~/lib/utils";
 
 const DETAIL_BASE: Record<CatalogKind, string> = {
@@ -67,6 +69,8 @@ const KIND_ICON: Record<CatalogKind, (props: IconProps) => JSX.Element> = {
 export interface CatalogCardProps {
   item: CatalogItem;
   kind: CatalogKind;
+  /** Link to the item's edit page, shown for the owner's library cards. */
+  editHref?: string;
 }
 
 const MINUTE = 60 * 1000;
@@ -329,7 +333,8 @@ export function CatalogCard(props: CatalogCardProps) {
     }
   };
   const runMenuAction = (value: unknown) => {
-    if (value === "new-session") void startSession();
+    if (value === "edit" && props.editHref) navigate(props.editHref);
+    else if (value === "new-session") void startSession();
     else if (value === "copy-id") void copyId();
     else if (value === "favorite") void toggleFavorite();
     else if (value === "download") void download();
@@ -459,7 +464,10 @@ export function CatalogCard(props: CatalogCardProps) {
                     src={src()}
                     alt=""
                     loading="lazy"
-                    class="size-full object-cover"
+                    class={cn(
+                      "size-full object-cover",
+                      shouldBlurNsfw(props.item.nsfw) && "blur-lg",
+                    )}
                   />
                 )}
               </Show>
@@ -544,6 +552,12 @@ export function CatalogCard(props: CatalogCardProps) {
                     )}
                   />
                   <DropdownMenuContent align="end">
+                    <Show when={props.editHref}>
+                      <DropdownMenuItem value="edit">
+                        <PencilIcon class="size-4" />
+                        Edit
+                      </DropdownMenuItem>
+                    </Show>
                     <Show when={props.kind === "bots"}>
                       <DropdownMenuItem value="new-session">
                         <MessageIcon class="size-4" />

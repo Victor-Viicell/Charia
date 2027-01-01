@@ -1,4 +1,4 @@
-import { createMemo } from "solid-js";
+import { Errored, Loading, createMemo } from "solid-js";
 
 import { CatalogFilterPanel } from "~/components/catalog-filter-panel";
 import {
@@ -6,9 +6,10 @@ import {
   type CatalogResultEntry,
 } from "~/components/catalog-results";
 import { KindSwitcher, type KindFilter } from "~/components/kind-switcher";
+import { Button } from "~/components/ui/button";
 import {
   CATALOG_META,
-  searchCatalog,
+  matcher,
   type CatalogKind,
 } from "~/lib/catalog";
 import {
@@ -16,6 +17,7 @@ import {
   firstParam,
   useCatalogFilters,
 } from "~/lib/catalog-filters";
+import { loadCatalogItems } from "~/lib/catalog-source";
 
 const KNOWN_KINDS: CatalogKind[] = ["bots", "lorebooks", "users", "tags"];
 
@@ -46,22 +48,19 @@ export function SearchPage() {
   const scopedKinds = (): CatalogKind[] =>
     kind() === "all" ? ["bots", "lorebooks"] : [kind() as CatalogKind];
 
-  const results = createMemo((): CatalogResultEntry[] =>
-    filters.applyFilters(
-      scopedKinds().flatMap((catalogKind) =>
-        searchCatalog(catalogKind, filters.query()).map(
-          (item): CatalogResultEntry => ({ item, kind: catalogKind }),
-        ),
-      ),
-      (result) => result.item,
-    ),
-  );
-
-  const entries = createMemo(() =>
-    results().slice((filters.page() - 1) * PAGE_SIZE, filters.page() * PAGE_SIZE),
-  );
-
-  const pageCount = () => Math.max(1, Math.ceil(results().length / PAGE_SIZE));
+  const loaded = createMemo(async () => {
+    const groups = await Promise.all(
+      scopedKinds().map(async (catalogKind) => ({
+        kind: catalogKind,
+        items: await loadCatalogItems(catalogKind),
+      })),
+    );
+    return groups.flatMap(({ kind: catalogKind, items }) =>
+      items
+        .filter(matcher(filters.query()))
+        .map((item): CatalogResultEntry => ({ item, kind: catalogKind })),
+    );
+  });
 
   const title = () =>
     kind() === "all" ? "Results" : CATALOG_META[kind() as CatalogKind].title;
@@ -81,21 +80,65 @@ export function SearchPage() {
         <KindSwitcher value={kind()} onChange={setKind} />
       </CatalogFilterPanel>
 
-      <CatalogResults
-        title={title()}
-        entries={entries()}
-        total={results().length}
-        query={filters.query()}
-        page={filters.page()}
-        pageCount={pageCount()}
-        onPageChange={filters.setPage}
-        onClear={filters.clearAll}
-        emptyTitle={
-          filters.query()
-            ? `Nothing matched “${filters.query()}”`
-            : "Nothing to show yet"
-        }
-      />
+      <Errored
+        fallback={(_error, reset) => (
+          <div class="flex flex-col items-start gap-2">
+            <p class="text-destructive text-sm">
+              Couldn't load search results.
+            </p>
+            <Button variant="outline" size="sm" onClick={() => reset()}>
+              Try again
+            </Button>
+          </div>
+        )}
+      >
+        <Loading
+          fallback={<p class="text-muted-foreground text-sm">Searching…</p>}
+        >
+          <SearchResults
+            loaded={loaded() as unknown as CatalogResultEntry[]}
+            filters={filters}
+            title={title()}
+          />
+        </Loading>
+      </Errored>
     </div>
+  );
+}
+
+function SearchResults(props: {
+  loaded: CatalogResultEntry[];
+  filters: ReturnType<typeof useCatalogFilters>;
+  title: string;
+}) {
+  const results = createMemo(() =>
+    props.filters.applyFilters(props.loaded, (entry) => entry.item),
+  );
+
+  const entries = createMemo(() =>
+    results().slice(
+      (props.filters.page() - 1) * PAGE_SIZE,
+      props.filters.page() * PAGE_SIZE,
+    ),
+  );
+
+  const pageCount = () => Math.max(1, Math.ceil(results().length / PAGE_SIZE));
+
+  return (
+    <CatalogResults
+      title={props.title}
+      entries={entries()}
+      total={results().length}
+      query={props.filters.query()}
+      page={props.filters.page()}
+      pageCount={pageCount()}
+      onPageChange={props.filters.setPage}
+      onClear={props.filters.clearAll}
+      emptyTitle={
+        props.filters.query()
+          ? `Nothing matched “${props.filters.query()}”`
+          : "Nothing to show yet"
+      }
+    />
   );
 }

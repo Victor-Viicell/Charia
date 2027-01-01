@@ -9,22 +9,29 @@ export type ReportTargetType = "bot" | "lorebook" | "user" | "tag" | "comment";
 
 /** Reasons offered in the report dialog; ids match the server's enum. */
 export const REPORT_REASONS = [
-  { id: "harassment", label: "Harassment or bullying" },
-  { id: "hate", label: "Hateful or abusive content" },
-  { id: "sexual", label: "Sexually explicit content" },
-  { id: "spam", label: "Spam or scam" },
-  { id: "violence", label: "Violence or dangerous content" },
-  { id: "impersonation", label: "Impersonation" },
-  { id: "other", label: "Something else" },
+  { id: "copyright", label: "Copyrighted characters, worlds, or text" },
+  { id: "stolen_media", label: "Stolen artwork or media" },
+  {
+    id: "real_person_privacy",
+    label: "Real person's name, likeness, or private info",
+  },
+  { id: "impersonation", label: "Impersonating a real person" },
+  { id: "other", label: "Other copyright or privacy issue" },
 ] as const;
 
 export type ReportReason = (typeof REPORT_REASONS)[number]["id"];
+
+export interface ReportImage {
+  url: string;
+  key: string;
+}
 
 export interface SubmitReportInput {
   targetType: ReportTargetType;
   targetId: string;
   reason: ReportReason;
   details?: string;
+  images?: ReportImage[];
 }
 
 /** File a moderation report for a bot, lorebook, user, tag or comment. */

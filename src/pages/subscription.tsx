@@ -100,19 +100,29 @@ const COMPARE_GROUPS: CompareGroup[] = [
     label: "Character presence",
     rows: [
       {
-        feature: "Memory depth",
-        values: ["Standard", "2x deeper", "4x deeper", "Maximum depth"],
+        feature: "Story memory (context window)",
+        values: [
+          "8,000 tokens",
+          "16,000 tokens",
+          "32,000 tokens",
+          "60,000 tokens",
+        ],
       },
       {
-        feature: "Reply expression",
-        values: ["Concise", "Expressive", "Rich", "Unrestrained"],
+        feature: "Reply length (max output)",
+        values: [
+          "250 tokens",
+          "350 tokens",
+          "450 tokens",
+          "500 tokens",
+        ],
       },
       {
         feature: "Automatic AI recall (summaries)",
         values: ["—", "Included", "Continuous", "Deep continuous"],
       },
       {
-        feature: "Pinned memories",
+        feature: "Pinned memories (per chat)",
         values: ["10", "25", "50", "Unlimited"],
       },
     ],
@@ -124,10 +134,7 @@ const COMPARE_GROUPS: CompareGroup[] = [
         feature: "User personas",
         values: ["2", "5", "15", "Unlimited"],
       },
-      {
-        feature: "Chat branches (\"What if?\" forks)",
-        values: ["2 per chat", "10 per chat", "Unlimited", "Unlimited"],
-      },
+
       {
         feature: "Swipes per reply",
         values: ["5", "15", "30", "Unlimited"],

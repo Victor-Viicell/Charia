@@ -14,6 +14,8 @@ import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { ApiError, fetchLorebook } from "~/lib/content";
 import { isValidContentId, normalizeContentId } from "~/lib/content-id";
+import { shouldBlurNsfw } from "~/lib/profile-preferences";
+import { cn } from "~/lib/utils";
 
 export interface LinkedLorebook {
   /** Internal id sent to the bot API. */
@@ -23,6 +25,7 @@ export interface LinkedLorebook {
   name: string;
   avatarUrl: string | null;
   entryCount?: number;
+  nsfw?: boolean;
 }
 
 export interface LorebookLinkFieldProps {
@@ -75,6 +78,7 @@ export function LorebookLinkField(props: LorebookLinkFieldProps) {
           name: book.name,
           avatarUrl: book.avatarUrl,
           entryCount: book.entries?.length ?? 0,
+          nsfw: book.nsfw,
         },
       ]);
       setQuery("");
@@ -153,7 +157,10 @@ export function LorebookLinkField(props: LorebookLinkFieldProps) {
                       <img
                         src={src() ?? ""}
                         alt=""
-                        class="size-full object-cover"
+                        class={cn(
+                          "size-full object-cover",
+                          shouldBlurNsfw(book().nsfw) && "blur-lg",
+                        )}
                       />
                     )}
                   </Show>

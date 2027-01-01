@@ -168,6 +168,40 @@ async function dispatch(request: Request): Promise<Response> {
     return methodNotAllowed();
   }
 
+  if (path === "/api/persona-defaults") {
+    const { getPersonaDefaults, updatePersonaDefaults } = await import(
+      "./persona-defaults.js"
+    );
+    if (req.method === "GET") return getPersonaDefaults(req);
+    if (req.method === "PATCH" || req.method === "PUT") {
+      return updatePersonaDefaults(req);
+    }
+    return methodNotAllowed();
+  }
+
+  if (path === "/api/translators") {
+    const { listTranslators, createTranslator } = await import(
+      "./translators.js"
+    );
+    if (req.method === "GET") return listTranslators(req);
+    if (req.method === "POST") return createTranslator(req);
+    return methodNotAllowed();
+  }
+
+  if (path.startsWith("/api/translators/")) {
+    const id = decodeURIComponent(path.slice("/api/translators/".length));
+    if (!id) return json({ error: "Missing translator id." }, 400);
+    if (req.method === "PATCH" || req.method === "PUT") {
+      const { updateTranslator } = await import("./translators.js");
+      return updateTranslator(req, id);
+    }
+    if (req.method === "DELETE") {
+      const { deleteTranslator } = await import("./translators.js");
+      return deleteTranslator(req, id);
+    }
+    return methodNotAllowed();
+  }
+
   if (path.startsWith("/api/personas/")) {
     const id = decodeURIComponent(path.slice("/api/personas/".length));
     if (!id) return json({ error: "Missing persona id." }, 400);
@@ -186,6 +220,58 @@ async function dispatch(request: Request): Promise<Response> {
     if (req.method !== "POST") return methodNotAllowed();
     const { createReport } = await import("./reports.js");
     return createReport(req);
+  }
+
+  if (path === "/api/admin/reports") {
+    if (req.method !== "GET") return methodNotAllowed();
+    const { adminListReports } = await import("./admin-reports.js");
+    return adminListReports(req);
+  }
+
+  if (path.startsWith("/api/admin/reports/")) {
+    const id = decodeURIComponent(path.slice("/api/admin/reports/".length));
+    if (!id) return json({ error: "Missing report id." }, 400);
+    const { adminUpdateReport, adminDeleteReport } = await import(
+      "./admin-reports.js"
+    );
+    if (req.method === "PATCH" || req.method === "PUT") {
+      return adminUpdateReport(req, id);
+    }
+    if (req.method === "DELETE") return adminDeleteReport(req, id);
+    return methodNotAllowed();
+  }
+
+
+  if (path.startsWith("/api/admin/users/")) {
+    const id = decodeURIComponent(path.slice("/api/admin/users/".length));
+    if (!id) return json({ error: "Missing user id." }, 400);
+    const { adminGetUser, adminUpdateUser, adminDeleteUser } = await import(
+      "./admin-users.js"
+    );
+    if (req.method === "GET") return adminGetUser(req, id);
+    if (req.method === "PATCH" || req.method === "PUT") {
+      return adminUpdateUser(req, id);
+    }
+    if (req.method === "DELETE") return adminDeleteUser(req, id);
+    return methodNotAllowed();
+  }
+
+  if (path.startsWith("/api/admin/bots/")) {
+    const slug = decodeURIComponent(path.slice("/api/admin/bots/".length));
+    if (!slug) return json({ error: "Missing bot slug." }, 400);
+    if (req.method !== "DELETE") return methodNotAllowed();
+    const { adminDeleteBot } = await import("./admin-content.js");
+    return adminDeleteBot(req, slug);
+  }
+
+  if (path.startsWith("/api/admin/lorebooks/")) {
+    const slug = decodeURIComponent(
+      path.slice("/api/admin/lorebooks/".length),
+    );
+    if (!slug) return json({ error: "Missing lorebook slug." }, 400);
+    if (req.method !== "DELETE") return methodNotAllowed();
+    const { adminDeleteLorebook } = await import("./admin-content.js");
+    return adminDeleteLorebook(req, slug);
   }
 
   if (path === "/api/engagement") {
@@ -439,6 +525,10 @@ async function dispatch(request: Request): Promise<Response> {
       return updateBotLocalization(req, slug);
     }
     if (action) return json({ error: "Not found" }, 404);
+    if (req.method === "PATCH" || req.method === "PUT") {
+      const { updateBot } = await import("./bots.js");
+      return updateBot(req, slug);
+    }
     if (req.method !== "GET") return methodNotAllowed();
     const { getBot } = await import("./bots.js");
     return getBot(req, slug);
@@ -464,6 +554,10 @@ async function dispatch(request: Request): Promise<Response> {
       return updateLorebookLocalization(req, slug);
     }
     if (action) return json({ error: "Not found" }, 404);
+    if (req.method === "PATCH" || req.method === "PUT") {
+      const { updateLorebook } = await import("./lorebooks.js");
+      return updateLorebook(req, slug);
+    }
     if (req.method !== "GET") return methodNotAllowed();
     const { getLorebook } = await import("./lorebooks.js");
     return getLorebook(req, slug);

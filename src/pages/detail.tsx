@@ -36,6 +36,7 @@ import {
 } from "~/components/ui/card";
 import { Separator } from "~/components/ui/separator";
 import { getInitials } from "~/components/layout/app-shell";
+import { isAdminEmail } from "~/lib/admin";
 import { useAuth } from "~/lib/auth";
 import {
   CATALOG_META,
@@ -691,10 +692,18 @@ function botDefinitionBlocks(bot: BotDetail): DefinitionBlock[] {
     });
   }
   if (bot.systemPrompt) {
+    const parsed = behaviorSchema.safeParse(bot.behavior ?? {});
+    const composed = buildSystemPrompt({
+      description: bot.description,
+      scenario: bot.scenario,
+      behavior: parsed.success ? parsed.data : DEFAULT_BEHAVIOR,
+      customInstruction: bot.customInstruction,
+    });
+    const value = composed || bot.systemPrompt;
     blocks.push({
       label: "System prompt",
-      value: bot.systemPrompt,
-      meta: tokenMeta(bot.systemPrompt),
+      value,
+      meta: tokenMeta(value),
     });
   }
   return blocks;
@@ -877,6 +886,7 @@ export function BotDetailPage() {
   const params = useParams();
   const navigate = useNavigate();
   const auth = useAuth();
+  const isAdmin = () => isAdminEmail(auth.user()?.email);
   const [opening, setOpening] = createSignal(false);
 
   const startChat = async (slug: string) => {
@@ -963,9 +973,19 @@ export function BotDetailPage() {
               ownerPlan={view().bot.ownerPlan ?? null}
               createdAt={view().bot.createdAt}
               updatedAt={view().bot.updatedAt}
+              editHref={
+                view().bot.isOwner
+                  ? `/bots/${encodeURIComponent(view().bot.slug)}/edit`
+                  : undefined
+              }
               localizeHref={
                 view().bot.isOwner
                   ? `/bots/${encodeURIComponent(view().bot.slug)}/localize`
+                  : undefined
+              }
+              adminHref={
+                isAdmin()
+                  ? `/admin/bots/${encodeURIComponent(view().bot.slug)}`
                   : undefined
               }
               actionLabel={`Chat with ${view().bot.title}`}
@@ -988,6 +1008,8 @@ export function BotDetailPage() {
 
 export function LorebookDetailPage() {
   const params = useParams();
+  const auth = useAuth();
+  const isAdmin = () => isAdminEmail(auth.user()?.email);
   const data = createMemo(async () => {
     const slug = params.lorebook_id ?? "";
     const relatedPromise = loadRelated("lorebooks", slug);
@@ -1053,9 +1075,19 @@ export function LorebookDetailPage() {
               ownerPlan={view().book.ownerPlan ?? null}
               createdAt={view().book.createdAt}
               updatedAt={view().book.updatedAt}
+              editHref={
+                view().book.isOwner
+                  ? `/lorebooks/${encodeURIComponent(view().book.slug)}/edit`
+                  : undefined
+              }
               localizeHref={
                 view().book.isOwner
                   ? `/lorebooks/${encodeURIComponent(view().book.slug)}/localize`
+                  : undefined
+              }
+              adminHref={
+                isAdmin()
+                  ? `/admin/lorebooks/${encodeURIComponent(view().book.slug)}`
                   : undefined
               }
               actionHref="/my_sessions"

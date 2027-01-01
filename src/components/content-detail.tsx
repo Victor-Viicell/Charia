@@ -21,6 +21,8 @@ import {
   LayersIcon,
   MessageIcon,
   MoreHorizontalIcon,
+  PencilIcon,
+  SlidersIcon,
   SparklesIcon,
   StarIcon,
   TagIcon,
@@ -43,6 +45,7 @@ import {
   updateEngagement,
   type EngagementTargetType,
 } from "~/lib/content";
+import { shouldBlurNsfw } from "~/lib/profile-preferences";
 import { cn } from "~/lib/utils";
 
 export interface DefinitionBlock {
@@ -107,6 +110,10 @@ export interface ContentDetailProps {
   ownerPlan?: import("~/lib/ink").InkTierId | null;
   createdAt: number | null;
   updatedAt: number | null;
+  /** Link to the edit page, shown to the owner. */
+  editHref?: string;
+  /** Link to the staff management page, shown to admins. */
+  adminHref?: string;
   /** Link to the localization page, shown to the owner. */
   localizeHref?: string;
   actionHref?: string;
@@ -488,7 +495,10 @@ export function ContentDetail(props: ContentDetailProps) {
                 <img
                   src={src()}
                   alt=""
-                  class="size-full object-cover"
+                  class={cn(
+                    "size-full object-cover",
+                    shouldBlurNsfw(props.nsfw) && "blur-lg",
+                  )}
                 />
               )}
             </Show>
@@ -548,6 +558,16 @@ export function ContentDetail(props: ContentDetailProps) {
             </Button>
           </Show>
 
+          <Show when={props.editHref}>
+            <a
+              href={props.editHref}
+              class={cn(buttonVariants({ variant: "secondary" }), "w-full")}
+            >
+              <PencilIcon class="size-4" />
+              Edit
+            </a>
+          </Show>
+
           <Show when={props.localizeHref}>
             <a
               href={props.localizeHref}
@@ -555,6 +575,16 @@ export function ContentDetail(props: ContentDetailProps) {
             >
               <SparklesIcon class="size-4" />
               Localize
+            </a>
+          </Show>
+
+          <Show when={props.adminHref}>
+            <a
+              href={props.adminHref}
+              class={cn(buttonVariants({ variant: "outline" }), "w-full")}
+            >
+              <SlidersIcon class="size-4" />
+              Admin
             </a>
           </Show>
 

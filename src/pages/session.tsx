@@ -9,6 +9,7 @@ import {
 } from "solid-js";
 
 import { AllSessionsDialog } from "~/components/all-sessions-dialog";
+import { byokConfigured, loadByok } from "~/lib/byok";
 import { BotSettingsDialog } from "~/components/bot-settings-dialog";
 import { InkWellPanel } from "~/components/ink-well";
 import { ConfirmDialog } from "~/components/confirm-dialog";
@@ -20,6 +21,8 @@ import { SessionMemoryDialog } from "~/components/session-memory-dialog";
 import { SessionSecretsDialog } from "~/components/session-secrets-dialog";
 import { SessionSettingsDialog } from "~/components/session-settings-dialog";
 import { SessionTreeDialog } from "~/components/session-tree-dialog";
+import { TranslatorsDialog } from "~/components/translators-dialog";
+import { UpgradeDialog } from "~/components/upgrade-dialog";
 import {
   ArrowLeftIcon,
   BrainIcon,
@@ -30,6 +33,7 @@ import {
   CopyIcon,
   GitBranchIcon,
   KeyIcon,
+  LanguagesIcon,
   MenuIcon,
   MessageIcon,
   MoreHorizontalIcon,
@@ -70,6 +74,7 @@ import {
   sendSessionMessageStream,
   setActiveMessage,
   setMessagePinned,
+  translateFieldTextStream,
   updateSession,
   type ChatAttachment,
   type SessionDetail,
@@ -80,7 +85,9 @@ import { useAuth } from "~/lib/auth";
 import { copyText } from "~/lib/clipboard";
 import { substituteMacros, type MacroContext } from "~/lib/macros";
 import { refreshInk } from "~/lib/ink-store";
+import { getInkTierConfig } from "~/lib/ink";
 import { loadPersonas, personas } from "~/lib/personas";
+import { loadTranslators, translators } from "~/lib/translators";
 import { profilePreferences } from "~/lib/profile-preferences";
 import {
   applyTheme,
@@ -88,7 +95,14 @@ import {
   useTheme,
   type ThemeName,
 } from "~/lib/theme";
+import {
+  applyGenerationCooldown,
+  cooldownRemainingSeconds,
+  formatCooldown,
+} from "~/lib/generation-cooldown";
 import { uploadFiles } from "~/lib/uploadthing";
+import { upgradePromptFor, type UpgradePrompt } from "~/lib/upgrade";
+import { shouldBlurNsfw } from "~/lib/profile-preferences";
 import { cn } from "~/lib/utils";
 
 const DRAFT_PREFIX = "charia-session-draft:";
@@ -164,6 +178,7 @@ export function SessionPage() {
   const params = useParams();
   const navigate = useNavigate();
   const auth = useAuth();
+  const tierLimits = () => getInkTierConfig(auth.user()?.plan);
   const sessionId = () => (params.session_id ?? "").trim();
 
   const [session, setSession] = createSignal<SessionDetail | null>(null);
@@ -183,6 +198,20 @@ export function SessionPage() {
   const [sending, setSending] = createSignal(false);
   const [streamingId, setStreamingId] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
+  const [upgradePrompt, setUpgradePrompt] = createSignal<UpgradePrompt | null>(
+    null,
+  );
+
+  /** Show the upgrade dialog for tier limits, cooldown for rate limits, else inline. */
+  const showError = (caught: unknown, fallback: string) => {
+    if (applyGenerationCooldown(caught)) return;
+    const prompt = upgradePromptFor(caught);
+    if (prompt) {
+      setUpgradePrompt(prompt);
+      return;
+    }
+    setError(caught instanceof Error ? caught.message : fallback);
+  };
   const activeTheme = useTheme();
   const baseTheme = createMemo(() => activeTheme.theme());
   let appliedSessionTheme: string | null = null;
@@ -224,16 +253,25 @@ export function SessionPage() {
   >([]);
   const [impersonating, setImpersonating] = createSignal(false);
   const [personaBusy, setPersonaBusy] = createSignal(false);
+  const [translatorsOpen, setTranslatorsOpen] = createSignal(false);
+  const [translatorBusy, setTranslatorBusy] = createSignal(false);
+  const [translating, setTranslating] = createSignal(false);
   let endEl: HTMLDivElement | undefined;
   let attachmentInput: HTMLInputElement | undefined;
   let sendController: AbortController | null = null;
   let impersonateController: AbortController | null = null;
+  let translateController: AbortController | null = null;
   let loadSeq = 0;
 
   const transcript = createMemo(() =>
     activePathOf(messages(), session()?.activeLeafId ?? null),
   );
   const siblings = createMemo(() => siblingInfoMap(messages()));
+  const currentTranslator = () => {
+    const id = session()?.settings.translatorId ?? null;
+    if (!id) return null;
+    return translators().find((entry) => entry.id === id) ?? null;
+  };
   const [visibleCount, setVisibleCount] = createSignal(MESSAGE_WINDOW);
   const visibleTranscript = createMemo(() => {
     const path = transcript();
@@ -288,6 +326,7 @@ export function SessionPage() {
       setDraftReady(false);
       clearPendingAttachments();
       setError(null);
+      setUpgradePrompt(null);
       setEditingId(null);
       setPendingDelete(null);
       setVisibleCount(MESSAGE_WINDOW);
@@ -319,6 +358,7 @@ export function SessionPage() {
     (email) => {
       if (email) {
         void loadPersonas(email).catch(() => undefined);
+        void loadTranslators(email).catch(() => undefined);
         void refreshInk();
       }
     },
@@ -328,10 +368,14 @@ export function SessionPage() {
     () => sessionId(),
     (id) => {
       if (!id) return;
-      void fetchSecrets()
-        .then((secrets) =>
+      void Promise.all([fetchSecrets(), loadByok()])
+        .then(([secrets]) =>
           setHasProviderKey(
-            Boolean(secrets.deepseek.configured || secrets.openrouter.configured),
+            Boolean(
+              secrets.deepseek.configured ||
+                secrets.openrouter.configured ||
+                byokConfigured(),
+            ),
           ),
         )
         .catch(() => setHasProviderKey(null));
@@ -369,7 +413,10 @@ export function SessionPage() {
     event.preventDefault();
     const content = draft().trim();
     const files = pendingAttachments();
-    if ((!content && files.length === 0) || sending() || !session()) return;
+    // Empty input acts as "continue": the server asks the bot to reply from
+    // the existing history without adding a user message.
+    const isContinue = !content && files.length === 0;
+    if (sending() || !session()) return;
     if (files.length === 0 && content.startsWith("/") && !/\s/.test(content)) {
       const match = slashCommands().find(
         (command) => command.name === content.toLowerCase(),
@@ -380,6 +427,7 @@ export function SessionPage() {
         return;
       }
     }
+    if (translating() || cooldownRemainingSeconds() > 0) return;
     const previousSession = session();
     const previousMessages = messages();
     const optimisticAttachments: ChatAttachment[] = files.map((item) => ({
@@ -402,9 +450,11 @@ export function SessionPage() {
         optimisticAttachments.length > 0 ? optimisticAttachments : undefined,
       createdAt: Date.now(),
     };
-    setMessages([...previousMessages, optimisticRow]);
-    if (previousSession) {
-      setSession({ ...previousSession, activeLeafId: optimisticId });
+    if (!isContinue) {
+      setMessages([...previousMessages, optimisticRow]);
+      if (previousSession) {
+        setSession({ ...previousSession, activeLeafId: optimisticId });
+      }
     }
     setDraft("");
     setSending(true);
@@ -437,29 +487,43 @@ export function SessionPage() {
           onMeta: (meta) => {
             metaReceived = true;
             assistantStreamId = meta.assistantId;
-            setMessages((current) => {
-              const replaced = current.map((message) =>
-                message.id === optimisticId
-                  ? {
-                      ...message,
-                      id: meta.user.id,
-                      parentId: meta.user.parentId,
-                      attachments: meta.user.attachments,
-                      createdAt: meta.user.createdAt,
-                    }
-                  : message,
-              );
-              return [
-                ...replaced,
+            if (meta.user) {
+              const user = meta.user;
+              setMessages((current) => {
+                const replaced = current.map((message) =>
+                  message.id === optimisticId
+                    ? {
+                        ...message,
+                        id: user.id,
+                        parentId: user.parentId,
+                        attachments: user.attachments,
+                        createdAt: user.createdAt,
+                      }
+                    : message,
+                );
+                return [
+                  ...replaced,
+                  {
+                    id: meta.assistantId,
+                    parentId: user.id,
+                    role: "assistant" as const,
+                    content: "",
+                    createdAt: meta.assistantCreatedAt,
+                  },
+                ];
+              });
+            } else {
+              setMessages((current) => [
+                ...current,
                 {
                   id: meta.assistantId,
-                  parentId: meta.user.id,
+                  parentId: meta.replyParentId ?? null,
                   role: "assistant" as const,
                   content: "",
                   createdAt: meta.assistantCreatedAt,
                 },
-              ];
-            });
+              ]);
+            }
             setSession((current) =>
               current ? { ...current, activeLeafId: meta.assistantId } : current,
             );
@@ -511,11 +575,7 @@ export function SessionPage() {
         setSession(previousSession);
         setMessages(previousMessages);
         setDraft(content);
-        setError(
-          caught instanceof Error
-            ? caught.message
-            : "Could not send the message.",
-        );
+        showError(caught, "Could not send the message.");
       } else {
         if (metaReceived && assistantStreamId) {
           const placeholderId = assistantStreamId;
@@ -526,11 +586,7 @@ export function SessionPage() {
             ),
           );
         }
-        setError(
-          caught instanceof Error
-            ? caught.message
-            : "Could not send the message.",
-        );
+        showError(caught, "Could not send the message.");
       }
     } finally {
       if (sendController === controller) sendController = null;
@@ -563,11 +619,7 @@ export function SessionPage() {
       );
       navigate(`/sessions/${encodeURIComponent(created.session.id)}`);
     } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Could not start a new session.",
-      );
+      showError(caught, "Could not start a new session.");
     } finally {
       setCreatingNew(false);
     }
@@ -659,11 +711,7 @@ export function SessionPage() {
       const created = await forkSession(sessionId(), message.id);
       navigate(`/sessions/${encodeURIComponent(created.session.id)}`);
     } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Could not fork this chat.",
-      );
+      showError(caught, "Could not fork this chat.");
     } finally {
       setForkingId(null);
     }
@@ -682,18 +730,14 @@ export function SessionPage() {
       setSession(updated);
       setMessages(updated.messages);
     } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Could not update pinned messages.",
-      );
+      showError(caught, "Could not update pinned messages.");
     } finally {
       setPinBusy(null);
     }
   };
 
   const regenerate = async (messageId: string) => {
-    if (messageBusy() || switching()) return;
+    if (messageBusy() || switching() || cooldownRemainingSeconds() > 0) return;
     setMessageBusy(messageId);
     setError(null);
     try {
@@ -701,11 +745,7 @@ export function SessionPage() {
       setSession(updated);
       setMessages(updated.messages);
     } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Could not regenerate the reply.",
-      );
+      showError(caught, "Could not regenerate the reply.");
     } finally {
       setMessageBusy(null);
       void refreshInk();
@@ -816,12 +856,71 @@ export function SessionPage() {
     }
   };
 
+  const changeTranslator = async (value: string | null) => {
+    const current = session();
+    if (!current || translatorBusy()) return;
+    if ((current.settings.translatorId ?? null) === value) return;
+    setTranslatorBusy(true);
+    setError(null);
+    try {
+      const updated = await updateSession(sessionId(), {
+        settings: { translatorId: value },
+      });
+      setSession(updated);
+      setMessages(updated.messages);
+    } catch (caught) {
+      showError(caught, "Could not change translator.");
+    } finally {
+      setTranslatorBusy(false);
+    }
+  };
+
+  const translateDraft = async () => {
+    if (translating()) {
+      translateController?.abort();
+      return;
+    }
+    const translator = currentTranslator();
+    const original = draft().trim();
+    if (!translator || !original) return;
+    setTranslating(true);
+    setError(null);
+    setCommandIndex(0);
+    const abort = new AbortController();
+    translateController = abort;
+    let accumulated = "";
+    try {
+      const result = await translateFieldTextStream(
+        { text: original, translatorId: translator.id, rich: true },
+        { signal: abort.signal },
+        {
+          onDelta: (chunk) => {
+            accumulated += chunk;
+            setDraft(accumulated);
+          },
+        },
+      );
+      setDraft(result);
+    } catch (caught) {
+      if (!(caught instanceof Error && caught.name === "AbortError")) {
+        setDraft(original);
+        showError(caught, "Could not translate the message.");
+      } else if (!accumulated) {
+        setDraft(original);
+      }
+    } finally {
+      if (translateController === abort) translateController = null;
+      setTranslating(false);
+      void refreshInk();
+    }
+  };
+
   const impersonate = async () => {
     if (impersonating()) {
       impersonateController?.abort();
       return;
     }
-    if (!session() || sending()) return;
+    if (!session() || sending() || cooldownRemainingSeconds() > 0) return;
     const guide = draft().trim();
     setImpersonating(true);
     setError(null);
@@ -846,17 +945,20 @@ export function SessionPage() {
       setCommandIndex(0);
     } catch (caught) {
       if (!(caught instanceof Error && caught.name === "AbortError")) {
-        setError(
-          caught instanceof Error
-            ? caught.message
-            : "Could not generate a persona message.",
-        );
+        showError(caught, "Could not generate a persona message.");
       }
     } finally {
       if (impersonateController === abort) impersonateController = null;
       setImpersonating(false);
       void refreshInk();
     }
+  };
+
+  const handleComposerMenu = (value: string) => {
+    if (value === "impersonate") void impersonate();
+    else if (value === "translate") void translateDraft();
+    else if (value === "persona-settings") setPersonasOpen(true);
+    else if (value === "translator-settings") setTranslatorsOpen(true);
   };
 
   return (
@@ -904,14 +1006,18 @@ export function SessionPage() {
               if (!id) return null;
               return personas().find((entry) => entry.id === id) ?? null;
             };
+            const personaInSessionName = () =>
+              persona()?.inChatName?.trim() || persona()?.name?.trim() || "";
             const macroUserName = () =>
-              persona()?.name?.trim() ||
+              personaInSessionName() ||
               auth.user()?.displayName?.trim() ||
               auth.user()?.username?.trim() ||
               "User";
+            const userAvatarUrl = () =>
+              persona()?.avatarUrl ?? auth.user()?.avatarUrl ?? null;
             const macroContext = (): MacroContext => ({
               user: macroUserName(),
-              persona: persona()?.name,
+              persona: personaInSessionName() || undefined,
               char: speaker(),
               description:
                 current().botOverrides?.description ??
@@ -959,9 +1065,22 @@ export function SessionPage() {
                     </a>
 
                     <div class="flex min-w-0 flex-1 items-center gap-2">
-                      <Avatar class="size-8 shrink-0">
+                      <Avatar
+                        class={cn(
+                          "size-8 shrink-0",
+                          shouldBlurNsfw(bot().nsfw) && "overflow-hidden",
+                        )}
+                      >
                         <Show when={bot().avatarUrl}>
-                          {(src) => <AvatarImage src={src() ?? ""} alt="" />}
+                          {(src) => (
+                            <AvatarImage
+                              src={src() ?? ""}
+                              alt=""
+                              class={cn(
+                                shouldBlurNsfw(bot().nsfw) && "blur-lg",
+                              )}
+                            />
+                          )}
                         </Show>
                         <AvatarFallback>{getInitials(bot().name)}</AvatarFallback>
                       </Avatar>
@@ -1033,10 +1152,6 @@ export function SessionPage() {
 
                 <main class="min-h-0 flex-1 overflow-y-auto">
                   <div class="mx-auto flex w-full max-w-5xl flex-col gap-3 px-3 py-4 sm:px-4">
-                    <p class="text-muted-foreground text-center text-[11px]">
-                      All replies are a work of fiction, generated by AI.
-                    </p>
-
                     <Show
                       when={transcript().length > 0}
                       fallback={
@@ -1079,7 +1194,7 @@ export function SessionPage() {
                               <div class="flex gap-3">
                                 <div class="bg-muted border-border mt-0.5 grid size-10 shrink-0 place-items-center overflow-hidden rounded-xl border">
                                   <Show
-                                    when={isUser ? null : bot().avatarUrl}
+                                    when={isUser ? userAvatarUrl() : bot().avatarUrl}
                                     fallback={
                                       isUser ? (
                                         <UserIcon class="text-muted-foreground size-5" />
@@ -1096,7 +1211,12 @@ export function SessionPage() {
                                         alt=""
                                         loading="lazy"
                                         decoding="async"
-                                        class="size-full object-cover"
+                                        class={cn(
+                                          "size-full object-cover",
+                                          !isUser &&
+                                            shouldBlurNsfw(bot().nsfw) &&
+                                            "blur-lg",
+                                        )}
                                       />
                                     )}
                                   </Show>
@@ -1112,7 +1232,7 @@ export function SessionPage() {
                                           : "text-primary",
                                       )}
                                     >
-                                      {isUser ? "You" : speaker()}
+                                      {isUser ? macroUserName() : speaker()}
                                     </span>
                                     <Show when={message.pinned}>
                                       <span
@@ -1124,6 +1244,7 @@ export function SessionPage() {
                                       </span>
                                     </Show>
                                     <div class="ml-auto flex shrink-0 items-center gap-1">
+
                                     <Show when={hasBranches()}>
                                       <span class="text-muted-foreground mr-0.5 text-xs tabular-nums">
                                         {(branch()?.index ?? 0) + 1} /{" "}
@@ -1208,7 +1329,8 @@ export function SessionPage() {
                                               value="regenerate"
                                               disabled={
                                                 messageBusy() !== null ||
-                                                switching()
+                                                switching() ||
+                                                cooldownRemainingSeconds() > 0
                                               }
                                             >
                                               <ResetIcon
@@ -1458,6 +1580,18 @@ export function SessionPage() {
                     </div>
                   </Show>
 
+                  <Show when={cooldownRemainingSeconds() > 0}>
+                    <p
+                      class="text-muted-foreground mb-2 text-center text-sm"
+                      role="status"
+                    >
+                      Slow down — next generation in{" "}
+                      <span class="text-foreground font-medium tabular-nums">
+                        {formatCooldown(cooldownRemainingSeconds())}
+                      </span>
+                    </p>
+                  </Show>
+
                   <Show when={error()}>
                     {(message) => (
                       <p class="text-destructive mb-2 text-center text-sm">
@@ -1522,7 +1656,7 @@ export function SessionPage() {
                       class="max-h-[50dvh] min-h-12 w-full resize-none border-0 bg-transparent px-1.5 pt-1 text-[15px] leading-relaxed field-sizing-content focus-visible:ring-0 dark:bg-transparent"
                       placeholder={
                         hasProviderKey() === false
-                          ? "Add a DeepSeek or OpenRouter key in Secrets to get replies"
+                          ? "Add a BYOK key in AI Keys to get replies"
                           : `Ask ${speaker()} anything`
                       }
                       title="Type / for chat commands; Enter makes a new line"
@@ -1574,9 +1708,71 @@ export function SessionPage() {
                         class="sr-only"
                         onChange={pickAttachments}
                       />
+                      <DropdownMenu
+                        onAction={handleComposerMenu}
+                      >
+                        <DropdownMenuTrigger
+                          render={(partProps) => (
+                            <button
+                              type="button"
+                              {...partProps}
+                              class="text-muted-foreground hover:bg-muted hover:text-foreground grid size-9 shrink-0 cursor-pointer place-items-center rounded-full transition-colors sm:hidden"
+                              aria-label="Message tools"
+                              title="Message tools"
+                            >
+                              <MenuIcon class="size-5" />
+                            </button>
+                          )}
+                        />
+                        <DropdownMenuContent align="start" class="w-60">
+                          <DropdownMenuItem
+                            value="impersonate"
+                            disabled={
+                              sending() ||
+                              (!impersonating() &&
+                                (cooldownRemainingSeconds() > 0 ||
+                                  translating()))
+                            }
+                          >
+                            <SparklesIcon class="size-3.5" />
+                            {impersonating()
+                              ? "Stop impersonating"
+                              : `Impersonate as ${personaInSessionName() || "No persona"}`}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            value="translate"
+                            disabled={
+                              !translating() &&
+                              (!currentTranslator() ||
+                                !draft().trim() ||
+                                sending() ||
+                                impersonating())
+                            }
+                          >
+                            <LanguagesIcon class="size-3.5" />
+                            {translating()
+                              ? "Stop translating"
+                              : `Translate to ${currentTranslator()?.name ?? "Translator"}`}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            value="persona-settings"
+                            disabled={personaBusy()}
+                          >
+                            <UserIcon class="size-3.5" />
+                            Persona Settings
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            value="translator-settings"
+                            disabled={translatorBusy()}
+                          >
+                            <LanguagesIcon class="size-3.5" />
+                            Translator Settings
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                       <button
                         type="button"
-                        class="text-muted-foreground hover:bg-muted hover:text-foreground grid size-9 cursor-pointer place-items-center rounded-full transition-colors"
+                        class="text-muted-foreground hover:bg-muted hover:text-foreground grid size-9 shrink-0 cursor-pointer place-items-center rounded-full transition-colors"
                         aria-label="Add files or photos"
                         title="Add files or photos"
                         onClick={() => attachmentInput?.click()}
@@ -1584,36 +1780,92 @@ export function SessionPage() {
                         <PlusIcon class="size-5" />
                       </button>
 
-                      <button
-                        type="button"
-                        class="text-foreground/90 hover:bg-muted inline-flex h-9 max-w-48 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-sm font-medium transition-colors disabled:opacity-50"
-                        disabled={personaBusy()}
-                        aria-label="Choose persona"
-                        title="Persona for this session"
-                        onClick={() => setPersonasOpen(true)}
-                      >
-                        <span class="truncate">
-                          {persona()?.name ?? "No persona"}
-                        </span>
-                        <ChevronDownIcon class="text-muted-foreground size-3.5 shrink-0" />
-                      </button>
+                      <div class="hidden min-w-0 flex-1 items-center gap-1 sm:flex">
+                        <button
+                          type="button"
+                          class="text-foreground/90 hover:bg-muted inline-flex h-9 min-w-0 max-w-48 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-sm font-medium transition-colors disabled:opacity-50"
+                          disabled={personaBusy()}
+                          aria-label="Choose persona"
+                          title="Persona for this session"
+                          onClick={() => setPersonasOpen(true)}
+                        >
+                          <span class="min-w-0 truncate">
+                            {persona()?.name ?? "No persona"}
+                          </span>
+                          <ChevronDownIcon class="text-muted-foreground size-3.5 shrink-0" />
+                        </button>
 
-                      <button
-                        type="button"
-                        class="text-muted-foreground hover:bg-muted hover:text-foreground grid size-9 cursor-pointer place-items-center rounded-full transition-colors disabled:opacity-50"
-                        aria-label={
-                          impersonating()
-                            ? "Stop generating impersonation"
-                            : "Generate persona impersonation"
-                        }
+                        <button
+                          type="button"
+                          class="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex h-9 min-w-0 max-w-36 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors disabled:opacity-50"
+                          disabled={translatorBusy()}
+                          aria-label="Choose translator"
+                          title="Translator used by the translate button"
+                          onClick={() => setTranslatorsOpen(true)}
+                        >
+                          <LanguagesIcon class="size-4 shrink-0" />
+                          <span class="min-w-0 truncate">
+                            {currentTranslator()?.name ?? "Translator"}
+                          </span>
+                          <ChevronDownIcon class="text-muted-foreground size-3.5 shrink-0" />
+                        </button>
+                      </div>
+
+                      <div class="ml-auto flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          class="text-muted-foreground hover:bg-muted hover:text-foreground hidden size-9 shrink-0 cursor-pointer place-items-center rounded-full transition-colors disabled:opacity-50 sm:grid"
+                          aria-label={
+                            translating()
+                              ? "Stop translating"
+                              : "Translate message"
+                          }
+                          title={
+                            translating()
+                              ? "Stop translating"
+                              : currentTranslator()
+                                ? `Translate to ${currentTranslator()!.name}`
+                                : "Choose a translator first"
+                          }
+                          disabled={
+                            !translating() &&
+                            (!currentTranslator() ||
+                              !draft().trim() ||
+                              sending() ||
+                              impersonating())
+                          }
+                          onClick={() => void translateDraft()}
+                        >
+                          <Show
+                            when={translating()}
+                            fallback={<LanguagesIcon class="size-4" />}
+                          >
+                            <SquareIcon class="size-3.5 fill-current" />
+                          </Show>
+                        </button>
+
+                        <button
+                          type="button"
+                          class="text-muted-foreground hover:bg-muted hover:text-foreground hidden size-9 shrink-0 cursor-pointer place-items-center rounded-full transition-colors disabled:opacity-50 sm:grid"
+                          aria-label={
+                            impersonating()
+                              ? "Stop generating impersonation"
+                              : "Generate persona impersonation"
+                          }
                         title={
                           impersonating()
                             ? "Stop generating"
-                            : draft().trim()
-                              ? "Write a message as your persona, using the field text as a guide"
-                              : "Write a message as your persona"
+                            : cooldownRemainingSeconds() > 0
+                              ? `Ready in ${formatCooldown(cooldownRemainingSeconds())}`
+                              : draft().trim()
+                                ? "Write a message as your persona, using the field text as a guide"
+                                : "Write a message as your persona"
                         }
-                        disabled={sending()}
+                        disabled={
+                          sending() ||
+                          (!impersonating() &&
+                            (cooldownRemainingSeconds() > 0 || translating()))
+                        }
                         onClick={() => void impersonate()}
                       >
                         <Show
@@ -1624,38 +1876,51 @@ export function SessionPage() {
                         </Show>
                       </button>
 
-                      <span class="flex-1" />
-
-                      <Show
-                        when={sending()}
-                        fallback={
+                        <Show
+                          when={sending()}
+                          fallback={
+                            <Button
+                              type="submit"
+                              size="icon"
+                              class="size-10 shrink-0 rounded-full"
+                              disabled={
+                                impersonating() ||
+                                translating() ||
+                                cooldownRemainingSeconds() > 0
+                              }
+                              aria-label={
+                                cooldownRemainingSeconds() > 0
+                                  ? `Ready in ${formatCooldown(cooldownRemainingSeconds())}`
+                                  : draft().trim() ||
+                                      pendingAttachments().length > 0
+                                    ? "Send message"
+                                    : "Continue conversation"
+                              }
+                              title={
+                                cooldownRemainingSeconds() > 0
+                                  ? `Ready in ${formatCooldown(cooldownRemainingSeconds())}`
+                                  : draft().trim() ||
+                                      pendingAttachments().length > 0
+                                    ? "Send message"
+                                    : "Continue conversation"
+                              }
+                            >
+                              <SendIcon class="size-4" />
+                            </Button>
+                          }
+                        >
                           <Button
-                            type="submit"
+                            type="button"
                             size="icon"
                             class="size-10 shrink-0 rounded-full"
-                            disabled={
-                              impersonating() ||
-                              (!draft().trim() &&
-                                pendingAttachments().length === 0)
-                            }
-                            aria-label="Send message"
-                            title="Send message"
+                            onClick={stopGenerating}
+                            aria-label="Stop generating"
+                            title="Stop generating"
                           >
-                            <SendIcon class="size-4" />
+                            <SquareIcon class="size-3.5 fill-current" />
                           </Button>
-                        }
-                      >
-                        <Button
-                          type="button"
-                          size="icon"
-                          class="size-10 shrink-0 rounded-full"
-                          onClick={stopGenerating}
-                          aria-label="Stop generating"
-                          title="Stop generating"
-                        >
-                          <SquareIcon class="size-3.5 fill-current" />
-                        </Button>
-                      </Show>
+                        </Show>
+                      </div>
                     </div>
                   </form>
                 </div>
@@ -1670,6 +1935,14 @@ export function SessionPage() {
                     snapshotAt={current().snapshotAt}
                     language={current().settings.language ?? null}
                     memorySummary={current().memory?.summary ?? null}
+                    persona={
+                      persona()
+                        ? {
+                            name: personaInSessionName(),
+                            description: persona()!.description,
+                          }
+                        : null
+                    }
                     onUpdated={(updated) => {
                       setSession(updated);
                       setMessages(updated.messages);
@@ -1678,7 +1951,24 @@ export function SessionPage() {
                 </Show>
 
                 <Show when={secretsOpen()}>
-                  <SessionSecretsDialog open onOpenChange={setSecretsOpen} />
+                  <SessionSecretsDialog
+                    open
+                    onOpenChange={(open) => {
+                      setSecretsOpen(open);
+                      if (open) return;
+                      void Promise.all([fetchSecrets(), loadByok()])
+                        .then(([secrets]) =>
+                          setHasProviderKey(
+                            Boolean(
+                              secrets.deepseek.configured ||
+                                secrets.openrouter.configured ||
+                                byokConfigured(),
+                            ),
+                          ),
+                        )
+                        .catch(() => undefined);
+                    }}
+                  />
                 </Show>
 
                 <Show when={sessionSettingsOpen()}>
@@ -1722,6 +2012,32 @@ export function SessionPage() {
                   />
                 </Show>
 
+                <Show when={translatorsOpen()}>
+                  <TranslatorsDialog
+                    open
+                    onOpenChange={setTranslatorsOpen}
+                    selectedId={current().settings.translatorId ?? null}
+                    allowNone
+                    onSelect={(translator) => {
+                      void changeTranslator(translator?.id ?? null);
+                    }}
+                    onDeleted={(id) => {
+                      if (current().settings.translatorId !== id) return;
+                      setSession((previous) =>
+                        previous
+                          ? {
+                              ...previous,
+                              settings: {
+                                ...previous.settings,
+                                translatorId: null,
+                              },
+                            }
+                          : previous,
+                      );
+                    }}
+                  />
+                </Show>
+
                 <Show when={memoryOpen()}>
                   <SessionMemoryDialog
                     open
@@ -1729,6 +2045,7 @@ export function SessionPage() {
                     sessionId={sessionId()}
                     memory={current().memory}
                     messageCount={transcript().length}
+                    autoSummary={current().settings.autoSummary !== false}
                     onUpdated={(updated) => {
                       setSession(updated);
                       setMessages(updated.messages);
@@ -1742,6 +2059,7 @@ export function SessionPage() {
                     onOpenChange={setPinnedOpen}
                     messages={messages()}
                     speaker={speaker()}
+                    limit={tierLimits().maxPinnedMessages}
                     busyId={pinBusy()}
                     onJump={(messageId) => {
                       setPinnedOpen(false);
@@ -1775,6 +2093,7 @@ export function SessionPage() {
                     activeLeafId={current().activeLeafId}
                     botName={speaker()}
                     botAvatarUrl={bot().avatarUrl}
+                    botAvatarBlurred={shouldBlurNsfw(bot().nsfw)}
                     botInitials={getInitials(speaker())}
                     onJump={(messageId) => {
                       setTreeOpen(false);
@@ -1798,6 +2117,15 @@ export function SessionPage() {
                     }}
                   />
                 </Show>
+
+                <UpgradeDialog
+                  open={upgradePrompt() !== null}
+                  onOpenChange={(open) => {
+                    if (!open) setUpgradePrompt(null);
+                  }}
+                  title={upgradePrompt()?.title ?? ""}
+                  description={upgradePrompt()?.description ?? ""}
+                />
               </>
             );
           }}

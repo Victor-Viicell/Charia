@@ -39,7 +39,12 @@ export interface PromptSection {
 export interface SessionPromptInput {
   session: ChatSessionRow;
   path: ChatMessageRow[];
-  persona: { name: string; description: string } | null;
+  persona: {
+    name: string;
+    /** Name used in chat; `{{user}}` reads this before `name`. */
+    inChatName?: string;
+    description: string;
+  } | null;
   /** Fallback name for the user when no persona is selected. */
   accountName: string;
   memorySummary: string | null;
@@ -253,7 +258,8 @@ async function buildSessionPromptSections(
 ): Promise<PromptSection[]> {
   const { session, path, persona, accountName, memorySummary } = input;
   const bot = effectiveBot(session);
-  const userName = persona?.name?.trim() || accountName;
+  const userName =
+    persona?.inChatName?.trim() || persona?.name?.trim() || accountName;
   const pinnedMemories = (input.pinnedMessages ?? [])
     .filter((message) => message.pinned && message.content.trim())
     .sort(
@@ -298,6 +304,12 @@ export interface SessionPromptParts {
   summaryMessage: PromptMessage | null;
   /** Append-only chat history for the active branch. */
   historyMessages: PromptMessage[];
+  /**
+   * Dynamic keyword-matched lorebook entries. Kept out of the static prefix and
+   * injected near the tail (right before the latest user message) so lorebook
+   * activations never invalidate the cached history prefix.
+   */
+  worldInfoMessage: PromptMessage | null;
 }
 
 /**
@@ -309,9 +321,12 @@ export async function buildSessionPromptParts(
 ): Promise<SessionPromptParts> {
   const sections = await buildSessionPromptSections(input);
   const bot = effectiveBot(input.session);
+  const personaName = input.persona
+    ? input.persona.inChatName?.trim() || input.persona.name?.trim() || undefined
+    : undefined;
   const macros: MacroContext = {
-    user: input.persona?.name?.trim() || input.accountName,
-    persona: input.persona?.name,
+    user: personaName || input.accountName,
+    persona: personaName,
     char: bot.speaker,
     description: bot.description,
     scenario: bot.scenario,
@@ -319,6 +334,7 @@ export async function buildSessionPromptParts(
   };
   const staticMessages: PromptMessage[] = [];
   let summaryMessage: PromptMessage | null = null;
+  let worldInfoMessage: PromptMessage | null = null;
   const historyMessages: PromptMessage[] = [];
 
   for (const section of sections) {
@@ -357,11 +373,36 @@ export async function buildSessionPromptParts(
     };
     if (section.identifier === "summary") {
       summaryMessage = promptMessage;
+    } else if (section.identifier === "worldInfoBefore") {
+      worldInfoMessage = promptMessage;
     } else {
       staticMessages.push(promptMessage);
     }
   }
-  return { staticMessages, summaryMessage, historyMessages };
+  return { staticMessages, summaryMessage, historyMessages, worldInfoMessage };
+}
+
+/**
+ * Flatten prompt parts into the exact provider message sequence, injecting
+ * dynamic world info right before the latest user message (or at the tail when
+ * the last message is not from the user).
+ */
+export function assembleSessionPromptMessages(
+  parts: SessionPromptParts,
+): PromptMessage[] {
+  const messages: PromptMessage[] = [
+    ...parts.staticMessages,
+    ...(parts.summaryMessage ? [parts.summaryMessage] : []),
+    ...parts.historyMessages,
+  ];
+  if (parts.worldInfoMessage) {
+    if (messages.at(-1)?.role === "user") {
+      messages.splice(messages.length - 1, 0, parts.worldInfoMessage);
+    } else {
+      messages.push(parts.worldInfoMessage);
+    }
+  }
+  return messages;
 }
 
 /**
@@ -372,10 +413,5 @@ export async function buildSessionPromptParts(
 export async function buildSessionPromptMessages(
   input: SessionPromptInput,
 ): Promise<PromptMessage[]> {
-  const parts = await buildSessionPromptParts(input);
-  return [
-    ...parts.staticMessages,
-    ...(parts.summaryMessage ? [parts.summaryMessage] : []),
-    ...parts.historyMessages,
-  ];
+  return assembleSessionPromptMessages(await buildSessionPromptParts(input));
 }

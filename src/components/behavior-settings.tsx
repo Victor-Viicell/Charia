@@ -1,11 +1,17 @@
 import { For, Show } from "solid-js";
 
 import { Slider } from "~/components/ui/slider";
-import { BEHAVIOR_GROUPS, type BehaviorSettings } from "~/lib/behavior";
+import {
+  BEHAVIOR_GROUPS,
+  type BehaviorGroup,
+  type BehaviorSettings,
+} from "~/lib/behavior";
 
 export interface BehaviorSettingsFieldsProps {
   value: BehaviorSettings;
   onChange: (id: keyof BehaviorSettings, value: string) => void;
+  /** Override the groups shown; defaults to every bot behavior group. */
+  groups?: BehaviorGroup[];
 }
 
 /**
@@ -15,7 +21,7 @@ export interface BehaviorSettingsFieldsProps {
 export function BehaviorSettingsFields(props: BehaviorSettingsFieldsProps) {
   return (
     <div class="space-y-5">
-      <For each={BEHAVIOR_GROUPS}>
+      <For each={props.groups ?? BEHAVIOR_GROUPS}>
         {(group) => {
           const index = () => {
             const found = group.choices.findIndex(

@@ -42,6 +42,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "~/components/ui/select";
+import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
 import { useAuth } from "~/lib/auth";
 import { authClient } from "~/lib/auth-client";
@@ -58,7 +59,6 @@ import {
   usernameSchema,
 } from "~/lib/schemas";
 import { uploadFiles } from "~/lib/uploadthing";
-import { cn } from "~/lib/utils";
 
 const ANY_LANGUAGE = "any";
 
@@ -72,54 +72,28 @@ const LANGUAGE_ITEMS = [
   ...LANGUAGES.map((language) => ({ value: language, label: language })),
 ];
 
-interface SegmentedOption {
-  value: string;
-  label: string;
-}
-
-interface SegmentedSettingProps {
+interface ToggleSettingProps {
   label: string;
   hint?: string;
-  value: string;
-  options: readonly SegmentedOption[];
-  onChange: (value: string) => void;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
 }
 
-/** A labelled two-option segmented control, matching the creation form. */
-function SegmentedSetting(props: SegmentedSettingProps) {
+/** A labelled on/off setting row, matching the creation form's switches. */
+function ToggleSetting(props: ToggleSettingProps) {
   return (
-    <div class="space-y-2">
-      <p class="text-sm font-medium">{props.label}</p>
-      <div
-        role="radiogroup"
-        aria-label={props.label}
-        class="bg-muted flex gap-1 rounded-lg p-1"
-      >
-        <For each={props.options}>
-          {(option) => {
-            const active = () => props.value === option.value;
-            return (
-              <button
-                type="button"
-                role="radio"
-                aria-checked={active() ? "true" : "false"}
-                onClick={() => props.onChange(option.value)}
-                class={cn(
-                  "flex min-w-0 flex-1 items-center justify-center rounded-md px-2 py-1.5 text-center text-sm leading-tight font-medium wrap-break-word transition-colors sm:px-3",
-                  active()
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {option.label}
-              </button>
-            );
-          }}
-        </For>
+    <div class="flex items-start justify-between gap-4 rounded-lg border p-3">
+      <div class="space-y-0.5">
+        <p class="text-sm font-medium">{props.label}</p>
+        <Show when={props.hint}>
+          <p class="text-muted-foreground text-xs">{props.hint}</p>
+        </Show>
       </div>
-      <Show when={props.hint}>
-        <p class="text-muted-foreground text-xs">{props.hint}</p>
-      </Show>
+      <Switch
+        aria-label={props.label}
+        checked={props.checked}
+        onCheckedChange={props.onChange}
+      />
     </div>
   );
 }
@@ -168,7 +142,6 @@ export function ProfilePage() {
     stored.preferredLanguage,
   );
   const [showNsfw, setShowNsfw] = createSignal(stored.showNsfw);
-  const [showNsfl, setShowNsfl] = createSignal(stored.showNsfl);
   const [blurNsfw, setBlurNsfw] = createSignal(stored.blurNsfw);
 
   const [personasOpen, setPersonasOpen] = createSignal(false);
@@ -211,7 +184,6 @@ export function ProfilePage() {
       defaultSort() !== prefs.defaultSort ||
       preferredLanguage() !== prefs.preferredLanguage ||
       showNsfw() !== prefs.showNsfw ||
-      showNsfl() !== prefs.showNsfl ||
       blurNsfw() !== prefs.blurNsfw ||
       avatarFile() !== null ||
       avatarCleared()
@@ -322,7 +294,6 @@ export function ProfilePage() {
         defaultSort: defaultSort(),
         preferredLanguage: preferredLanguage(),
         showNsfw: showNsfw(),
-        showNsfl: showNsfl(),
         blurNsfw: blurNsfw(),
       });
 
@@ -670,7 +641,9 @@ export function ProfilePage() {
                           {(persona) => (
                             <div class="flex items-start gap-3 rounded-lg border p-3">
                               <Show
-                                when={persona.avatarUrl}
+                                when={
+                                  persona.avatarUrl || auth.user()?.avatarUrl
+                                }
                                 fallback={
                                   <span class="bg-muted text-muted-foreground grid size-8 shrink-0 place-items-center rounded-full text-xs font-medium">
                                     {getInitials(persona.name)}
@@ -739,40 +712,18 @@ export function ProfilePage() {
                 </CardDescription>
               </CardHeader>
               <CardContent class="grid gap-5 sm:grid-cols-2">
-                <SegmentedSetting
+                <ToggleSetting
                   label="NSFW content"
-                  value={showNsfw() ? "show" : "hide"}
-                  options={[
-                    { value: "hide", label: "Show SFW only" },
-                    { value: "show", label: "Show NSFW" },
-                  ]}
-                  onChange={(value) => setShowNsfw(value === "show")}
+                  checked={showNsfw()}
+                  onChange={setShowNsfw}
                   hint="Whether NSFW bots and lorebooks appear in search and browse results."
                 />
-
-                <SegmentedSetting
-                  label="NSFL content"
-                  value={showNsfl() ? "show" : "hide"}
-                  options={[
-                    { value: "hide", label: "Show SFL only" },
-                    { value: "show", label: "Show NSFL" },
-                  ]}
-                  onChange={(value) => setShowNsfl(value === "show")}
-                  hint="Whether or not to show NSFL content in search."
+                <ToggleSetting
+                  label="Blur NSFW images"
+                  checked={blurNsfw()}
+                  onChange={setBlurNsfw}
+                  hint="Whether to blur NSFW images. Takes effect on a brief delay due to caching."
                 />
-
-                <div class="sm:col-span-2">
-                  <SegmentedSetting
-                    label="Blur NSFW images"
-                    value={blurNsfw() ? "blur" : "clear"}
-                    options={[
-                      { value: "blur", label: "Blur NSFW images" },
-                      { value: "clear", label: "Unblur NSFW images" },
-                    ]}
-                    onChange={(value) => setBlurNsfw(value === "blur")}
-                    hint="Whether to blur NSFW images. Takes effect on a brief delay due to caching."
-                  />
-                </div>
               </CardContent>
             </Card>
 

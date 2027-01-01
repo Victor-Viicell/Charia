@@ -45,6 +45,8 @@ export const user = sqliteTable("user", {
   inkMaxCapacity: integer("ink_max_capacity").notNull().default(1500),
   inkRegenPerMin: real("ink_regen_per_min").notNull().default(0.5),
   inkLastUpdatedAt: integer("ink_last_updated_at", { mode: "timestamp_ms" }),
+  /** Staff account ban; banned accounts cannot generate replies. */
+  banned: integer("banned", { mode: "boolean" }).default(false).notNull(),
 });
 
 export const session = sqliteTable(

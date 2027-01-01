@@ -10,13 +10,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog";
+import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
+import { byokConfigured } from "~/lib/byok";
 import {
   generateSessionSummaryStream,
   updateSession,
   type SessionDetail,
   type SessionMemory,
 } from "~/lib/content";
+import { getInkTierConfig } from "~/lib/ink";
+import { inkState } from "~/lib/ink-state";
 
 export interface SessionMemoryDialogProps {
   open: boolean;
@@ -25,24 +29,40 @@ export interface SessionMemoryDialogProps {
   memory: SessionMemory | null;
   /** Messages on the active branch right now. */
   messageCount: number;
+  /** Whether this session summarizes pruned turns automatically. */
+  autoSummary: boolean;
   onUpdated: (session: SessionDetail) => void;
 }
 
 /** Long-term chat summary included in the prompt for this session. */
 export function SessionMemoryDialog(props: SessionMemoryDialogProps) {
   const [summary, setSummary] = createSignal("");
+  const [autoSummary, setAutoSummary] = createSignal(true);
   const [busy, setBusy] = createSignal<"save" | "generate" | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   let controller: AbortController | null = null;
 
   createEffect(
-    () => props.open,
-    (open) => {
+    () => ({
+      open: props.open,
+      summary: props.memory?.summary ?? "",
+      autoSummary: props.autoSummary,
+    }),
+    ({ open, summary: saved, autoSummary: auto }) => {
       if (!open) return;
-      setSummary(props.memory?.summary ?? "");
+      setSummary(saved);
+      setAutoSummary(auto);
       setError(null);
     },
   );
+
+  const tierConfig = () => getInkTierConfig(inkState()?.tier);
+
+  const summariesIncluded = () => {
+    const state = inkState();
+    if (!state) return true;
+    return !getInkTierConfig(state.tier).skipSummary || byokConfigured();
+  };
 
   const hasSavedSummary = () =>
     Boolean(props.memory?.summary.trim()) && props.memory !== null;
@@ -98,6 +118,7 @@ export function SessionMemoryDialog(props: SessionMemoryDialogProps) {
         memory: text
           ? { summary: text, messageCount: props.messageCount }
           : null,
+        settings: { autoSummary: autoSummary() },
       });
       props.onUpdated(updated);
       props.onOpenChange(false);
@@ -126,6 +147,38 @@ export function SessionMemoryDialog(props: SessionMemoryDialogProps) {
               long-term memory.
             </DialogDescription>
           </DialogHeader>
+
+          <div class="bg-muted/40 grid grid-cols-2 gap-2 rounded-lg border p-3 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-muted-foreground">Story memory</span>
+              <span class="font-medium tabular-nums">
+                {tierConfig().maxContext.toLocaleString()} tokens
+              </span>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-muted-foreground">Reply length</span>
+              <span class="font-medium tabular-nums">
+                {tierConfig().maxTokens.toLocaleString()} tokens
+              </span>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-4 rounded-lg border p-3">
+            <div class="space-y-0.5">
+              <p class="text-sm font-medium">Automatic AI summary</p>
+              <p class="text-muted-foreground text-xs">
+                {summariesIncluded()
+                  ? "When the context fills, older turns are trimmed from the prompt and summarized automatically (uses Ink unless you bring your own key). Turning this off still trims older turns, but without summarizing them — story details may be lost."
+                  : "Automatic AI summaries are included on Starter and above, or with your own key. Older turns are still trimmed when the context fills, but without a summary."}
+              </p>
+            </div>
+            <Switch
+              aria-label="Automatic AI summary"
+              checked={autoSummary()}
+              disabled={!summariesIncluded()}
+              onCheckedChange={(checked) => setAutoSummary(checked)}
+            />
+          </div>
 
           <div class="border-border bg-muted/40 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs">
             <Show
@@ -197,8 +250,8 @@ export function SessionMemoryDialog(props: SessionMemoryDialogProps) {
               onInput={(event) => setSummary(event.currentTarget.value)}
             />
             <p class="text-muted-foreground text-xs">
-              Edit the summary if you like, then save it. Generating uses the
-              provider keys saved in Secrets.
+              Edit the summary if you like, then save it. Generating uses
+              Charia's AI provider access or your device-local BYOK key.
             </p>
           </div>
 

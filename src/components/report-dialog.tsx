@@ -1,6 +1,6 @@
-import { For, Show, createEffect, createSignal } from "solid-js";
+import { For, Show, createEffect, createSignal, onSettled } from "solid-js";
 
-import { CheckIcon, FlagIcon } from "~/components/icons";
+import { CheckIcon, FlagIcon, PlusIcon, XIcon } from "~/components/icons";
 import { LabeledField } from "~/components/form-field";
 import { Button, buttonVariants } from "~/components/ui/button";
 import {
@@ -14,12 +14,16 @@ import {
 import { RadioGroup, RadioGroupItem } from "~/components/ui/radio-group";
 import { Textarea } from "~/components/ui/textarea";
 import { useAuth } from "~/lib/auth";
+import { deleteUpload } from "~/lib/content";
+import { isUploadableImage, toWebpFile } from "~/lib/image";
 import {
   REPORT_REASONS,
   submitReport,
+  type ReportImage,
   type ReportReason,
   type ReportTargetType,
 } from "~/lib/reports";
+import { uploadFiles } from "~/lib/uploadthing";
 
 export interface ReportDialogProps {
   open: boolean;
@@ -42,6 +46,57 @@ export function ReportDialog(props: ReportDialogProps) {
   const [submitted, setSubmitted] = createSignal(false);
   const [duplicate, setDuplicate] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  const [images, setImages] = createSignal<
+    { file: File; preview: string }[]
+  >([]);
+  const [imageError, setImageError] = createSignal<string | null>(null);
+  const [imageInput, setImageInput] = createSignal<HTMLInputElement>();
+  let previewUrls: string[] = [];
+
+  const clearImages = () => {
+    for (const url of previewUrls) URL.revokeObjectURL(url);
+    previewUrls = [];
+    setImages([]);
+    setImageError(null);
+  };
+
+  onSettled(() => () => {
+    for (const url of previewUrls) URL.revokeObjectURL(url);
+    previewUrls = [];
+  });
+
+  const addImages = (list: FileList | null) => {
+    if (!list) return;
+    setImageError(null);
+    const room = 4 - images().length;
+    const incoming = Array.from(list);
+    const accepted: { file: File; preview: string }[] = [];
+    let rejected = 0;
+    for (const file of incoming) {
+      if (accepted.length >= room) break;
+      if (!isUploadableImage(file)) {
+        rejected += 1;
+        continue;
+      }
+      const preview = URL.createObjectURL(file);
+      previewUrls.push(preview);
+      accepted.push({ file, preview });
+    }
+    if (rejected > 0) {
+      setImageError("Only images up to 10 MB can be attached.");
+    } else if (incoming.length > room) {
+      setImageError("You can attach up to 4 images.");
+    }
+    if (accepted.length > 0) {
+      setImages((current) => [...current, ...accepted]);
+    }
+  };
+
+  const removeImage = (preview: string) => {
+    URL.revokeObjectURL(preview);
+    previewUrls = previewUrls.filter((url) => url !== preview);
+    setImages((current) => current.filter((image) => image.preview !== preview));
+  };
 
   createEffect(
     () => props.open,
@@ -53,6 +108,7 @@ export function ReportDialog(props: ReportDialogProps) {
         setSubmitted(false);
         setDuplicate(false);
         setError(null);
+        clearImages();
       }
     },
   );
@@ -62,16 +118,38 @@ export function ReportDialog(props: ReportDialogProps) {
     if (!chosen || submitting()) return;
     setSubmitting(true);
     setError(null);
+    let uploadedKeys: string[] = [];
     try {
+      let uploadedImages: ReportImage[] = [];
+      if (images().length > 0) {
+        const files = await Promise.all(
+          images().map(async ({ file }) => {
+            try {
+              return await toWebpFile(file, 1600, 0.85);
+            } catch {
+              return file;
+            }
+          }),
+        );
+        const uploaded = await uploadFiles("reportImage", { files });
+        uploadedKeys = uploaded.map((file) => file.key);
+        uploadedImages = uploaded.map((file) => ({
+          url: file.ufsUrl,
+          key: file.key,
+        }));
+      }
       const result = await submitReport({
         targetType: props.targetType,
         targetId: props.targetId,
         reason: chosen,
         details: details().trim(),
+        images: uploadedImages,
       });
       setDuplicate(result.duplicate);
       setSubmitted(true);
+      clearImages();
     } catch (cause) {
+      for (const key of uploadedKeys) void deleteUpload(key);
       setError(
         cause instanceof Error ? cause.message : "Could not send the report.",
       );
@@ -203,6 +281,68 @@ export function ReportDialog(props: ReportDialogProps) {
                   placeholder="Add context…"
                 />
               </LabeledField>
+
+              <div class="space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <p class="text-sm font-medium">Screenshots (optional)</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={images().length >= 4 || submitting()}
+                    onClick={() => imageInput()?.click()}
+                  >
+                    <PlusIcon class="size-4" />
+                    Add images
+                  </Button>
+                </div>
+                <input
+                  ref={setImageInput}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  class="sr-only"
+                  onChange={(event) => {
+                    addImages(event.currentTarget.files);
+                    event.currentTarget.value = "";
+                  }}
+                />
+                <Show when={images().length > 0}>
+                  <div class="grid grid-cols-3 gap-2">
+                    <For each={images()}>
+                      {(image) => (
+                        <div class="relative aspect-square overflow-hidden rounded-lg border">
+                          <img
+                            src={image.preview}
+                            alt="Report attachment preview"
+                            class="size-full object-cover"
+                          />
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            aria-label="Remove image"
+                            class="absolute top-1 right-1 size-6 p-0"
+                            onClick={() => removeImage(image.preview)}
+                          >
+                            <XIcon class="size-3.5" />
+                          </Button>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+                <Show when={imageError()}>
+                  {(message) => (
+                    <p class="text-destructive text-xs" role="alert">
+                      {message()}
+                    </p>
+                  )}
+                </Show>
+                <p class="text-muted-foreground text-xs">
+                  Up to 4 images. Metadata is stripped before upload.
+                </p>
+              </div>
 
               <Show when={error()}>
                 {(message) => (

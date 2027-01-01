@@ -1,7 +1,8 @@
-import { useNavigate } from "@solidjs/router";
-import { For, Show, createEffect, createMemo, createSignal, onSettled } from "solid-js";
+import { useNavigate, useParams } from "@solidjs/router";
+import { For, Loading, Show, createEffect, createMemo, createSignal, onSettled } from "solid-js";
 
 import { AvatarField } from "~/components/avatar-field";
+import { AdminGate } from "~/components/admin-gate";
 import { BehaviorSettingsFields } from "~/components/behavior-settings";
 import { ConfirmDialog } from "~/components/confirm-dialog";
 import { EntryList, createEntryDraft, type LorebookEntryDraft } from "~/components/entry-list";
@@ -21,6 +22,7 @@ import {
   PlusIcon,
   SettingsIcon,
   SlidersIcon,
+  TrashIcon,
 } from "~/components/icons";
 import { ImageCropDialog } from "~/components/image-crop-dialog";
 import {
@@ -68,7 +70,20 @@ import {
 import { createFormErrors } from "~/lib/forms";
 import { importBotFromFile } from "~/lib/bot-file";
 import { parseLorebookFile } from "~/lib/lorebook-file";
-import { createBot, createLorebook, deleteUpload, ApiError } from "~/lib/content";
+import { deleteAdminBot, deleteAdminLorebook } from "~/lib/admin-api";
+import {
+  ApiError,
+  createBot,
+  createLorebook,
+  deleteUpload,
+  fetchBot,
+  fetchLorebook,
+  updateBot,
+  updateLorebook,
+  type BotRecord,
+  type LorebookRecord,
+} from "~/lib/content";
+import { NotFoundPanel } from "~/pages/not-found";
 import { isUploadableImage } from "~/lib/image";
 
 import { buildPromptSections } from "~/lib/prompt-sections";
@@ -181,12 +196,47 @@ function draftIsMeaningful(
   );
 }
 
-/** Full bot creation form: Info (card-facing) + Definition (behaviour). */
-export function CreateBotPage() {
+function initialGreetingsFromBot(bot: BotRecord): {
+  languages: string[];
+  greetings: Record<string, GreetingDraft[]>;
+  defaults: Record<string, string>;
+} {
+  const recordGreetings = bot.greetings ?? {};
+  const withGreetings = Object.keys(recordGreetings).filter(
+    (language) => (recordGreetings[language]?.greetings?.length ?? 0) > 0,
+  );
+  const languages =
+    withGreetings.length > 0
+      ? withGreetings
+      : bot.languages?.length
+        ? bot.languages
+        : [DEFAULT_LANGUAGE];
+  const greetings: Record<string, GreetingDraft[]> = {};
+  const defaults: Record<string, string> = {};
+  for (const language of languages) {
+    const entry = recordGreetings[language];
+    const list = (entry?.greetings ?? []).map((greeting) => ({
+      ...createGreetingDraft(),
+      text: greeting.text ?? "",
+      label: greeting.label ?? "",
+    }));
+    if (list.length === 0) list.push(createGreetingDraft());
+    greetings[language] = list;
+    defaults[language] = list[entry?.default ?? 0]?.id ?? list[0]?.id ?? "";
+  }
+  return { languages, greetings, defaults };
+}
+
+/** Full bot creation/edit form: Info (card-facing) + Definition (behaviour). */
+function BotForm(props: { editing?: BotRecord; admin?: boolean }) {
+  const editingBot = props.editing ?? null;
   const navigate = useNavigate();
   const { errors, setErrors, clear } = createFormErrors();
 
-  const [avatarPreview, setAvatarPreview] = createSignal<string | null>(null);
+  const [avatarPreview, setAvatarPreview] = createSignal<string | null>(
+    editingBot?.avatarUrl ?? null,
+  );
+  const [avatarCleared, setAvatarCleared] = createSignal(false);
   const [avatarViewerOpen, setAvatarViewerOpen] = createSignal(false);
   const [avatarStatus, setAvatarStatus] = createSignal<
     "idle" | "uploading"
@@ -201,6 +251,7 @@ export function CreateBotPage() {
   const [submitting, setSubmitting] = createSignal(false);
   const [submitError, setSubmitError] = createSignal<string | null>(null);
   const [published, setPublished] = createSignal(false);
+  const [adminDeleteOpen, setAdminDeleteOpen] = createSignal(false);
 
   // The resized WebP is held locally until the form is submitted, so
   // abandoning the form never uploads (or orphans) a file.
@@ -224,18 +275,31 @@ export function CreateBotPage() {
     setAvatarPreview(avatarObjectUrl);
   };
 
-  const [name, setName] = createSignal("");
-  const [tagline, setTagline] = createSignal("");
-  const [creatorNote, setCreatorNote] = createSignal("");
-  const [inChatName, setInChatName] = createSignal("");
-  const [tags, setTags] = createSignal<string[]>([]);
-  const [visibility, setVisibility] = createSignal<Visibility>("public");
-  const [anonymous, setAnonymous] = createSignal(false);
-  const [nsfw, setNsfw] = createSignal(false);
+  const initialBotGreetings = editingBot
+    ? initialGreetingsFromBot(editingBot)
+    : null;
+  const [name, setName] = createSignal(editingBot?.name ?? "");
+  const [tagline, setTagline] = createSignal(editingBot?.tagline ?? "");
+  const [creatorNote, setCreatorNote] = createSignal(
+    editingBot?.creatorNote ?? "",
+  );
+  const [inChatName, setInChatName] = createSignal(
+    editingBot?.inChatName ?? "",
+  );
+  const [tags, setTags] = createSignal<string[]>(editingBot?.tags ?? []);
+  const [visibility, setVisibility] = createSignal<Visibility>(
+    (editingBot?.visibility as Visibility | undefined) ?? "public",
+  );
+  const [anonymous, setAnonymous] = createSignal(
+    Boolean(editingBot?.anonymous),
+  );
+  const [nsfw, setNsfw] = createSignal(Boolean(editingBot?.nsfw));
 
-  const [description, setDescription] = createSignal(SIMPLE_TEMPLATE);
+  const [description, setDescription] = createSignal(
+    editingBot?.description ?? SIMPLE_TEMPLATE,
+  );
   const [templateId, setTemplateId] = createSignal(DEFAULT_TEMPLATE_ID);
-  const [scenario, setScenario] = createSignal("");
+  const [scenario, setScenario] = createSignal(editingBot?.scenario ?? "");
 
   const appendDescriptionSuggestion = (suggestion: string) => {
     const current = description();
@@ -254,16 +318,32 @@ export function CreateBotPage() {
     );
   });
   const initialGreeting = createGreetingDraft();
-  const [languages, setLanguages] = createSignal<string[]>([DEFAULT_LANGUAGE]);
-  const [activeLanguage, setActiveLanguage] = createSignal(DEFAULT_LANGUAGE);
+  const [languages, setLanguages] = createSignal<string[]>(
+    initialBotGreetings?.languages ?? [DEFAULT_LANGUAGE],
+  );
+  const [activeLanguage, setActiveLanguage] = createSignal(
+    initialBotGreetings?.languages[0] ?? DEFAULT_LANGUAGE,
+  );
   const [greetingsByLang, setGreetingsByLang] = createSignal<
     Record<string, GreetingDraft[]>
-  >({ [DEFAULT_LANGUAGE]: [initialGreeting] });
+  >(
+    initialBotGreetings?.greetings ?? { [DEFAULT_LANGUAGE]: [initialGreeting] },
+  );
   const [defaultsByLang, setDefaultsByLang] = createSignal<
     Record<string, string>
-  >({ [DEFAULT_LANGUAGE]: initialGreeting.id });
+  >(
+    initialBotGreetings?.defaults ??
+      { [DEFAULT_LANGUAGE]: initialGreeting.id },
+  );
   const [linkedLorebooks, setLinkedLorebooks] = createSignal<LinkedLorebook[]>(
-    [],
+    (editingBot?.linkedLorebooks ?? []).map((book) => ({
+      id: book.id,
+      slug: book.slug,
+      name: book.name,
+      avatarUrl: book.avatarUrl ?? null,
+      entryCount: book.entryCount,
+      nsfw: book.nsfw,
+    })),
   );
 
   const activeGreetings = () => greetingsByLang()[activeLanguage()] ?? [];
@@ -319,9 +399,14 @@ export function CreateBotPage() {
   };
   const [behavior, setBehavior] = createSignal<BehaviorSettings>({
     ...DEFAULT_BEHAVIOR,
+    ...((editingBot?.behavior ?? {}) as Partial<BehaviorSettings>),
   });
-  const [customInstruction, setCustomInstruction] = createSignal("");
-  const [postHistoryInstruction, setPostHistoryInstruction] = createSignal("");
+  const [customInstruction, setCustomInstruction] = createSignal(
+    editingBot?.customInstruction ?? "",
+  );
+  const [postHistoryInstruction, setPostHistoryInstruction] = createSignal(
+    editingBot?.postHistoryInstruction ?? "",
+  );
   const [showPrompt, setShowPrompt] = createSignal(false);
 
   const promptPreviewSections = createMemo(() =>
@@ -371,6 +456,7 @@ export function CreateBotPage() {
     // The cropped square is held locally; the upload happens on submit.
     const file = new File([blob], "avatar.webp", { type: "image/webp" });
     closeCrop();
+    setAvatarCleared(false);
     setAvatarFile(file);
     setAvatarLocalPreview(file);
   };
@@ -379,6 +465,7 @@ export function CreateBotPage() {
     setAvatarFile(null);
     setAvatarLocalPreview(null);
     setAvatarError(null);
+    if (editingBot?.avatarUrl) setAvatarCleared(true);
     const input = fileInput();
     if (input) input.value = "";
   };
@@ -421,6 +508,7 @@ export function CreateBotPage() {
   const unsavedGuard = useUnsavedChangesGuard(
     () =>
       !published() &&
+      !editingBot &&
       draftIsMeaningful(draftSnapshot().fields, draftSnapshot().avatar),
   );
 
@@ -452,6 +540,10 @@ export function CreateBotPage() {
   };
 
   onSettled(() => {
+    if (editingBot) {
+      hydrated = true;
+      return;
+    }
     void (async () => {
       try {
         const draft = await loadBotDraft();
@@ -498,7 +590,7 @@ export function CreateBotPage() {
   createEffect(
     () => draftSnapshot(),
     (snapshot) => {
-      if (!hydrated) return;
+      if (!hydrated || editingBot) return;
       if (saveTimer) clearTimeout(saveTimer);
       saveTimer = setTimeout(() => {
         if (draftIsMeaningful(snapshot.fields, snapshot.avatar)) {
@@ -650,12 +742,21 @@ export function CreateBotPage() {
         uploadedKey = uploaded.key;
       }
 
-      const bot = await createBot({
-        ...parsed.data,
-        avatarUrl,
-        avatarKey: uploadedKey,
-      });
-      void clearBotDraft().catch(() => undefined);
+      const bot = editingBot
+        ? await updateBot(editingBot.slug, {
+            ...parsed.data,
+            ...(uploadedKey
+              ? { avatarUrl, avatarKey: uploadedKey }
+              : avatarCleared()
+                ? { avatarUrl: null, avatarKey: null }
+                : {}),
+          })
+        : await createBot({
+            ...parsed.data,
+            avatarUrl,
+            avatarKey: uploadedKey,
+          });
+      if (!editingBot) void clearBotDraft().catch(() => undefined);
       void loadTags(true);
       setPublished(true);
       navigate(`/bots/${bot.slug}`, { replace: true });
@@ -666,7 +767,11 @@ export function CreateBotPage() {
         void deleteUpload(uploadedKey);
       }
       setSubmitError(
-        error instanceof Error ? error.message : "Could not publish.",
+        error instanceof Error
+          ? error.message
+          : editingBot
+            ? "Could not save."
+            : "Could not publish.",
       );
     } finally {
       setAvatarStatus("idle");
@@ -677,7 +782,13 @@ export function CreateBotPage() {
   return (
     <div class="mx-auto max-w-3xl">
       <PageHeader
-        title="Create a bot"
+        title={
+          editingBot
+            ? props.admin
+              ? "Manage bot"
+              : "Edit bot"
+            : "Create a bot"
+        }
         class="flex-row items-center justify-between sm:items-center"
       >
         <input
@@ -1154,13 +1265,17 @@ export function CreateBotPage() {
             type="button"
             variant="ghost"
             class="w-full sm:w-auto"
-            onClick={() => navigate("/bots")}
+            onClick={() =>
+              navigate(editingBot ? `/bots/${editingBot.slug}` : "/bots")
+            }
           >
             Cancel
           </Button>
-          <Button type="button" variant="outline" class="w-full sm:w-auto">
-            Save draft
-          </Button>
+          <Show when={!editingBot}>
+            <Button type="button" variant="outline" class="w-full sm:w-auto">
+              Save draft
+            </Button>
+          </Show>
           <Button
             type="submit"
             class="w-full sm:w-auto"
@@ -1170,8 +1285,12 @@ export function CreateBotPage() {
             {submitting()
               ? avatarStatus() === "uploading"
                 ? "Uploading…"
-                : "Publishing…"
-              : "Publish"}
+                : editingBot
+                  ? "Saving…"
+                  : "Publishing…"
+              : editingBot
+                ? "Save changes"
+                : "Publish"}
           </Button>
         </div>
         <Show when={submitError()}>
@@ -1180,6 +1299,28 @@ export function CreateBotPage() {
           </p>
         </Show>
       </form>
+
+      <Show when={props.admin && editingBot}>
+        <Card class="border-destructive/40 mt-6">
+          <CardHeader>
+            <CardTitle>Danger zone</CardTitle>
+            <CardDescription>
+              Permanently delete this bot and its avatar upload. This cannot be
+              undone.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => setAdminDeleteOpen(true)}
+            >
+              <TrashIcon class="size-4" />
+              Delete bot
+            </Button>
+          </CardContent>
+        </Card>
+      </Show>
 
       <ImageCropDialog
         open={cropSource() !== null}
@@ -1218,15 +1359,84 @@ export function CreateBotPage() {
         cancelLabel="Keep editing"
         onConfirm={() => unsavedGuard.leave()}
       />
+
+      <ConfirmDialog
+        open={adminDeleteOpen()}
+        onOpenChange={setAdminDeleteOpen}
+        title="Delete bot"
+        description="This permanently deletes the bot and its avatar. Existing chats keep their snapshot. This cannot be undone."
+        confirmLabel="Delete bot"
+        busyLabel="Deleting…"
+        onConfirm={async () => {
+          if (!editingBot) return;
+          await deleteAdminBot(editingBot.slug);
+          navigate("/bots", { replace: true });
+        }}
+      />
     </div>
   );
 }
 
-export function CreateLorebookPage() {
+export function CreateBotPage() {
+  return <BotForm />;
+}
+
+export function EditBotPage() {
+  const params = useParams();
+  const data = createMemo(async () => {
+    try {
+      return await fetchBot(params.bot_id ?? "");
+    } catch {
+      return null;
+    }
+  });
+  return (
+    <Loading
+      fallback={
+        <p class="text-muted-foreground py-12 text-center text-sm">
+          Loading…
+        </p>
+      }
+    >
+      <Show
+        when={data()}
+        fallback={
+          <NotFoundPanel
+            title="Bot not found"
+            description="We couldn't find that bot. It may have been renamed or removed."
+            backHref="/my_bots"
+            backLabel="Back to My Bots"
+          />
+        }
+      >
+        {(bot) => <BotForm editing={bot()} />}
+      </Show>
+    </Loading>
+  );
+}
+
+function initialEntriesFromLorebook(book: LorebookRecord): LorebookEntryDraft[] {
+  return book.entries?.length
+    ? book.entries.map((entry) => {
+        const { keywords, secondaryKeywords, ...rest } = entry;
+        return {
+          ...createEntryDraft(),
+          ...rest,
+          keywords: (keywords ?? []).join(", "),
+          secondaryKeywords: (secondaryKeywords ?? []).join(", "),
+        };
+      })
+    : [createEntryDraft()];
+}
+
+/** Full lorebook creation/edit form. */
+function LorebookForm(props: { editing?: LorebookRecord; admin?: boolean }) {
+  const editingBook = props.editing ?? null;
   const navigate = useNavigate();
   const { errors, setErrors, clear } = createFormErrors();
 
   const [avatarFile, setAvatarFile] = createSignal<File | null>(null);
+  const [avatarCleared, setAvatarCleared] = createSignal(false);
   const [avatarStatus, setAvatarStatus] = createSignal<
     "idle" | "uploading"
   >("idle");
@@ -1236,21 +1446,34 @@ export function CreateLorebookPage() {
   const [submitting, setSubmitting] = createSignal(false);
   const [submitError, setSubmitError] = createSignal<string | null>(null);
   const [published, setPublished] = createSignal(false);
+  const [adminDeleteOpen, setAdminDeleteOpen] = createSignal(false);
 
-  const [name, setName] = createSignal("");
-  const [summary, setSummary] = createSignal("");
-  const [creatorNote, setCreatorNote] = createSignal("");
-  const [tags, setTags] = createSignal<string[]>([]);
-  const [languages, setLanguages] = createSignal<string[]>([DEFAULT_LANGUAGE]);
-  const [visibility, setVisibility] = createSignal<Visibility>("public");
-  const [anonymous, setAnonymous] = createSignal(false);
-  const [nsfw, setNsfw] = createSignal(false);
-  const [entries, setEntries] = createSignal<LorebookEntryDraft[]>([
-    createEntryDraft(),
-  ]);
-  const [settings, setSettings] = createSignal<LorebookSettings>({
-    ...DEFAULT_LOREBOOK_SETTINGS,
-  });
+  const [name, setName] = createSignal(editingBook?.name ?? "");
+  const [summary, setSummary] = createSignal(editingBook?.summary ?? "");
+  const [creatorNote, setCreatorNote] = createSignal(
+    editingBook?.creatorNote ?? "",
+  );
+  const [tags, setTags] = createSignal<string[]>(editingBook?.tags ?? []);
+  const [languages, setLanguages] = createSignal<string[]>(
+    editingBook?.languages?.length
+      ? [editingBook.languages[0] ?? DEFAULT_LANGUAGE]
+      : [DEFAULT_LANGUAGE],
+  );
+  const [visibility, setVisibility] = createSignal<Visibility>(
+    (editingBook?.visibility as Visibility | undefined) ?? "public",
+  );
+  const [anonymous, setAnonymous] = createSignal(
+    Boolean(editingBook?.anonymous),
+  );
+  const [nsfw, setNsfw] = createSignal(Boolean(editingBook?.nsfw));
+  const [entries, setEntries] = createSignal<LorebookEntryDraft[]>(
+    editingBook ? initialEntriesFromLorebook(editingBook) : [createEntryDraft()],
+  );
+  const [settings, setSettings] = createSignal<LorebookSettings>(
+    editingBook?.settings
+      ? { ...DEFAULT_LOREBOOK_SETTINGS, ...editingBook.settings }
+      : { ...DEFAULT_LOREBOOK_SETTINGS },
+  );
 
   const splitList = (raw: string) =>
     raw
@@ -1328,10 +1551,15 @@ export function CreateLorebookPage() {
   const unsavedGuard = useUnsavedChangesGuard(
     () =>
       !published() &&
+      !editingBook &&
       draftIsMeaningful(draftSnapshot().fields, draftSnapshot().avatar),
   );
 
   onSettled(() => {
+    if (editingBook) {
+      hydrated = true;
+      return;
+    }
     void (async () => {
       try {
         const draft = await loadLorebookDraft();
@@ -1365,7 +1593,7 @@ export function CreateLorebookPage() {
   createEffect(
     () => draftSnapshot(),
     (snapshot) => {
-      if (!hydrated) return;
+      if (!hydrated || editingBook) return;
       if (saveTimer) clearTimeout(saveTimer);
       saveTimer = setTimeout(() => {
         if (draftIsMeaningful(snapshot.fields, snapshot.avatar)) {
@@ -1425,6 +1653,7 @@ export function CreateLorebookPage() {
         : [createEntryDraft()],
     );
     setAvatarFile(null);
+    setAvatarCleared(false);
     setAvatarError(null);
     setErrors({});
     setImportError(null);
@@ -1471,12 +1700,21 @@ export function CreateLorebookPage() {
         uploadedKey = uploaded.key;
       }
 
-      const lorebook = await createLorebook({
-        ...parsed.data,
-        avatarUrl,
-        avatarKey: uploadedKey,
-      });
-      void clearLorebookDraft().catch(() => undefined);
+      const lorebook = editingBook
+        ? await updateLorebook(editingBook.slug, {
+            ...parsed.data,
+            ...(uploadedKey
+              ? { avatarUrl, avatarKey: uploadedKey }
+              : avatarCleared()
+                ? { avatarUrl: null, avatarKey: null }
+                : {}),
+          })
+        : await createLorebook({
+            ...parsed.data,
+            avatarUrl,
+            avatarKey: uploadedKey,
+          });
+      if (!editingBook) void clearLorebookDraft().catch(() => undefined);
       void loadTags(true);
       setPublished(true);
       navigate(`/lorebooks/${lorebook.slug}`, { replace: true });
@@ -1485,7 +1723,11 @@ export function CreateLorebookPage() {
         void deleteUpload(uploadedKey);
       }
       setSubmitError(
-        error instanceof Error ? error.message : "Could not publish.",
+        error instanceof Error
+          ? error.message
+          : editingBook
+            ? "Could not save."
+            : "Could not publish.",
       );
     } finally {
       setAvatarStatus("idle");
@@ -1496,7 +1738,13 @@ export function CreateLorebookPage() {
   return (
     <div class="mx-auto max-w-3xl">
       <PageHeader
-        title="Create a lorebook"
+        title={
+          editingBook
+            ? props.admin
+              ? "Manage lorebook"
+              : "Edit lorebook"
+            : "Create a lorebook"
+        }
         class="flex-row items-center justify-between sm:items-center"
       >
         <input
@@ -1557,7 +1805,18 @@ export function CreateLorebookPage() {
           <CardContent class="space-y-5">
             <AvatarField
               file={avatarFile()}
-              onFileChange={setAvatarFile}
+              onFileChange={(file) => {
+                setAvatarError(null);
+                setAvatarFile(file);
+                if (file) setAvatarCleared(false);
+              }}
+              currentUrl={
+                avatarCleared() ? null : (editingBook?.avatarUrl ?? null)
+              }
+              onRemove={() => setAvatarCleared(true)}
+              removable={
+                avatarFile() !== null || Boolean(editingBook?.avatarUrl)
+              }
               disabled={avatarStatus() !== "idle"}
               error={avatarError()}
               onError={setAvatarError}
@@ -1798,13 +2057,21 @@ export function CreateLorebookPage() {
             type="button"
             variant="ghost"
             class="w-full sm:w-auto"
-            onClick={() => navigate("/lorebooks")}
+            onClick={() =>
+              navigate(
+                editingBook
+                  ? `/lorebooks/${editingBook.slug}`
+                  : "/lorebooks",
+              )
+            }
           >
             Cancel
           </Button>
-          <Button type="button" variant="outline" class="w-full sm:w-auto">
-            Save draft
-          </Button>
+          <Show when={!editingBook}>
+            <Button type="button" variant="outline" class="w-full sm:w-auto">
+              Save draft
+            </Button>
+          </Show>
           <Button
             type="submit"
             class="w-full sm:w-auto"
@@ -1814,8 +2081,12 @@ export function CreateLorebookPage() {
             {submitting()
               ? avatarStatus() === "uploading"
                 ? "Uploading…"
-                : "Publishing…"
-              : "Publish"}
+                : editingBook
+                  ? "Saving…"
+                  : "Publishing…"
+              : editingBook
+                ? "Save changes"
+                : "Publish"}
           </Button>
         </div>
         <Show when={submitError()}>
@@ -1824,6 +2095,28 @@ export function CreateLorebookPage() {
           </p>
         </Show>
       </form>
+
+      <Show when={props.admin && editingBook}>
+        <Card class="border-destructive/40 mt-6">
+          <CardHeader>
+            <CardTitle>Danger zone</CardTitle>
+            <CardDescription>
+              Permanently delete this lorebook and its avatar upload. This
+              cannot be undone.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => setAdminDeleteOpen(true)}
+            >
+              <TrashIcon class="size-4" />
+              Delete lorebook
+            </Button>
+          </CardContent>
+        </Card>
+      </Show>
 
       <ConfirmDialog
         open={unsavedGuard.open()}
@@ -1836,6 +2129,150 @@ export function CreateLorebookPage() {
         cancelLabel="Keep editing"
         onConfirm={() => unsavedGuard.leave()}
       />
+
+      <ConfirmDialog
+        open={adminDeleteOpen()}
+        onOpenChange={setAdminDeleteOpen}
+        title="Delete lorebook"
+        description="This permanently deletes the lorebook and its avatar. This cannot be undone."
+        confirmLabel="Delete lorebook"
+        busyLabel="Deleting…"
+        onConfirm={async () => {
+          if (!editingBook) return;
+          await deleteAdminLorebook(editingBook.slug);
+          navigate("/lorebooks", { replace: true });
+        }}
+      />
     </div>
+  );
+}
+
+export function CreateLorebookPage() {
+  return <LorebookForm />;
+}
+
+export function EditLorebookPage() {
+  const params = useParams();
+  const data = createMemo(async () => {
+    try {
+      return await fetchLorebook(params.lorebook_id ?? "");
+    } catch {
+      return null;
+    }
+  });
+  return (
+    <Loading
+      fallback={
+        <p class="text-muted-foreground py-12 text-center text-sm">
+          Loading…
+        </p>
+      }
+    >
+      <Show
+        when={data()}
+        fallback={
+          <NotFoundPanel
+            title="Lorebook not found"
+            description="We couldn't find that lorebook. It may have been renamed or removed."
+            backHref="/my_lorebooks"
+            backLabel="Back to My Lorebooks"
+          />
+        }
+      >
+        {(book) => <LorebookForm editing={book()} />}
+      </Show>
+    </Loading>
+  );
+}
+
+function AdminBotPanel() {
+  const params = useParams();
+  const data = createMemo(async () => {
+    try {
+      return await fetchBot(params.bot_id ?? "");
+    } catch {
+      return null;
+    }
+  });
+  return (
+    <Loading
+      fallback={
+        <p class="text-muted-foreground py-12 text-center text-sm">
+          Loading…
+        </p>
+      }
+    >
+      <Show
+        when={data()}
+        fallback={
+          <NotFoundPanel
+            title="Bot not found"
+            description="We couldn't find that bot. It may have been renamed or removed."
+            backHref="/bots"
+            backLabel="Back to Bots"
+          />
+        }
+      >
+        {(bot) => <BotForm editing={bot()} admin />}
+      </Show>
+    </Loading>
+  );
+}
+
+/** Staff-only full editor for any bot, regardless of owner or visibility. */
+export function AdminBotPage() {
+  return (
+    <AdminGate
+      title="Manage bot"
+      description="Edit any bot as staff, regardless of owner or visibility."
+    >
+      <AdminBotPanel />
+    </AdminGate>
+  );
+}
+
+function AdminLorebookPanel() {
+  const params = useParams();
+  const data = createMemo(async () => {
+    try {
+      return await fetchLorebook(params.lorebook_id ?? "");
+    } catch {
+      return null;
+    }
+  });
+  return (
+    <Loading
+      fallback={
+        <p class="text-muted-foreground py-12 text-center text-sm">
+          Loading…
+        </p>
+      }
+    >
+      <Show
+        when={data()}
+        fallback={
+          <NotFoundPanel
+            title="Lorebook not found"
+            description="We couldn't find that lorebook. It may have been renamed or removed."
+            backHref="/lorebooks"
+            backLabel="Back to Lorebooks"
+          />
+        }
+      >
+        {(book) => <LorebookForm editing={book()} admin />}
+      </Show>
+    </Loading>
+  );
+}
+
+/** Staff-only full editor for any lorebook, regardless of owner or visibility. */
+export function AdminLorebookPage() {
+  return (
+    <AdminGate
+      title="Manage lorebook"
+      description="Edit any lorebook as staff, regardless of owner or visibility."
+    >
+      <AdminLorebookPanel />
+    </AdminGate>
   );
 }

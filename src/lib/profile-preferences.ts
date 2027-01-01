@@ -18,7 +18,6 @@ export interface ProfilePreferences {
   /** Empty string means any language. */
   preferredLanguage: string;
   showNsfw: boolean;
-  showNsfl: boolean;
   blurNsfw: boolean;
 }
 
@@ -31,7 +30,6 @@ const DEFAULTS: ProfilePreferences = {
   defaultSort: "latest",
   preferredLanguage: "",
   showNsfw: true,
-  showNsfl: true,
   blurNsfw: false,
 };
 
@@ -76,10 +74,6 @@ export function readProfilePreferences(): ProfilePreferences {
         typeof parsed.showNsfw === "boolean"
           ? parsed.showNsfw
           : DEFAULTS.showNsfw,
-      showNsfl:
-        typeof parsed.showNsfl === "boolean"
-          ? parsed.showNsfl
-          : DEFAULTS.showNsfl,
       blurNsfw:
         typeof parsed.blurNsfw === "boolean"
           ? parsed.blurNsfw
@@ -96,6 +90,11 @@ const [preferences, setPreferences] = createSignal<ProfilePreferences>(
 
 /** Reactive viewer preferences shared by the profile form and catalogs. */
 export { preferences as profilePreferences };
+
+/** True when avatars for NSFW content should be blurred for this viewer. */
+export function shouldBlurNsfw(nsfw: boolean | null | undefined): boolean {
+  return Boolean(nsfw) && preferences().blurNsfw;
+}
 
 /** Merge a patch into the stored preferences and persist them. */
 export function setProfilePreferences(

@@ -50,6 +50,8 @@ export const personas = sqliteTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    /** Name bots and the chat call this persona; falls back to `name` when empty. */
+    inChatName: text("in_chat_name").notNull().default(""),
     description: text("description").notNull().default(""),
     avatarUrl: text("avatar_url"),
     /** UploadThing file key, kept so the file can be cleaned up later. */
@@ -61,6 +63,12 @@ export const personas = sqliteTable(
       .$type<string[]>()
       .notNull()
       .default([]),
+    /** Hidden behaviour directives for how the persona is written in the prompt. */
+    behavior: text("behavior", { mode: "json" })
+      .$type<BehaviorRow>()
+      .notNull()
+      .default(sql`'{}'`),
+    customInstruction: text("custom_instruction").notNull().default(""),
     createdAt: timestamp("created_at"),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" })
       .$onUpdate(() => /* @__PURE__ */ new Date())
@@ -70,6 +78,43 @@ export const personas = sqliteTable(
 );
 
 export type PersonaRow = typeof personas.$inferSelect;
+
+/** Behavior settings used when no persona is selected (and copied to new personas). */
+export const personaDefaults = sqliteTable("persona_defaults", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  behavior: text("behavior", { mode: "json" })
+    .$type<BehaviorRow>()
+    .notNull()
+    .default(sql`'{}'`),
+  customInstruction: text("custom_instruction").notNull().default(""),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .$onUpdate(() => /* @__PURE__ */ new Date())
+    .notNull(),
+});
+
+export type PersonaDefaultsRow = typeof personaDefaults.$inferSelect;
+
+/** A named rewrite style the reader can translate their own messages into. */
+export const translators = sqliteTable(
+  "translators",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    instructions: text("instructions").notNull().default(""),
+    createdAt: timestamp("created_at"),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .$onUpdate(() => /* @__PURE__ */ new Date())
+      .notNull(),
+  },
+  (table) => [index("translators_userId_idx").on(table.userId)],
+);
+
+export type TranslatorRow = typeof translators.$inferSelect;
 
 /** API keys the reader supplies for their own AI providers. */
 export const userSecrets = sqliteTable("user_secrets", {
@@ -297,6 +342,12 @@ export type CommentVoteRow = typeof commentVotes.$inferSelect;
 /** What kind of thing a report is about. */
 export type ReportTargetType = "bot" | "lorebook" | "user" | "tag" | "comment";
 
+/** An uploaded image attached to a report for moderators. */
+export interface ReportImage {
+  url: string;
+  key: string;
+}
+
 /** A user-submitted moderation report. Mirrors the existing `reports` table. */
 export const reports = sqliteTable(
   "reports",
@@ -313,6 +364,11 @@ export const reports = sqliteTable(
     targetId: text("target_id"),
     reason: text("reason").notNull(),
     details: text("details").notNull().default(""),
+    /** Screenshots or other evidence attached by the reporter. */
+    images: text("images", { mode: "json" })
+      .$type<ReportImage[]>()
+      .notNull()
+      .default(sql`'[]'`),
     status: text("status").notNull().default("open"),
     createdAt: timestamp("created_at"),
   },
@@ -323,6 +379,7 @@ export const reports = sqliteTable(
 );
 
 export type ReportRow = typeof reports.$inferSelect;
+
 
 /** A user's like (+1) or dislike (-1) on a bot or lorebook. */
 export const reactions = sqliteTable(
@@ -527,6 +584,10 @@ export interface SessionSettings {
   language?: string;
   /** Catppuccin flavor override while this conversation is open. */
   theme?: "latte" | "frappe" | "macchiato" | "mocha";
+  /** False opts out of automatic summaries while pruning (absence = enabled). */
+  autoSummary?: boolean;
+  /** Translator used by the composer's translate button in this session. */
+  translatorId?: string | null;
 }
 
 /** One conversation between a user and a bot. */

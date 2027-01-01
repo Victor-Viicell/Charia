@@ -9,6 +9,7 @@ import {
 import { normalizeInkTier, type InkTierId } from "../src/lib/ink.js";
 import { botFormSchema } from "../src/lib/schemas.js";
 import { formatTag } from "../src/lib/tag-format.js";
+import { isAdminEmail, sessionUser } from "./admin.js";
 import { auth } from "./auth.js";
 import { db } from "./db/drizzle.js";
 import { bots, chatMessages, chatSessions, lorebooks, user, type BotRow } from "./db/schema.js";
@@ -262,18 +263,43 @@ export async function getBot(request: Request, slug: string): Promise<Response> 
 
   if (!row) return json({ error: "Bot not found." }, 404);
 
-  const ownerId = await currentUserId(request);
+  const viewer = await sessionUser(request);
+  const ownerId = viewer?.id ?? null;
+  const admin = Boolean(viewer && isAdminEmail(viewer.email));
   // Only private bots are hidden from other users; unlisted ones stay
   // reachable by direct link.
-  if (row.bot.visibility === "private" && ownerId !== row.bot.ownerId) {
+  if (
+    row.bot.visibility === "private" &&
+    ownerId !== row.bot.ownerId &&
+    !admin
+  ) {
     return json({ error: "Bot not found." }, 404);
   }
 
   const stats = (await sessionStats([row.bot.id])).get(row.bot.id);
+  const linkedIds = row.bot.lorebookIds ?? [];
+  const linkedBooks = linkedIds.length
+    ? await db
+        .select()
+        .from(lorebooks)
+        .where(inArray(lorebooks.id, linkedIds))
+    : [];
+  const booksById = new Map(linkedBooks.map((book) => [book.id, book]));
 
   return json({
     bot: {
       ...row.bot,
+      linkedLorebooks: linkedIds
+        .map((id) => booksById.get(id))
+        .filter((book): book is (typeof linkedBooks)[number] => Boolean(book))
+        .map((book) => ({
+          id: book.id,
+          slug: book.slug,
+          name: book.name,
+          avatarUrl: book.avatarUrl ?? null,
+          entryCount: book.entries?.length ?? 0,
+          nsfw: book.nsfw,
+        })),
       isOwner: ownerId === row.bot.ownerId,
       byline: row.bot.anonymous
         ? "Anonymous"
@@ -417,4 +443,157 @@ export async function createBot(request: Request): Promise<Response> {
     },
     201,
   );
+}
+
+/** `PATCH /api/bots/:slug` — update a bot the signed-in user owns. */
+export async function updateBot(
+  request: Request,
+  slug: string,
+): Promise<Response> {
+  const viewer = await sessionUser(request);
+  if (!viewer) {
+    return json({ error: "Sign in to edit a bot." }, 401);
+  }
+  const ownerId = viewer.id;
+  const admin = isAdminEmail(viewer.email);
+
+  const [existing] = await db
+    .select()
+    .from(bots)
+    .where(
+      admin
+        ? eq(bots.slug, slug)
+        : and(eq(bots.slug, slug), eq(bots.ownerId, ownerId)),
+    )
+    .limit(1);
+  if (!existing) return json({ error: "Bot not found." }, 404);
+
+  const raw = await readJson(request);
+  const parsed = botFormSchema.safeParse(raw);
+  if (!parsed.success) {
+    return json({ error: "Invalid bot.", issues: parsed.error.issues }, 400);
+  }
+  const data = parsed.data;
+
+  const hasAvatarUrl =
+    Boolean(raw) &&
+    typeof raw === "object" &&
+    "avatarUrl" in (raw as Record<string, unknown>);
+  const hasAvatarKey =
+    Boolean(raw) &&
+    typeof raw === "object" &&
+    "avatarKey" in (raw as Record<string, unknown>);
+  const avatarUrlResult = z.url().nullish().safeParse(
+    (raw as { avatarUrl?: unknown } | undefined)?.avatarUrl,
+  );
+  const avatarUrl = hasAvatarUrl && avatarUrlResult.success
+    ? (avatarUrlResult.data ?? null)
+    : existing.avatarUrl;
+  const avatarKeyResult = z.string().min(1).max(512).nullish().safeParse(
+    (raw as { avatarKey?: unknown } | undefined)?.avatarKey,
+  );
+  const avatarKey = hasAvatarKey && avatarKeyResult.success
+    ? (avatarKeyResult.data ?? null)
+    : avatarUrl !== existing.avatarUrl
+      ? null
+      : existing.avatarKey;
+
+  const tags = [...new Set(data.tags.map(formatTag).filter(Boolean))];
+  const linkedLorebookIds: string[] = [];
+  const requestedLorebookIds = [
+    ...new Set(
+      (data.lorebookIds ??
+        (data.lorebookId ? [data.lorebookId] : [])
+      ).filter((value): value is string => Boolean(value)),
+    ),
+  ].slice(0, 20);
+  for (const rawId of requestedLorebookIds) {
+    const [book] = await db
+      .select({
+        id: lorebooks.id,
+        ownerId: lorebooks.ownerId,
+        visibility: lorebooks.visibility,
+      })
+      .from(lorebooks)
+      .where(or(eq(lorebooks.id, rawId), eq(lorebooks.slug, rawId)))
+      .limit(1);
+    if (
+      !book ||
+      (book.visibility === "private" &&
+        book.ownerId !== existing.ownerId &&
+        !admin)
+    ) {
+      return json(
+        { error: "Lorebook not found. Check its ID and try again." },
+        400,
+      );
+    }
+    if (!linkedLorebookIds.includes(book.id)) {
+      linkedLorebookIds.push(book.id);
+    }
+  }
+
+  let updated: BotRow | undefined;
+  try {
+    [updated] = await db
+      .update(bots)
+      .set({
+        name: data.name,
+        tagline: data.tagline,
+        creatorNote: data.creatorNote,
+        inChatName: data.inChatName,
+        avatarUrl,
+        avatarKey,
+        lorebookId: linkedLorebookIds[0] ?? null,
+        lorebookIds: linkedLorebookIds,
+        tags,
+        languages: data.languages,
+        visibility: data.visibility,
+        anonymous: data.anonymous,
+        nsfw: data.nsfw,
+        description: data.description,
+        scenario: data.scenario,
+        greetings: data.greetings,
+        behavior: data.behavior,
+        customInstruction: data.customInstruction,
+        postHistoryInstruction: data.postHistoryInstruction,
+        systemPrompt: buildSystemPrompt({
+          description: data.description,
+          scenario: data.scenario,
+          behavior: data.behavior,
+          customInstruction: data.customInstruction,
+        }),
+        updatedAt: new Date(),
+      })
+      .where(eq(bots.id, existing.id))
+      .returning();
+  } catch {
+    return json({ error: "Could not save the bot. Please try again." }, 500);
+  }
+  if (!updated) return json({ error: "Bot not found." }, 404);
+
+  if (existing.avatarKey && existing.avatarKey !== avatarKey) {
+    await utapi.deleteFiles(existing.avatarKey).catch(() => undefined);
+  }
+
+  const [row] = await db
+    .select({
+      bot: bots,
+      ownerName: user.name,
+      ownerUsername: user.username,
+      ownerPlan: user.plan,
+    })
+    .from(bots)
+    .leftJoin(user, eq(bots.ownerId, user.id))
+    .where(eq(bots.id, existing.id))
+    .limit(1);
+
+  return json({
+    bot: {
+      ...row.bot,
+      byline: `@${ownerHandle(row.ownerName, row.ownerUsername)}`,
+      ownerUsername: row.ownerUsername,
+      ownerPlan: normalizeInkTier(row.ownerPlan),
+    },
+  });
 }

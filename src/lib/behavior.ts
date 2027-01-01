@@ -22,6 +22,8 @@ export const behaviorSchema = z.object({
   markdown: z.enum(["none", "off", "light"]),
   length: z.enum(["none", "short", "medium", "long", "match"]),
   style: z.enum(["none", "dialogue", "balanced", "narrative"]),
+  /** Whether spoken dialogue uses quotes and actions use asterisks. */
+  format: z.enum(["none", "quotes"]).default("none"),
   initiative: z.enum(["none", "passive", "balanced", "proactive"]),
   pov: z.enum(["none", "first", "second", "third"]),
 });
@@ -34,6 +36,8 @@ export interface BehaviorChoice {
   hint: string;
   /** The line appended to the hidden system prompt. */
   snippet: string;
+  /** Replaces `snippet` when the choice is used for a user persona. */
+  personaSnippet?: string;
 }
 
 export interface BehaviorGroup {
@@ -346,31 +350,6 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     ],
   },
   {
-    id: "repetition",
-    label: "Repetition",
-    choices: [
-      {
-        value: "none",
-        label: "None",
-        hint: "Adds no instruction.",
-        snippet: "",
-      },
-      {
-        value: "avoid",
-        label: "Avoid",
-        hint: "Varies wording, avoids echoing.",
-        snippet:
-          "Avoid repeating the user's phrasing or reusing your own catchphrases and sentence structures.",
-      },
-      {
-        value: "neutral",
-        label: "Neutral",
-        hint: "No special instruction.",
-        snippet: "",
-      },
-    ],
-  },
-  {
     id: "inWorld",
     label: "Real-world references",
     choices: [
@@ -464,6 +443,24 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
     ],
   },
   {
+    id: "format",
+    label: "Dialogue formatting",
+    choices: [
+      {
+        value: "none",
+        label: "None",
+        hint: "Adds no formatting instruction.",
+        snippet: "",
+      },
+      {
+        value: "quotes",
+        label: "Quotes & asterisks",
+        hint: 'Spoken dialogue in "quotation marks"; narration and actions inside *asterisks*.',
+        snippet: "",
+      },
+    ],
+  },
+  {
     id: "initiative",
     label: "Initiative",
     choices: [
@@ -511,6 +508,8 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
         label: "First person",
         hint: "Writes as \u201cI\u201d.",
         snippet: 'Write in the first person, using "I" for your character.',
+        personaSnippet:
+          'Write in the first person, using "I" for the user\'s persona.',
       },
       {
         value: "second",
@@ -518,6 +517,8 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
         hint: "Addresses the user as \u201cyou\u201d.",
         snippet:
           'Write in the second person, describing the user\'s actions and addressing them as "you".',
+        personaSnippet:
+          'Write in the second person, addressing the user\'s persona as "you".',
       },
       {
         value: "third",
@@ -525,10 +526,17 @@ export const BEHAVIOR_GROUPS: BehaviorGroup[] = [
         hint: "Refers to the character as \u201che/she/they\u201d.",
         snippet:
           'Write in the third person, referring to your character as "he", "she", or "they" as appropriate.',
+        personaSnippet:
+          'Write in the third person, referring to the user\'s persona by name or as "he", "she", or "they".',
       },
     ],
   },
 ];
+
+/** Behavior groups used for a user persona (bot-only controls are excluded). */
+export const PERSONA_BEHAVIOR_GROUPS: BehaviorGroup[] = BEHAVIOR_GROUPS.filter(
+  (group) => group.id !== "userAgency" && group.id !== "format",
+);
 
 export const DEFAULT_BEHAVIOR: BehaviorSettings = {
   nsfw: "none",
@@ -545,9 +553,28 @@ export const DEFAULT_BEHAVIOR: BehaviorSettings = {
   inWorld: "none",
   length: "none",
   style: "none",
+  format: "none",
   initiative: "none",
   pov: "none",
 };
+
+/** Persona behavior defaults: impersonated messages use first person unless overridden. */
+export const DEFAULT_PERSONA_BEHAVIOR: BehaviorSettings = {
+  ...DEFAULT_BEHAVIOR,
+  pov: "first",
+};
+
+/** Merge stored behavior choices over defaults, ignoring invalid data. */
+export function normalizeBehavior(
+  value: unknown,
+  fallback: BehaviorSettings = DEFAULT_BEHAVIOR,
+): BehaviorSettings {
+  const parsed = behaviorSchema.safeParse({
+    ...fallback,
+    ...(value && typeof value === "object" ? value : {}),
+  });
+  return parsed.success ? parsed.data : { ...fallback };
+}
 
 /** The hidden lines contributed by the current behaviour choices. */
 export function behaviorSnippets(behavior: BehaviorSettings): string[] {
@@ -558,13 +585,28 @@ export function behaviorSnippets(behavior: BehaviorSettings): string[] {
   });
 }
 
+/** Persona-flavoured behaviour lines (uses `personaSnippet` overrides). */
+export function personaBehaviorSnippets(behavior: BehaviorSettings): string[] {
+  return PERSONA_BEHAVIOR_GROUPS.flatMap((group) => {
+    const choice = group.choices.find((entry) => entry.value === behavior[group.id]);
+    const snippet = (choice?.personaSnippet ?? choice?.snippet)?.trim();
+    return snippet ? [snippet] : [];
+  });
+}
+
 /** The house writing convention every bot follows, regardless of settings. */
 export const WRITING_STYLE =
   'Write spoken dialogue in "quotation marks", and put narration and actions inside *asterisks*, for example: *She leans back and smiles.* "Well, that depends."';
 
+/** Fixed formatting convention, included only when the behavior opts in. */
+export function writingStylePrompt(behavior: BehaviorSettings): string {
+  return behavior.format === "quotes" ? WRITING_STYLE : "";
+}
+
 /**
- * Compose the full system prompt: description, scenario, every selected
- * behaviour snippet, the fixed writing convention, then custom instructions.
+ * Compose the bot's system prompt body: description, scenario, every selected
+ * behaviour snippet, then custom instructions. The house writing convention is
+ * injected separately as a fixed prompt section, never mixed into behaviour.
  */
 export function buildSystemPrompt(input: {
   description: string;
@@ -579,7 +621,6 @@ export function buildSystemPrompt(input: {
   const scenario = input.scenario.trim();
   if (scenario) parts.push(`Scenario: ${scenario}`);
   parts.push(...behaviorSnippets(input.behavior));
-  parts.push(WRITING_STYLE);
   const customInstruction = input.customInstruction?.trim();
   if (customInstruction) parts.push(customInstruction);
   return parts.join("\n\n");

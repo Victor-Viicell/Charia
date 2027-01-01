@@ -1,0 +1,1 @@
+ALTER TABLE `personas` ADD `in_chat_name` text DEFAULT '' NOT NULL;

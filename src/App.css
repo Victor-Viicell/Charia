@@ -646,21 +646,22 @@
   }
 }
 
-/* Refill wave that sweeps right each time Ink Drops are added or regenerated. */
+/* Refill sheen that sweeps right each time Ink Drops are added. */
 .ink-refill-wave {
   position: absolute;
   inset-block: 0;
-  left: -40%;
-  width: 40%;
+  left: -60%;
+  width: 60%;
   pointer-events: none;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.85) 50%,
+    rgba(255, 255, 255, 0.18) 30%,
+    rgba(255, 255, 255, 0.38) 50%,
+    rgba(255, 255, 255, 0.18) 70%,
     transparent 100%
   );
-  filter: blur(0.4px);
-  animation: ink-refill-wave 900ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+  animation: ink-refill-wave 900ms cubic-bezier(0.3, 0.6, 0.3, 1) forwards;
 }
 
 @keyframes ink-refill-wave {
@@ -668,17 +669,73 @@
     transform: translateX(0);
     opacity: 0;
   }
-  15% {
-    opacity: 0.95;
+  12% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
   }
   100% {
-    transform: translateX(360%);
+    transform: translateX(270%);
     opacity: 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ink-refill-wave {
-    display: none;
+  /* Replace the sweep with a plain full-width flash instead of hiding it. */
+  .ink-refill-wave,
+  .ink-spend-wave {
+    left: 0;
+    right: 0;
+    width: 100%;
+    transform: none;
+    animation: ink-wave-flash 700ms ease-out forwards;
+  }
+}
+
+@keyframes ink-wave-flash {
+  0% {
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.5;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Spend sheen that sweeps left each time Ink Drops are consumed. */
+.ink-spend-wave {
+  position: absolute;
+  inset-block: 0;
+  right: -60%;
+  width: 60%;
+  pointer-events: none;
+  background: linear-gradient(
+    270deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.18) 30%,
+    rgba(255, 255, 255, 0.38) 50%,
+    rgba(255, 255, 255, 0.18) 70%,
+    transparent 100%
+  );
+  animation: ink-spend-wave 1200ms cubic-bezier(0.3, 0.6, 0.3, 1) forwards;
+}
+
+@keyframes ink-spend-wave {
+  0% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(-270%);
+    opacity: 0;
   }
 }

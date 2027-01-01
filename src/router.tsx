@@ -6,7 +6,14 @@ import {
   TagsPage,
   UsersPage,
 } from "~/pages/catalog";
-import { CreateBotPage, CreateLorebookPage } from "~/pages/create";
+import {
+  CreateBotPage,
+  CreateLorebookPage,
+  EditBotPage,
+  EditLorebookPage,
+  AdminBotPage,
+  AdminLorebookPage,
+} from "~/pages/create";
 import {
   BotDetailPage,
   LorebookDetailPage,
@@ -33,6 +40,8 @@ import { ProfilePage } from "~/pages/profile";
 import { SearchPage } from "~/pages/search";
 import { SessionPage } from "~/pages/session";
 import { InkWellTestPage } from "~/pages/ink-test";
+import { AdminReportsPage } from "~/pages/admin-reports";
+import { AdminUserPage } from "~/pages/admin-users";
 import { SubscriptionPage } from "~/pages/subscription";
 import { UserDetailPage } from "~/pages/user-detail";
 
@@ -57,12 +66,14 @@ export const routes = defineRoutes([
 
   // Detail pages
   { path: "/bots/:bot_id", component: BotDetailPage },
+  { path: "/bots/:bot_id/edit", component: EditBotPage },
   { path: "/bots/:bot_id/localize", component: LocalizeBotPage },
   {
     path: "/bots/:bot_id/localize/:language",
     component: LocalizeBotLanguagePage,
   },
   { path: "/lorebooks/:lorebook_id", component: LorebookDetailPage },
+  { path: "/lorebooks/:lorebook_id/edit", component: EditLorebookPage },
   { path: "/lorebooks/:lorebook_id/localize", component: LocalizeLorebookPage },
   {
     path: "/lorebooks/:lorebook_id/localize/:language",
@@ -88,6 +99,10 @@ export const routes = defineRoutes([
 
   // Internal admin tools
   { path: "/admin/ink", component: InkWellTestPage },
+  { path: "/admin/reports", component: AdminReportsPage },
+  { path: "/admin/users/:user_id", component: AdminUserPage },
+  { path: "/admin/bots/:bot_id", component: AdminBotPage },
+  { path: "/admin/lorebooks/:lorebook_id", component: AdminLorebookPage },
 
   // Catch-all
   { path: "*404", component: NotFoundPage },

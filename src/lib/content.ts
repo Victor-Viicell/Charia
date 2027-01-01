@@ -1,5 +1,7 @@
 import type { BehaviorSettings } from "./behavior";
+import { byokRequestHeaders } from "./byok";
 import type { InkState, InkTierId } from "./ink";
+import { applyInkState } from "./ink-state";
 import type { ThemeName } from "./theme";
 import type {
   BotTranslations,
@@ -12,9 +14,11 @@ import type {
   LorebookSettings,
   Persona,
   PersonaFormValues,
+  Translator,
+  TranslatorFormValues,
 } from "./schemas";
 
-export type { Persona } from "./schemas";
+export type { Persona, Translator } from "./schemas";
 
 /**
  * Browser-side client for the content API (`/api/bots`, `/api/lorebooks`).
@@ -53,6 +57,14 @@ export interface BotRecord extends Omit<BotSummary, "createdAt"> {
   scenario: string;
   lorebookId: string | null;
   lorebookIds: string[];
+  linkedLorebooks?: Array<{
+    id: string;
+    slug: string;
+    name: string;
+    avatarUrl: string | null;
+    entryCount?: number;
+    nsfw?: boolean;
+  }>;
   translations?: BotTranslations;
   /** True when the signed-in reader owns this bot. */
   isOwner?: boolean;
@@ -165,6 +177,7 @@ export interface SessionBotSummary {
   name: string;
   avatarUrl: string | null;
   inChatName: string;
+  nsfw: boolean;
 }
 
 export interface SessionLorebookSummary {
@@ -219,6 +232,7 @@ export async function fetchInk(): Promise<InkState> {
   return data.ink;
 }
 
+
 export type SecretProvider = "deepseek" | "openrouter";
 
 export interface ProviderSecretStatus {
@@ -240,6 +254,10 @@ export interface SessionSettings {
   language?: string;
   /** Catppuccin flavor override while this conversation is open. */
   theme?: ThemeName | null;
+  /** False opts out of automatic summaries while pruning (absence = enabled). */
+  autoSummary?: boolean;
+  /** Translator used by the composer's translate button in this session. */
+  translatorId?: string | null;
 }
 
 export interface SessionPatch {
@@ -285,13 +303,52 @@ export interface SessionDetail extends SessionSummary {
   settings: SessionSettings;
 }
 
-class ApiError extends Error {
+export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  /** Machine-readable server code, e.g. `persona_limit_reached`. */
+  code?: string;
+  /** Plan limit attached to limit errors when the server includes one. */
+  limit?: number;
+  /** Seconds until the next rate-limited request is allowed. */
+  retryAfterSeconds?: number;
+  constructor(
+    message: string,
+    status: number,
+    extra: { code?: string; limit?: number; retryAfterSeconds?: number } = {},
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = extra.code;
+    this.limit = extra.limit;
+    this.retryAfterSeconds = extra.retryAfterSeconds;
   }
+}
+
+/** Build an `ApiError` from a `{ error, code, limit }` JSON failure payload. */
+function errorFromPayload(data: unknown, status: number): ApiError {
+  const record =
+    data && typeof data === "object" ? (data as Record<string, unknown>) : null;
+  const message =
+    (record && typeof record.error === "string" && record.error) ||
+    `Request failed (${status})`;
+  const code =
+    record && typeof record.code === "string" ? record.code : undefined;
+  const limit =
+    record && typeof record.limit === "number" && Number.isFinite(record.limit)
+      ? record.limit
+      : undefined;
+  const retryAfterSeconds =
+    record &&
+    typeof record.retryAfterSeconds === "number" &&
+    Number.isFinite(record.retryAfterSeconds)
+      ? Math.max(1, Math.ceil(record.retryAfterSeconds))
+      : undefined;
+  return new ApiError(message, status, {
+    code,
+    limit,
+    ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+  });
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -299,18 +356,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     credentials: "include",
     ...init,
     headers: {
+      ...byokRequestHeaders(),
       ...(init?.body ? { "content-type": "application/json" } : {}),
       ...init?.headers,
     },
   });
 
   const data = await response.json().catch(() => null);
-  if (!response.ok) {
-    const message =
-      (data && typeof data.error === "string" && data.error) ||
-      `Request failed (${response.status})`;
-    throw new ApiError(message, response.status);
-  }
+  if (!response.ok) throw errorFromPayload(data, response.status);
   return data as T;
 }
 
@@ -343,6 +396,20 @@ export async function createBot(
   return data.bot;
 }
 
+export async function updateBot(
+  slug: string,
+  values: BotFormValues & {
+    avatarUrl?: string | null;
+    avatarKey?: string | null;
+  },
+): Promise<BotRecord> {
+  const data = await request<{ bot: BotRecord }>(
+    `/api/bots/${encodeURIComponent(slug)}`,
+    { method: "PATCH", body: JSON.stringify(values) },
+  );
+  return data.bot;
+}
+
 export async function fetchLorebooks(mine = false): Promise<LorebookSummary[]> {
   const data = await request<{ lorebooks: LorebookSummary[] }>(
     `/api/lorebooks${mine ? "?mine=1" : ""}`,
@@ -367,6 +434,20 @@ export async function createLorebook(
     method: "POST",
     body: JSON.stringify(values),
   });
+  return data.lorebook;
+}
+
+export async function updateLorebook(
+  slug: string,
+  values: LorebookFormValues & {
+    avatarUrl?: string | null;
+    avatarKey?: string | null;
+  },
+): Promise<LorebookRecord> {
+  const data = await request<{ lorebook: LorebookRecord }>(
+    `/api/lorebooks/${encodeURIComponent(slug)}`,
+    { method: "PATCH", body: JSON.stringify(values) },
+  );
   return data.lorebook;
 }
 
@@ -400,17 +481,27 @@ export async function updateLorebookLocalization(
 }
 
 /** AI-translate one field to a target language using the reader's provider key. */
-export async function translateFieldText(values: {
+export interface TranslateFieldValues {
   text: string;
   from?: string;
-  to: string;
+  to?: string;
+  /** Rewrite as a saved translator instead of a plain language. */
+  translatorId?: string;
   context?: string;
   rich?: boolean;
-}): Promise<string> {
-  const data = await request<{ text: string }>("/api/localize/translate", {
-    method: "POST",
-    body: JSON.stringify(values),
-  });
+}
+
+export async function translateFieldText(
+  values: TranslateFieldValues,
+): Promise<string> {
+  const data = await request<{ text: string; ink?: InkState }>(
+    "/api/localize/translate",
+    {
+      method: "POST",
+      body: JSON.stringify(values),
+    },
+  );
+  applyInkState(data.ink);
   return data.text;
 }
 
@@ -434,6 +525,7 @@ async function streamGenerationText(
     credentials: "include",
     signal: options.signal,
     headers: {
+      ...byokRequestHeaders(),
       "content-type": "application/json",
       accept: "text/event-stream",
     },
@@ -441,13 +533,8 @@ async function streamGenerationText(
   });
 
   if (!response.ok) {
-    const data = (await response.json().catch(() => null)) as {
-      error?: unknown;
-    } | null;
-    const message =
-      (data && typeof data.error === "string" && data.error) ||
-      `Request failed (${response.status})`;
-    throw new ApiError(message, response.status);
+    const data = await response.json().catch(() => null);
+    throw errorFromPayload(data, response.status);
   }
   if (!response.body) {
     throw new Error("Streaming is not supported by this browser.");
@@ -479,6 +566,7 @@ async function streamGenerationText(
         handlers.onDelta?.(payload.text);
       }
     } else if (event === "done") {
+      applyInkState(payload.ink);
       if (typeof payload[resultKey] === "string") {
         finalValue = payload[resultKey] as string;
       }
@@ -532,13 +620,7 @@ export async function generateSessionSummaryStream(
 
 /** Stream an AI translation for one field, preserving rich markup. */
 export async function translateFieldTextStream(
-  values: {
-    text: string;
-    from?: string;
-    to: string;
-    context?: string;
-    rich?: boolean;
-  },
+  values: TranslateFieldValues,
   options: { signal?: AbortSignal } = {},
   handlers: GenerationStreamHandlers = {},
 ): Promise<string> {
@@ -555,6 +637,29 @@ export async function translateFieldTextStream(
 export async function fetchPersonas(): Promise<Persona[]> {
   const data = await request<{ personas: Persona[] }>("/api/personas");
   return data.personas;
+}
+
+/** Behavior settings used with no persona selected and copied into new personas. */
+export interface PersonaDefaults {
+  behavior: BehaviorSettings;
+  customInstruction: string;
+}
+
+export async function fetchPersonaDefaults(): Promise<PersonaDefaults> {
+  const data = await request<{ defaults: PersonaDefaults }>(
+    "/api/persona-defaults",
+  );
+  return data.defaults;
+}
+
+export async function updatePersonaDefaults(
+  values: Partial<PersonaDefaults>,
+): Promise<PersonaDefaults> {
+  const data = await request<{ defaults: PersonaDefaults }>(
+    "/api/persona-defaults",
+    { method: "PATCH", body: JSON.stringify(values) },
+  );
+  return data.defaults;
 }
 
 export async function createPersona(
@@ -576,6 +681,39 @@ export async function updatePersona(
     { method: "PATCH", body: JSON.stringify(values) },
   );
   return data.persona;
+}
+
+/** The signed-in user's saved translators, oldest first. */
+export async function fetchTranslators(): Promise<Translator[]> {
+  const data = await request<{ translators: Translator[] }>("/api/translators");
+  return data.translators;
+}
+
+export async function createTranslator(
+  values: TranslatorFormValues,
+): Promise<Translator> {
+  const data = await request<{ translator: Translator }>("/api/translators", {
+    method: "POST",
+    body: JSON.stringify(values),
+  });
+  return data.translator;
+}
+
+export async function updateTranslator(
+  id: string,
+  values: TranslatorFormValues,
+): Promise<Translator> {
+  const data = await request<{ translator: Translator }>(
+    `/api/translators/${encodeURIComponent(id)}`,
+    { method: "PATCH", body: JSON.stringify(values) },
+  );
+  return data.translator;
+}
+
+export async function deleteTranslator(id: string): Promise<void> {
+  await request(`/api/translators/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
 }
 
 export async function deletePersona(id: string): Promise<void> {
@@ -786,10 +924,11 @@ export async function updateSession(
 
 /** Ask the reader's configured AI provider to summarize the active branch. */
 export async function generateSessionSummary(id: string): Promise<string> {
-  const data = await request<{ summary: string }>(
+  const data = await request<{ summary: string; ink?: InkState }>(
     `/api/sessions/${encodeURIComponent(id)}/memory/generate`,
     { method: "POST" },
   );
+  applyInkState(data.ink);
   return data.summary;
 }
 
@@ -816,14 +955,15 @@ export async function sendSessionMessage(
   content: string,
   attachments?: ChatAttachment[],
 ): Promise<{
-  message: SessionMessage;
+  message?: SessionMessage;
   session: SessionDetail;
   generationError?: string;
 }> {
-  return request<{
-    message: SessionMessage;
+  const data = await request<{
+    message?: SessionMessage;
     session: SessionDetail;
     generationError?: string;
+    ink?: InkState;
   }>(`/api/sessions/${encodeURIComponent(id)}/messages`, {
     method: "POST",
     body: JSON.stringify({
@@ -831,12 +971,18 @@ export async function sendSessionMessage(
       ...(attachments && attachments.length > 0 ? { attachments } : {}),
     }),
   });
+  applyInkState(data.ink);
+  return data;
 }
 
 export interface SendMessageStreamMeta {
-  user: SessionMessage;
+  /** Present for normal messages; omitted when continuing with empty input. */
+  user?: SessionMessage;
   assistantId: string;
   assistantCreatedAt: number;
+  /** Parent id for the assistant reply (the new user row or current leaf). */
+  replyParentId?: string | null;
+  continued?: boolean;
 }
 
 export interface SendMessageStreamHandlers {
@@ -862,6 +1008,7 @@ export async function sendSessionMessageStream(
       credentials: "include",
       signal: options.signal,
       headers: {
+        ...byokRequestHeaders(),
         "content-type": "application/json",
         accept: "text/event-stream",
       },
@@ -873,13 +1020,8 @@ export async function sendSessionMessageStream(
   );
 
   if (!response.ok) {
-    const data = (await response.json().catch(() => null)) as {
-      error?: unknown;
-    } | null;
-    const message =
-      (data && typeof data.error === "string" && data.error) ||
-      `Request failed (${response.status})`;
-    throw new ApiError(message, response.status);
+    const data = await response.json().catch(() => null);
+    throw errorFromPayload(data, response.status);
   }
   if (!response.body) {
     throw new Error("Streaming is not supported by this browser.");
@@ -909,15 +1051,24 @@ export async function sendSessionMessageStream(
       const assistantId = payload.assistantId;
       const assistantCreatedAt = payload.assistantCreatedAt;
       if (
-        user &&
         typeof assistantId === "string" &&
         typeof assistantCreatedAt === "number"
       ) {
-        handlers.onMeta?.({ user, assistantId, assistantCreatedAt });
+        handlers.onMeta?.({
+          ...(user ? { user } : {}),
+          assistantId,
+          assistantCreatedAt,
+          replyParentId:
+            typeof payload.replyParentId === "string"
+              ? payload.replyParentId
+              : (user?.id ?? null),
+          continued: payload.continued === true,
+        });
       }
     } else if (event === "delta") {
       if (typeof payload.text === "string") handlers.onDelta?.(payload.text);
     } else if (event === "done") {
+      applyInkState(payload.ink);
       if (payload.session) {
         outcome.value = {
           session: payload.session as SessionDetail,
@@ -966,13 +1117,14 @@ export async function impersonateSession(
   id: string,
   guide?: string,
 ): Promise<string> {
-  const data = await request<{ text: string }>(
+  const data = await request<{ text: string; ink?: InkState }>(
     `/api/sessions/${encodeURIComponent(id)}/impersonate`,
     {
       method: "POST",
       body: JSON.stringify(guide?.trim() ? { guide } : {}),
     },
   );
+  applyInkState(data.ink);
   return data.text;
 }
 
@@ -1033,10 +1185,11 @@ export async function regenerateSessionMessage(
   id: string,
   messageId: string,
 ): Promise<SessionDetail> {
-  const data = await request<{ session: SessionDetail }>(
+  const data = await request<{ session: SessionDetail; ink?: InkState }>(
     `/api/sessions/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/regenerate`,
     { method: "POST" },
   );
+  applyInkState(data.ink);
   return data.session;
 }
 
@@ -1102,5 +1255,3 @@ export async function deleteUpload(key: string): Promise<void> {
     body: JSON.stringify({ key }),
   }).catch(() => undefined);
 }
-
-export { ApiError };

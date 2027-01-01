@@ -71,6 +71,76 @@
       "when": 1797811490457,
       "tag": "0009_report_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1798683054746,
+      "tag": "0010_persona_behavior",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1798683380869,
+      "tag": "0011_persona_defaults",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1798684654470,
+      "tag": "0012_translators",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1798686897430,
+      "tag": "0013_persona_in_chat_name",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1798697121140,
+      "tag": "0014_support_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1798697825725,
+      "tag": "0015_user_banned",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1798698468284,
+      "tag": "0016_report_images",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1798699720556,
+      "tag": "0017_support_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1798700512955,
+      "tag": "0018_flawless_echo",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1798700719701,
+      "tag": "0019_ensure_notifications",
+      "breakpoints": true
     }
   ]
 }

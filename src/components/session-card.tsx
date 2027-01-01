@@ -6,6 +6,7 @@ import { getInitials } from "~/components/layout/app-shell";
 import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { deleteSession, type SessionSummary } from "~/lib/content";
+import { shouldBlurNsfw } from "~/lib/profile-preferences";
 import { relativeTime } from "~/lib/time";
 import { cn } from "~/lib/utils";
 
@@ -26,6 +27,7 @@ export interface SessionCardProps {
  */
 export function SessionCard(props: SessionCardProps) {
   const [confirmOpen, setConfirmOpen] = createSignal(false);
+  const blurAvatar = () => shouldBlurNsfw(props.session.bot.nsfw);
 
   const messageLabel = () =>
     `${props.session.messageCount} ${
@@ -38,13 +40,18 @@ export function SessionCard(props: SessionCardProps) {
       class={`border-border bg-card flex h-full flex-col gap-2.5 rounded-xl border p-3 ${props.class ?? ""}`}
     >
       <div class="flex items-start gap-3">
-        <Avatar class="size-10 shrink-0 rounded-xl after:rounded-xl">
+        <Avatar
+          class={cn(
+            "size-10 shrink-0 rounded-xl after:rounded-xl",
+            blurAvatar() && "overflow-hidden",
+          )}
+        >
           <Show when={props.session.bot.avatarUrl}>
             {(src) => (
               <AvatarImage
                 src={src() ?? ""}
                 alt=""
-                class="rounded-xl"
+                class={cn("rounded-xl", blurAvatar() && "blur-lg")}
               />
             )}
           </Show>

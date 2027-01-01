@@ -18,6 +18,8 @@ export interface PinnedMessagesDialogProps {
   onOpenChange: (open: boolean) => void;
   messages: SessionMessage[];
   speaker: string;
+  /** Pinned-message allowance for the caller's plan; null means unlimited. */
+  limit?: number | null;
   busyId: string | null;
   onJump: (messageId: string) => void;
   onUnpin: (message: SessionMessage) => void;
@@ -48,6 +50,13 @@ export function PinnedMessagesDialog(props: PinnedMessagesDialogProps) {
             turns are summarized or dropped.
           </DialogDescription>
         </DialogHeader>
+
+        <div class="bg-muted/40 flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs">
+          <span class="text-muted-foreground">Pinned memories</span>
+          <span class="font-medium tabular-nums">
+            {pinned().length}/{props.limit ?? "∞"}
+          </span>
+        </div>
 
         <Show
           when={pinned().length > 0}
