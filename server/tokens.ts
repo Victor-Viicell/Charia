@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+
 import {
   createDeepSeekTokenizer,
   type DeepSeekTokenizer,
@@ -8,11 +10,12 @@ let tokenizerPromise: Promise<DeepSeekTokenizer> | null = null;
 
 function getTokenizer(): Promise<DeepSeekTokenizer> {
   if (!tokenizerPromise) {
-    tokenizerPromise = Bun.file(
+    // Use node:fs instead of Bun.file so this works on both Bun (local dev)
+    // and the Node.js runtime used by Vercel Functions.
+    tokenizerPromise = readFile(
       new URL("../src/deepseek_v4_tokenizer/tokenizer.json", import.meta.url),
-    )
-      .json()
-      .then((spec) => createDeepSeekTokenizer(spec as TokenizerSpec));
+      "utf8",
+    ).then((raw) => createDeepSeekTokenizer(JSON.parse(raw) as TokenizerSpec));
   }
   return tokenizerPromise;
 }
