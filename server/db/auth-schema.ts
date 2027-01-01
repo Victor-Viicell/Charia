@@ -40,6 +40,10 @@ export const user = sqliteTable("user", {
   pendingPlanEffectiveAt: integer("pending_plan_effective_at", {
     mode: "timestamp_ms",
   }),
+  /** Admin pinned the plan locally; Stripe sync must not overwrite it. */
+  planOverride: integer("plan_override", { mode: "boolean" })
+    .default(false)
+    .notNull(),
   /** Ink Well economy state; computed lazily from timestamps. */
   inkBalance: real("ink_balance").notNull().default(0),
   inkMaxCapacity: integer("ink_max_capacity").notNull().default(1500),

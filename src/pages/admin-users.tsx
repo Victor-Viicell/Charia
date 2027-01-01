@@ -8,6 +8,7 @@ import { SaveIcon, TrashIcon, UsersIcon } from "~/components/icons";
 import { PageHeader } from "~/components/page-header";
 import { Badge } from "~/components/ui/badge";
 import { Button, buttonVariants } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import {
   Card,
   CardContent,
@@ -57,6 +58,9 @@ function AdminUserForm(props: { initial: AdminUserDetail }) {
   const [billingPeriod, setBillingPeriod] = createSignal<"monthly" | "weekly">(
     props.initial.billingPeriod,
   );
+  const [planOverride, setPlanOverride] = createSignal(
+    props.initial.planOverride,
+  );
   const [inkBalance, setInkBalance] = createSignal(
     String(Math.round(props.initial.inkBalance)),
   );
@@ -88,6 +92,7 @@ function AdminUserForm(props: { initial: AdminUserDetail }) {
       setEmail(next.email);
       setPlan(next.plan);
       setBillingPeriod(next.billingPeriod);
+      setPlanOverride(next.planOverride);
       setInkBalance(String(Math.round(next.inkBalance)));
       setInkMaxCapacity(String(Math.round(next.inkMaxCapacity)));
       setInkRegenPerMin(String(next.inkRegenPerMin));
@@ -133,6 +138,7 @@ function AdminUserForm(props: { initial: AdminUserDetail }) {
         email: email().trim(),
         plan: plan(),
         billingPeriod: billingPeriod(),
+        planOverride: planOverride(),
         inkBalance: balance,
         inkMaxCapacity: Math.round(capacity),
         inkRegenPerMin: regen,
@@ -226,9 +232,10 @@ function AdminUserForm(props: { initial: AdminUserDetail }) {
         <CardHeader>
           <CardTitle>Subscription tier</CardTitle>
           <CardDescription>
-            Manually override the user's plan. Changing the tier does not update
-            Stripe; it overrides the account locally and clears scheduled plan
-            changes.
+            Manually override the user's plan. Changing the tier pins the plan
+            locally (Stripe is not updated) so billing sync won't revert it;
+            scheduled plan changes are cleared. When the user changes plans
+            themselves through Stripe, the local pin is released.
           </CardDescription>
         </CardHeader>
         <CardContent class="grid gap-3 sm:grid-cols-2">
@@ -238,6 +245,7 @@ function AdminUserForm(props: { initial: AdminUserDetail }) {
               onValueChange={(value) => {
                 if (value && (INK_TIER_ORDER as string[]).includes(value)) {
                   setPlan(value as InkTierId);
+                  setPlanOverride(true);
                 }
               }}
               items={PLAN_OPTIONS}
@@ -262,6 +270,7 @@ function AdminUserForm(props: { initial: AdminUserDetail }) {
               onValueChange={(value) => {
                 if (value === "monthly" || value === "weekly") {
                   setBillingPeriod(value);
+                  setPlanOverride(true);
                 }
               }}
               items={PERIOD_OPTIONS}
@@ -280,6 +289,19 @@ function AdminUserForm(props: { initial: AdminUserDetail }) {
               </SelectContent>
             </Select>
           </LabeledField>
+          <label class="flex items-start gap-2 text-sm sm:col-span-2">
+            <Checkbox
+              checked={planOverride()}
+              onCheckedChange={(checked) => setPlanOverride(Boolean(checked))}
+            />
+            <span>
+              <span class="font-medium">Pin plan locally</span>
+              <span class="text-muted-foreground block text-xs">
+                Ignore Stripe plan sync for this account until the user changes
+                plans themselves or you uncheck this.
+              </span>
+            </span>
+          </label>
           <Show when={user().pendingPlan}>
             <p class="text-muted-foreground text-xs sm:col-span-2">
               Scheduled change: {user().pendingPlan}

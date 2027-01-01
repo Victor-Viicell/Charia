@@ -33,6 +33,7 @@ const adminUserUpdateSchema = z.object({
   email: z.email("Enter a valid email.").optional(),
   plan: planSchema.optional(),
   billingPeriod: billingPeriodSchema.optional(),
+  planOverride: z.boolean().optional(),
   inkBalance: z.number().finite().min(0).max(100_000_000).optional(),
   inkMaxCapacity: z.number().int().min(1).max(100_000_000).optional(),
   inkRegenPerMin: z.number().finite().min(0).max(1_000_000).optional(),
@@ -79,6 +80,7 @@ async function serializeUser(row: UserRow): Promise<Record<string, unknown>> {
     pendingPlan: row.pendingPlan,
     pendingBillingPeriod: row.pendingBillingPeriod,
     pendingPlanEffectiveAt: row.pendingPlanEffectiveAt?.getTime() ?? null,
+    planOverride: row.planOverride,
     emailVerified: row.emailVerified,
     banned: row.banned,
   };
@@ -156,6 +158,16 @@ export async function adminUpdateUser(
     patch.pendingPlanEffectiveAt = null;
   }
   if (data.billingPeriod !== undefined) patch.billingPeriod = data.billingPeriod;
+  // Changing the tier/period by hand pins the plan locally so Stripe
+  // reconciliation (billing summary, webhooks) cannot revert the downgrade.
+  if (planChanged) {
+    patch.planOverride = data.planOverride ?? true;
+    patch.pendingPlan = null;
+    patch.pendingBillingPeriod = null;
+    patch.pendingPlanEffectiveAt = null;
+  } else if (data.planOverride !== undefined) {
+    patch.planOverride = data.planOverride;
+  }
   if (data.stripeCustomerId !== undefined) {
     patch.stripeCustomerId = data.stripeCustomerId;
   }

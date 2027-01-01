@@ -59,6 +59,7 @@ interface BillingUserRow {
   pendingPlan: string | null;
   pendingBillingPeriod: string | null;
   pendingPlanEffectiveAt: Date | null;
+  planOverride: boolean;
 }
 
 async function billingUserFor(userId: string): Promise<BillingUserRow | null> {
@@ -74,6 +75,7 @@ async function billingUserFor(userId: string): Promise<BillingUserRow | null> {
       pendingPlan: user.pendingPlan,
       pendingBillingPeriod: user.pendingBillingPeriod,
       pendingPlanEffectiveAt: user.pendingPlanEffectiveAt,
+      planOverride: user.planOverride,
     })
     .from(user)
     .where(eq(user.id, userId))
@@ -93,6 +95,7 @@ async function setUserBilling(
     pendingPlan?: InkTierId | null;
     pendingBillingPeriod?: PaidPeriod | null;
     pendingPlanEffectiveAt?: Date | null;
+    planOverride?: boolean;
   },
 ): Promise<void> {
   const patch: Record<string, unknown> = {
@@ -119,6 +122,9 @@ async function setUserBilling(
   }
   if (update.pendingPlanEffectiveAt !== undefined) {
     patch.pendingPlanEffectiveAt = update.pendingPlanEffectiveAt;
+  }
+  if (update.planOverride !== undefined) {
+    patch.planOverride = update.planOverride;
   }
   await db.update(user).set(patch).where(eq(user.id, userId));
   // Materialize the Ink Well transition immediately so upgrades fill the well
@@ -326,7 +332,7 @@ async function pendingFromSchedule(
 async function applySubscription(
   stripe: Stripe,
   subscription: Stripe.Subscription,
-  options: { clearPending?: boolean } = {},
+  options: { clearPending?: boolean; clearOverride?: boolean } = {},
 ): Promise<void> {
   const metadataUserId =
     typeof subscription.metadata?.userId === "string"
@@ -351,10 +357,24 @@ async function applySubscription(
     return;
   }
 
+  const row = await billingUserFor(userId);
+  const pinned = Boolean(row?.planOverride) && !options.clearOverride;
   const status = subscription.status;
   const paidStatuses = new Set(["active", "trialing", "past_due"]);
 
   if (status === "canceled" || status === "unpaid" || status === "incomplete_expired") {
+    if (pinned && row) {
+      // Keep the admin-pinned plan; only detach the ended Stripe subscription.
+      await setUserBilling(userId, {
+        plan: normalizeInkTier(row.plan),
+        billingPeriod: normalizePeriod(row.billingPeriod),
+        stripeCustomerId: customerId,
+        stripeSubscriptionId: null,
+        stripeCancelAtPeriodEnd: false,
+        stripeCurrentPeriodEnd: null,
+      });
+      return;
+    }
     await setUserBilling(userId, {
       plan: "free",
       billingPeriod: "monthly",
@@ -365,6 +385,7 @@ async function applySubscription(
       pendingPlan: null,
       pendingBillingPeriod: null,
       pendingPlanEffectiveAt: null,
+      ...(options.clearOverride ? { planOverride: false } : {}),
     });
     return;
   }
@@ -384,7 +405,20 @@ async function applySubscription(
     return;
   }
 
-  const row = await billingUserFor(userId);
+  if (pinned && row) {
+    // Admin set this account's plan manually; keep it and only record the
+    // Stripe subscription bookkeeping so billing summaries stay accurate.
+    await setUserBilling(userId, {
+      plan: normalizeInkTier(row.plan),
+      billingPeriod: normalizePeriod(row.billingPeriod),
+      stripeCustomerId: customerId,
+      stripeSubscriptionId: subscription.id,
+      stripeCancelAtPeriodEnd: subscriptionIsCanceling(subscription),
+      stripeCurrentPeriodEnd: subscriptionEndsAt(subscription),
+    });
+    return;
+  }
+
   const pendingTier = row?.pendingPlan
     ? normalizeInkTier(row.pendingPlan)
     : null;
@@ -409,6 +443,7 @@ async function applySubscription(
           pendingPlanEffectiveAt: null,
         }
       : {}),
+    ...(options.clearOverride ? { planOverride: false } : {}),
   });
 }
 
@@ -549,6 +584,7 @@ export async function createCheckout(request: Request): Promise<Response> {
               pendingPlan: tier,
               pendingBillingPeriod: period,
               pendingPlanEffectiveAt: effectiveAt,
+              planOverride: false,
             });
             return json({
               updated: true,
@@ -904,7 +940,10 @@ async function applyPlanUpgrade(
     proration_behavior: "none",
     ...resumeUpdateParams(subscription),
   });
-  await applySubscription(stripe, updated, { clearPending: true });
+  await applySubscription(stripe, updated, {
+    clearPending: true,
+    clearOverride: true,
+  });
 }
 
 /** Complete a paid upgrade Checkout session (webhook side). */
@@ -1026,7 +1065,9 @@ export async function handleBillingWebhook(
               userId: checkout.metadata.userId,
             };
           }
-          await applySubscription(stripe, subscription);
+          await applySubscription(stripe, subscription, {
+            clearOverride: true,
+          });
         }
         break;
       }
@@ -1105,7 +1146,10 @@ export async function cancelSubscription(request: Request): Promise<Response> {
     const updated = await stripe.subscriptions.update(subscription.id, {
       cancel_at_period_end: true,
     });
-    await applySubscription(stripe, updated, { clearPending: true });
+    await applySubscription(stripe, updated, {
+      clearPending: true,
+      clearOverride: true,
+    });
     return json({
       ok: true,
       cancelAtPeriodEnd: true,
@@ -1150,7 +1194,10 @@ export async function resumeSubscription(request: Request): Promise<Response> {
     const resumeParams = resumeUpdateParams(subscription);
     const hasSchedule = Boolean(subscription.schedule);
     if (!hasSchedule && Object.keys(resumeParams).length === 0) {
-      await applySubscription(stripe, subscription, { clearPending: true });
+      await applySubscription(stripe, subscription, {
+        clearPending: true,
+        clearOverride: true,
+      });
       return json({
         ok: true,
         cancelAtPeriodEnd: false,
@@ -1162,7 +1209,10 @@ export async function resumeSubscription(request: Request): Promise<Response> {
       Object.keys(resumeParams).length > 0
         ? await stripe.subscriptions.update(subscription.id, resumeParams)
         : subscription;
-    await applySubscription(stripe, updated, { clearPending: true });
+    await applySubscription(stripe, updated, {
+      clearPending: true,
+      clearOverride: true,
+    });
     return json({
       ok: true,
       cancelAtPeriodEnd: false,
@@ -1241,9 +1291,13 @@ export async function getBillingSummary(request: Request): Promise<Response> {
     base.paymentMethod = null;
   };
 
-  // A paid local state with no Stripe customer cannot be real.
+  // A paid local state with no Stripe customer cannot be real — unless an
+  // admin deliberately pinned the plan locally.
   if (!row.stripeCustomerId) {
-    if (normalizeInkTier(row.plan) !== "free" || row.pendingPlan) {
+    if (
+      !row.planOverride &&
+      (normalizeInkTier(row.plan) !== "free" || row.pendingPlan)
+    ) {
       await resetToFree();
     }
     return json({ billing: base });
@@ -1262,12 +1316,15 @@ export async function getBillingSummary(request: Request): Promise<Response> {
       }
     }
     if (customerDeleted) {
-      await resetToFree(true);
+      if (!row.planOverride) await resetToFree(true);
       return json({ billing: base });
     }
 
     if (!row.stripeSubscriptionId) {
-      if (normalizeInkTier(row.plan) !== "free" || row.pendingPlan) {
+      if (
+        !row.planOverride &&
+        (normalizeInkTier(row.plan) !== "free" || row.pendingPlan)
+      ) {
         await resetToFree();
       }
     } else {
@@ -1288,9 +1345,10 @@ export async function getBillingSummary(request: Request): Promise<Response> {
 
     if (!subscription || terminal.has(subscription.status)) {
       if (
-        normalizeInkTier(row.plan) !== "free" ||
-        row.pendingPlan ||
-        row.stripeSubscriptionId
+        !row.planOverride &&
+        (normalizeInkTier(row.plan) !== "free" ||
+          row.pendingPlan ||
+          row.stripeSubscriptionId)
       ) {
         await resetToFree();
       }
@@ -1311,7 +1369,10 @@ export async function getBillingSummary(request: Request): Promise<Response> {
       }
 
       // Reconcile local state against Stripe (webhook might have been missed).
-      const parsed = await parseSubscriptionPlan(stripe, subscription);
+      // Skip when an admin explicitly pinned the plan locally.
+      const parsed = row.planOverride
+        ? null
+        : await parseSubscriptionPlan(stripe, subscription);
       if (parsed) {
         const pending = await pendingFromSchedule(
           stripe,

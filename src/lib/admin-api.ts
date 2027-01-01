@@ -93,6 +93,7 @@ export interface AdminUserDetail {
   pendingPlan: string | null;
   pendingBillingPeriod: string | null;
   pendingPlanEffectiveAt: number | null;
+  planOverride: boolean;
   emailVerified: boolean;
   banned: boolean;
 }
@@ -103,6 +104,7 @@ export interface AdminUserUpdate {
   email?: string;
   plan?: InkTierId;
   billingPeriod?: BillingPeriod;
+  planOverride?: boolean;
   inkBalance?: number;
   inkMaxCapacity?: number;
   inkRegenPerMin?: number;
