@@ -2,8 +2,8 @@ import {
   behaviorSnippets,
   writingStylePrompt,
   type BehaviorSettings,
-} from "./behavior";
-import { richTextForPrompt } from "./plain-text";
+} from "./behavior.js";
+import { richTextForPrompt } from "./plain-text.js";
 
 export type PromptRole = "system" | "user" | "assistant";
 
