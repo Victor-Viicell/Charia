@@ -2,6 +2,7 @@ import Stripe from "stripe";
 import { eq } from "drizzle-orm";
 
 import {
+  INK_TIERS,
   getInkRefillPack,
   normalizeInkTier,
   type InkTierId,
@@ -558,25 +559,64 @@ export async function createCheckout(request: Request): Promise<Response> {
             });
           }
 
-          // Upgrade: apply immediately. Drop any pending downgrade schedule,
-          // clear a scheduled cancellation, and charge the prorated difference.
-          await releaseSubscriptionSchedule(stripe, existing);
-          const updated = await stripe.subscriptions.update(existing.id, {
-            items: [{ id: item.id, price: priceId }],
-            metadata: { ...existing.metadata, userId, plan: tier, period },
-            proration_behavior: "always_invoice",
-            ...resumeUpdateParams(existing),
+          // Upgrade: the user must pay the prorated difference before the new
+          // tier unlocks. When there is a charge, send them to a hosted Stripe
+          // Checkout payment page; the webhook applies the plan change once
+          // payment is confirmed. A zero-due upgrade can be applied directly.
+          const preview = await stripe.invoices.createPreview({
+            customer: customerId,
+            subscription: existing.id,
+            subscription_details: {
+              items: [{ id: item.id, price: priceId, quantity: 1 }],
+              proration_behavior: "always_invoice",
+            },
           });
-          await setUserBilling(userId, {
-            plan: tier,
-            billingPeriod: period,
-            stripeCustomerId: customerId,
-            stripeSubscriptionId: updated.id,
-            stripeCancelAtPeriodEnd: subscriptionIsCanceling(updated),
-            stripeCurrentPeriodEnd: subscriptionEndsAt(updated),
-            pendingPlan: null,
-            pendingBillingPeriod: null,
-            pendingPlanEffectiveAt: null,
+          const amountDue = preview.amount_due;
+          if (amountDue > 0) {
+            const base = appBaseUrl();
+            const upgradeMeta = {
+              kind: "plan_upgrade",
+              userId,
+              plan: tier,
+              period,
+              subscriptionId: existing.id,
+            };
+            const checkout = await stripe.checkout.sessions.create({
+              mode: "payment",
+              customer: customerId,
+              line_items: [
+                {
+                  price_data: {
+                    currency: preview.currency,
+                    product_data: {
+                      name: `${INK_TIERS[tier].name} upgrade (prorated ${
+                        period === "weekly" ? "weekly" : "monthly"
+                      })`,
+                    },
+                    unit_amount: amountDue,
+                  },
+                  quantity: 1,
+                },
+              ],
+              client_reference_id: userId,
+              metadata: upgradeMeta,
+              payment_intent_data: { metadata: upgradeMeta },
+              success_url: `${base}/subscription?checkout=success&plan=${tier}&period=${period}`,
+              cancel_url: `${base}/subscription?checkout=cancel`,
+            });
+            if (!checkout.url) {
+              return json(
+                { error: "Stripe did not return a checkout URL." },
+                500,
+              );
+            }
+            return json({ url: checkout.url });
+          }
+          await applyPlanUpgrade(stripe, {
+            userId,
+            subscriptionId: existing.id,
+            tier,
+            period,
           });
           return json({ updated: true, scheduled: false });
         }
@@ -830,6 +870,65 @@ export async function createPortalSession(
   }
 }
 
+/**
+ * Switch an existing subscription to a higher tier without creating another
+ * proration invoice — used after a successful Checkout payment for the
+ * prorated difference, and for zero-due upgrades.
+ */
+async function applyPlanUpgrade(
+  stripe: Stripe,
+  upgrade: {
+    userId: string;
+    subscriptionId: string;
+    tier: InkTierId;
+    period: PaidPeriod;
+  },
+): Promise<void> {
+  const priceId = await resolvePriceId(stripe, upgrade.tier, upgrade.period);
+  const subscription = await stripe.subscriptions.retrieve(
+    upgrade.subscriptionId,
+  );
+  const item = subscription.items.data[0];
+  if (!item) {
+    throw new Error("Subscription has no price item to upgrade.");
+  }
+  await releaseSubscriptionSchedule(stripe, subscription);
+  const updated = await stripe.subscriptions.update(subscription.id, {
+    items: [{ id: item.id, price: priceId }],
+    metadata: {
+      ...subscription.metadata,
+      userId: upgrade.userId,
+      plan: upgrade.tier,
+      period: upgrade.period,
+    },
+    proration_behavior: "none",
+    ...resumeUpdateParams(subscription),
+  });
+  await applySubscription(stripe, updated, { clearPending: true });
+}
+
+/** Complete a paid upgrade Checkout session (webhook side). */
+async function fulfillPlanUpgrade(
+  stripe: Stripe,
+  checkout: Stripe.Checkout.Session,
+): Promise<void> {
+  const metadata = checkout.metadata ?? {};
+  const userId =
+    typeof metadata.userId === "string" ? metadata.userId : null;
+  const subscriptionId =
+    typeof metadata.subscriptionId === "string"
+      ? metadata.subscriptionId
+      : null;
+  const tier = normalizeInkTier(metadata.plan);
+  const period: PaidPeriod =
+    metadata.period === "weekly" ? "weekly" : "monthly";
+  if (!userId || !subscriptionId || !PAID_TIERS.has(tier)) {
+    console.error("[billing] plan_upgrade metadata missing", checkout.id);
+    return;
+  }
+  await applyPlanUpgrade(stripe, { userId, subscriptionId, tier, period });
+}
+
 /** `POST /api/billing/webhook` — Stripe subscription source of truth. */
 export async function handleBillingWebhook(
   request: Request,
@@ -874,6 +973,15 @@ export async function handleBillingWebhook(
     switch (event.type) {
       case "checkout.session.completed": {
         const checkout = event.data.object;
+        if (checkout.metadata?.kind === "plan_upgrade") {
+          if (
+            checkout.payment_status === "paid" ||
+            checkout.payment_status === "no_payment_required"
+          ) {
+            await fulfillPlanUpgrade(stripe, checkout);
+          }
+          break;
+        }
         if (checkout.metadata?.kind === "ink_refill") {
           if (
             checkout.payment_status === "paid" ||
@@ -919,6 +1027,13 @@ export async function handleBillingWebhook(
             };
           }
           await applySubscription(stripe, subscription);
+        }
+        break;
+      }
+      case "checkout.session.async_payment_succeeded": {
+        const checkout = event.data.object;
+        if (checkout.metadata?.kind === "plan_upgrade") {
+          await fulfillPlanUpgrade(stripe, checkout);
         }
         break;
       }

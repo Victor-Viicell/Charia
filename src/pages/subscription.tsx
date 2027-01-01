@@ -264,7 +264,9 @@ export function SubscriptionPage() {
     const params = new URLSearchParams(window.location.search);
     const checkout = params.get("checkout");
     const ink = params.get("ink");
-    if (checkout || ink) {
+    const targetPlan = params.get("plan");
+    const targetPeriod = params.get("period");
+    if (checkout || ink || targetPlan || targetPeriod) {
       window.history.replaceState({}, "", window.location.pathname);
     }
     if (ink === "success") {
@@ -276,15 +278,26 @@ export function SubscriptionPage() {
     }
     if (checkout !== "success") return;
     setCheckoutReturning(true);
+    const checkoutComplete = () => {
+      const account = auth.user();
+      if (!account) return false;
+      if (targetPlan) {
+        return (
+          account.plan === targetPlan &&
+          (!targetPeriod || account.billingPeriod === targetPeriod)
+        );
+      }
+      return account.plan !== "free";
+    };
     let attempts = 0;
     const poll = async () => {
       attempts += 1;
       await auth.refresh();
-      if (auth.user()?.plan === "free" && attempts < 8) {
+      if (!checkoutComplete() && attempts < 10) {
         setTimeout(() => void poll(), 1200);
       } else {
         setCheckoutReturning(false);
-        await loadSummary();
+        await Promise.all([loadSummary(), refreshInk()]);
       }
     };
     setTimeout(() => void poll(), 1000);
@@ -1042,7 +1055,8 @@ export function SubscriptionPage() {
                 fallback={
                   <>
                     You'll be charged the prorated difference today and unlock{" "}
-                    {INK_TIERS[upgrade().plan].name} immediately.
+                    {INK_TIERS[upgrade().plan].name} immediately. Your remaining
+                    Ink is kept as a bonus on top of the new tier's Ink Well.
                   </>
                 }
               >
@@ -1053,7 +1067,8 @@ export function SubscriptionPage() {
                       {formatMoney(amount(), upgrade().currency ?? "usd")}
                     </span>{" "}
                     today and unlock {INK_TIERS[upgrade().plan].name}{" "}
-                    immediately.
+                    immediately. Your remaining Ink is kept as a bonus on top
+                    of the new tier's Ink Well.
                   </>
                 )}
               </Show>

@@ -51,7 +51,9 @@ function nextBalanceForChange(
   current: number,
 ): number {
   // Same tier with a Monthly ↔ Weekly switch is an interval change: never fill.
-  // A cross-tier increase (new max > old max) is an upgrade: fill 100%.
+  // A cross-tier increase (new max > old max) is an upgrade: fill to the new
+  // capacity AND carry over the remaining Ink from the old tier as a bonus, so
+  // no ink the user already had is lost on upgrade.
   // Everything else (downgrade, renewal, same-tier switch) keeps the current
   // lazy balance, clamped to the new ceiling.
   const previousTier = inferInkTierFromCapacity(storedCapacity);
@@ -62,7 +64,12 @@ function nextBalanceForChange(
   // preserve it across plan/period changes instead of clamping it away.
   const overflow =
     storedCapacity > 0 ? Math.max(0, current - storedCapacity) : 0;
-  if (upgraded) return pricing.maxCapacity + overflow;
+  if (upgraded) {
+    // Bonus rule: remaining ink on the old tier (up to and beyond its capacity)
+    // is added on top of the new tier's full well.
+    const remainingFromOldTier = Math.max(0, current - overflow);
+    return pricing.maxCapacity + remainingFromOldTier + overflow;
+  }
   return Math.min(pricing.maxCapacity, Math.max(0, current)) + overflow;
 }
 
