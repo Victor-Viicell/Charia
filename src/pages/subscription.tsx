@@ -200,6 +200,11 @@ export function SubscriptionPage() {
     amountDue: number | null;
     currency: string | null;
   } | null>(null);
+  const [pendingDowngrade, setPendingDowngrade] = createSignal<{
+    plan: Plan;
+    period: BillingPeriod;
+    effectiveAt: string | null;
+  } | null>(null);
   const paymentIssue = () => {
     const status = summary()?.status;
     return status === "past_due" || status === "unpaid";
@@ -487,6 +492,14 @@ export function SubscriptionPage() {
             period: billingPeriod,
             amountDue: preview.billing.amountDue ?? null,
             currency: preview.billing.currency ?? null,
+          });
+          return;
+        }
+        if (preview.billing?.change === "downgrade") {
+          setPendingDowngrade({
+            plan,
+            period: billingPeriod,
+            effectiveAt: preview.billing.effectiveAt ?? null,
           });
           return;
         }
@@ -1083,6 +1096,50 @@ export function SubscriptionPage() {
             }}
           />
         )}
+      </Show>
+
+      <Show when={pendingDowngrade()}>
+        {(downgrade) => {
+          const effectiveLabel = () => {
+            const iso = downgrade().effectiveAt;
+            return iso
+              ? new Date(iso).toLocaleDateString(undefined, {
+                  month: "long",
+                  day: "numeric",
+                  year: "numeric",
+                })
+              : null;
+          };
+          return (
+            <ConfirmDialog
+              open={true}
+              onOpenChange={(open) => {
+                if (!open) setPendingDowngrade(null);
+              }}
+              title={`Switch to ${INK_TIERS[downgrade().plan].name}?`}
+              description={
+                <>
+                  Your plan will change to {INK_TIERS[downgrade().plan].name}{" "}
+                  {downgrade().period === "weekly" ? "weekly" : "monthly"} on{" "}
+                  {effectiveLabel() ?? "your next renewal"}. You'll keep{" "}
+                  {INK_TIERS[currentPlan()]?.name ?? "your current plan"} until
+                  then, and you won't be charged the difference.
+                </>
+              }
+              confirmLabel="Schedule change"
+              busyLabel="Scheduling…"
+              cancelLabel="Keep current plan"
+              variant="default"
+              icon={<CheckIcon class="size-5" />}
+              onConfirm={async () => {
+                await applyPlanChange(
+                  downgrade().plan,
+                  downgrade().period,
+                );
+              }}
+            />
+          );
+        }}
       </Show>
 
       <ConfirmDialog
