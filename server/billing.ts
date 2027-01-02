@@ -559,8 +559,27 @@ export async function createCheckout(request: Request): Promise<Response> {
         if (activeStatus && item) {
           const currentTier = normalizeInkTier(row.plan);
           const currentPeriod = normalizePeriod(row.billingPeriod);
+
+          if (row.planOverride) {
+            // Admin pinned this account's plan, so any plan picked in the UI is
+            // a fresh self-service purchase: end the old subscription (no more
+            // charges) and fall through to a new Checkout payment page.
+            await releaseSubscriptionSchedule(stripe, existing);
+            await stripe.subscriptions.cancel(existing.id);
+            await setUserBilling(userId, {
+              plan: currentTier,
+              billingPeriod: currentPeriod,
+              stripeCustomerId: customerId,
+              stripeSubscriptionId: null,
+              stripeCancelAtPeriodEnd: false,
+              stripeCurrentPeriodEnd: null,
+            });
+          } else {
+          const existingPlan = await parseSubscriptionPlan(stripe, existing);
+          const rankTier = existingPlan?.tier ?? currentTier;
+          const rankPeriod = existingPlan?.period ?? currentPeriod;
           const isDowngrade =
-            planRank(tier, period) < planRank(currentTier, currentPeriod);
+            planRank(tier, period) < planRank(rankTier, rankPeriod);
 
           if (isDowngrade) {
             let live = existing;
@@ -655,6 +674,7 @@ export async function createCheckout(request: Request): Promise<Response> {
             period,
           });
           return json({ updated: true, scheduled: false });
+          }
         }
       }
     }
@@ -720,6 +740,9 @@ export async function previewPlanChange(request: Request): Promise<Response> {
   if (!row) return json({ error: "Account not found." }, 404);
 
   try {
+    // Admin-pinned plans are not backed by the existing Stripe subscription;
+    // the user must go through a fresh paid Checkout.
+    if (row.planOverride) return json({ change: "new" });
     const existing = await currentSubscription(stripe, row);
     const active =
       existing &&
@@ -944,6 +967,77 @@ async function applyPlanUpgrade(
     clearPending: true,
     clearOverride: true,
   });
+}
+
+/**
+ * Apply an admin plan change to the user's existing Stripe subscription so the
+ * two stay in sync. Downgrading to free cancels the subscription immediately
+ * (no more billing); a paid tier change swaps the price without proration.
+ * Returns the Stripe bookkeeping fields to merge into the admin DB update.
+ */
+export async function syncAdminPlanToStripe(params: {
+  userId: string;
+  subscriptionId: string;
+  tier: InkTierId;
+  period: PaidPeriod;
+}): Promise<{
+  stripeSubscriptionId: string | null;
+  stripeCancelAtPeriodEnd: boolean;
+  stripeCurrentPeriodEnd: Date | null;
+} | null> {
+  const stripe = stripeClient();
+  if (!stripe) return null;
+  let subscription: Stripe.Subscription;
+  try {
+    subscription = await stripe.subscriptions.retrieve(params.subscriptionId);
+  } catch (error) {
+    if (error instanceof Stripe.errors.StripeInvalidRequestError) {
+      return {
+        stripeSubscriptionId: null,
+        stripeCancelAtPeriodEnd: false,
+        stripeCurrentPeriodEnd: null,
+      };
+    }
+    throw error;
+  }
+  if (
+    subscription.status === "canceled" ||
+    subscription.status === "incomplete_expired"
+  ) {
+    return {
+      stripeSubscriptionId: null,
+      stripeCancelAtPeriodEnd: false,
+      stripeCurrentPeriodEnd: null,
+    };
+  }
+  await releaseSubscriptionSchedule(stripe, subscription);
+  if (params.tier === "free") {
+    await stripe.subscriptions.cancel(subscription.id);
+    return {
+      stripeSubscriptionId: null,
+      stripeCancelAtPeriodEnd: false,
+      stripeCurrentPeriodEnd: null,
+    };
+  }
+  const priceId = await resolvePriceId(stripe, params.tier, params.period);
+  const item = subscription.items.data[0];
+  if (!item) throw new Error("Subscription has no price item to update.");
+  const updated = await stripe.subscriptions.update(subscription.id, {
+    items: [{ id: item.id, price: priceId }],
+    metadata: {
+      ...subscription.metadata,
+      userId: params.userId,
+      plan: params.tier,
+      period: params.period,
+    },
+    proration_behavior: "none",
+    ...resumeUpdateParams(subscription),
+  });
+  return {
+    stripeSubscriptionId: updated.id,
+    stripeCancelAtPeriodEnd: subscriptionIsCanceling(updated),
+    stripeCurrentPeriodEnd: subscriptionEndsAt(updated),
+  };
 }
 
 /** Complete a paid upgrade Checkout session (webhook side). */

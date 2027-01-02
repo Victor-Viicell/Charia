@@ -232,10 +232,11 @@ function AdminUserForm(props: { initial: AdminUserDetail }) {
         <CardHeader>
           <CardTitle>Subscription tier</CardTitle>
           <CardDescription>
-            Manually override the user's plan. Changing the tier pins the plan
-            locally (Stripe is not updated) so billing sync won't revert it;
-            scheduled plan changes are cleared. When the user changes plans
-            themselves through Stripe, the local pin is released.
+            Manually override the user's plan. Changing the tier updates their
+            Stripe subscription: downgrading to Free cancels it immediately,
+            other tiers swap the price without proration. The plan is pinned
+            locally until the user changes plans themselves, and scheduled plan
+            changes are cleared.
           </CardDescription>
         </CardHeader>
         <CardContent class="grid gap-3 sm:grid-cols-2">

@@ -7,6 +7,7 @@ import {
   normalizeInkTier,
 } from "../src/lib/ink.js";
 import { requireAdmin } from "./admin.js";
+import { syncAdminPlanToStripe } from "./billing.js";
 import { db } from "./db/drizzle.js";
 import { user, bots, lorebooks, reports } from "./db/schema.js";
 import { json, readJson } from "./http.js";
@@ -144,6 +145,34 @@ export async function adminUpdateUser(
       normalizeBillingPeriod(existing.billingPeriod);
   const pricing = getInkTierPricing(nextPlan, nextPeriod);
 
+  // Keep the user's live Stripe subscription in sync with the manual plan
+  // change: free cancels it (no more charges), paid tiers swap the price.
+  let stripeSync: Awaited<ReturnType<typeof syncAdminPlanToStripe>> = null;
+  if (
+    planChanged &&
+    existing.stripeSubscriptionId &&
+    data.stripeSubscriptionId === undefined
+  ) {
+    try {
+      stripeSync = await syncAdminPlanToStripe({
+        userId: existing.id,
+        subscriptionId: existing.stripeSubscriptionId,
+        tier: normalizeInkTier(nextPlan),
+        period: normalizeBillingPeriod(nextPeriod),
+      });
+    } catch (error) {
+      return json(
+        {
+          error:
+            error instanceof Error
+              ? `Could not update the Stripe subscription: ${error.message}`
+              : "Could not update the Stripe subscription.",
+        },
+        502,
+      );
+    }
+  }
+
   const patch: Partial<UserRow> = {};
   if (data.name !== undefined) patch.name = data.name;
   if (data.username !== undefined) {
@@ -176,6 +205,11 @@ export async function adminUpdateUser(
   }
   if (data.stripeCancelAtPeriodEnd !== undefined) {
     patch.stripeCancelAtPeriodEnd = data.stripeCancelAtPeriodEnd;
+  }
+  if (stripeSync) {
+    patch.stripeSubscriptionId = stripeSync.stripeSubscriptionId;
+    patch.stripeCancelAtPeriodEnd = stripeSync.stripeCancelAtPeriodEnd;
+    patch.stripeCurrentPeriodEnd = stripeSync.stripeCurrentPeriodEnd;
   }
   if (data.banned !== undefined) patch.banned = data.banned;
 
