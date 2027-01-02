@@ -318,6 +318,9 @@ export function SubscriptionPage() {
     plan?: string;
     period?: string;
     effectiveAt?: string;
+    change?: string;
+    amountDue?: number | null;
+    currency?: string | null;
     billing?: {
       change?: string;
       amountDue?: number | null;
@@ -339,6 +342,9 @@ export function SubscriptionPage() {
       plan?: string;
       period?: string;
       effectiveAt?: string;
+      change?: string;
+      amountDue?: number | null;
+      currency?: string | null;
       billing?: {
         change?: string;
         amountDue?: number | null;
@@ -486,20 +492,22 @@ export function SubscriptionPage() {
           plan,
           billingPeriod,
         });
-        if (preview.billing?.change === "upgrade") {
+        const change = preview.change ?? preview.billing?.change;
+        if (change === "upgrade") {
           setPendingUpgrade({
             plan,
             period: billingPeriod,
-            amountDue: preview.billing.amountDue ?? null,
-            currency: preview.billing.currency ?? null,
+            amountDue: preview.amountDue ?? preview.billing?.amountDue ?? null,
+            currency: preview.currency ?? preview.billing?.currency ?? null,
           });
           return;
         }
-        if (preview.billing?.change === "downgrade") {
+        if (change === "downgrade") {
           setPendingDowngrade({
             plan,
             period: billingPeriod,
-            effectiveAt: preview.billing.effectiveAt ?? null,
+            effectiveAt:
+              preview.effectiveAt ?? preview.billing?.effectiveAt ?? null,
           });
           return;
         }
